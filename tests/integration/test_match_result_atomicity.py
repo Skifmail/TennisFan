@@ -156,7 +156,7 @@ class MatchResultAtomicityTests(TestCase):
 
     def test_saved_proposal_score_is_validated_instead_of_cached_score(self) -> None:
         proposal = self._proposal()
-        MatchResultProposal.objects.filter(pk=proposal.pk).update(player1_set1=5)
+        MatchResultProposal.objects.filter(pk=proposal.pk).update(player1_set1=None)
         with self.assertRaises(ProposalValidationError):
             apply_proposal(proposal)
         self.assertEqual(
@@ -379,7 +379,7 @@ class MatchResultAtomicityTests(TestCase):
         cache_key = telegram_views.CACHE_KEY_RESULT_ENTRY % 1001
         cache.set(cache_key, self.match.pk)
         events_before = PlatformActivityEvent.objects.count()
-        self._webhook(self._score_update("5:4 6:3"))
+        self._webhook(self._score_update("5:4 6:"))
         self.assertFalse(self.match.result_proposals.exists())
         self.assertEqual(PlatformActivityEvent.objects.count(), events_before)
         self.assertEqual(cache.get(cache_key), self.match.pk)

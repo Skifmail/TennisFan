@@ -697,6 +697,12 @@ def _handle_result_type_callback(callback_query: dict[str, Any]) -> bool:
             if _proposer_is_side1(match, player)
             else f"вторую ({match.get_player2_display()})."
         )
+        sparring_hint = (
+            "Если успели сыграть только один сет или его часть, отправьте только его счёт, "
+            "например <code>6:4</code>. При равенстве по сетам будет ничья без изменения рейтинга.\n\n"
+            if match.is_sparring()
+            else ""
+        )
         _send_message_required(
             chat_id,
             f"📝 <b>Внести результат</b>\n\n"
@@ -706,7 +712,7 @@ def _handle_result_type_callback(callback_query: dict[str, Any]) -> bool:
             f"<b>Формат счёта:</b> в каждом сете сначала геймы <b>вашей</b> команды, затем геймы соперника.\n"
             f"Пример: <code>6:4 6:3</code> — вы выиграли оба сета. <code>3:6 4:6</code> — вы проиграли оба (вы 3 и 4, соперник 6 и 6).\n\n"
             f"Введите счёт через пробел по сетам, например: <code>6:4 6:3</code> или <code>6:4 3:6 10:7</code> (тайбрейк).\n\n"
-            f"Отправьте счёт в чат (или /cancel чтобы отменить).",
+            f"{sparring_hint}Отправьте счёт в чат (или /cancel чтобы отменить).",
         )
         _answer_callback(cq_id, "Введите счёт в следующем сообщении")
         return True

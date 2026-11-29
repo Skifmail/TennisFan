@@ -188,6 +188,8 @@ def derive_proposer_result_from_score(
         player2_set3,
     )
     if sets_p1 == sets_p2:
+        if match.is_sparring():
+            return str(Match.ResultChoice.DRAW)
         raise ProposalValidationError(
             "По введённому счёту нельзя определить победителя. "
             "Проверьте геймы в сетах.",
@@ -267,6 +269,12 @@ def validate_proposal_score_consistency(proposal: MatchResultProposal) -> None:
             (proposal.player1_set3, proposal.player2_set3),
         ),
     )
+    if proposal.result == Match.ResultChoice.DRAW:
+        if match.is_sparring() and sets_p1 == sets_p2:
+            return
+        raise ProposalValidationError(
+            "Ничья возможна только при равенстве по сетам в спарринге."
+        )
     if sets_p1 == sets_p2:
         raise ProposalValidationError(
             "По введённому счёту нельзя определить победителя.",
@@ -307,6 +315,8 @@ def _compute_result(
 ]:
     """Определить победителя, проигравшего и walkover по заявке. Поддержка одиночных и парных."""
     match = proposal.match
+    if proposal.result == Match.ResultChoice.DRAW:
+        return None, None, False, None, None
     proposer = proposal.proposer
     is_doubles = bool(match.team1_id and match.team2_id) or match.is_doubles_sparring()
     result = proposal.result
@@ -405,6 +415,8 @@ def result_summary_for_player(match: Match, player: Player) -> str:
             else " Рейтинг не меняется."
         )
 
+    if match.is_sparring_draw():
+        return "Ничья. Рейтинг не меняется."
     outcome = "Вы выиграли." if is_winner else "Вы проиграли."
     if match.is_friendly_sparring():
         return outcome + " Рейтинг не меняется."

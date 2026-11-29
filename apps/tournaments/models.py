@@ -1727,6 +1727,7 @@ class Match(models.Model):
 
     class ResultChoice(models.TextChoices):
         WIN = "win", "Победа"
+        DRAW = "draw", "Ничья"
         LOSS = "loss", "Поражение"
         WALKOVER_WIN = "walkover_win", "Тех. победа"
         WALKOVER_LOSS = "walkover_loss", "Тех. поражение"
@@ -2127,6 +2128,27 @@ class Match(models.Model):
     def is_sparring(self) -> bool:
         """Проверка, является ли матч спаррингом (личной встречей)."""
         return bool(self.match_type == self.MatchType.SPARRING)
+
+    def is_sparring_draw(self) -> bool:
+        """Определить сыгранную ничью по сетам, отличая её от матча без результата."""
+        if not self.is_sparring() or self.status != self.MatchStatus.COMPLETED:
+            return False
+        if self.winner_id or self.winner_team_id:
+            return False
+        balance = 0
+        played = False
+        for a, b in (
+            (self.player1_set1, self.player2_set1),
+            (self.player1_set2, self.player2_set2),
+            (self.player1_set3, self.player2_set3),
+        ):
+            if a is None and b is None:
+                continue
+            if a is None or b is None:
+                return False
+            played = played or bool(a or b)
+            balance += (a > b) - (b > a)
+        return played and balance == 0
 
     def is_friendly_sparring(self) -> bool:
         """Прочитать свежий дружеский режим заявки, серии или прямого приглашения."""

@@ -148,7 +148,7 @@
                 </div>
 
                 <div class="text-secondary" style="font-size: var(--font-size-sm);">
-                    Текущий счёт: {{ match.score_display }}
+                    {% if match.is_sparring_draw %}Ничья · {% else %}Текущий счёт: {% endif %}{{ match.score_display }}
                 </div>
 
                 <div class="match-card-item__actions">
@@ -198,17 +198,17 @@
                 <form method="post" action="{% url 'propose_result' match.pk %}">
                     {% csrf_token %}
                     <div class="form-group">
-                        <label class="form-label">Кто победил?</label>
+                        <label class="form-label">{% if match.is_sparring %}Результат{% else %}Кто победил?{% endif %}</label>
                         <select name="result" class="form-control">
-                            <option value="win">Я (мы) победил(и)</option>
-                            <option value="loss">Соперник победил</option>
+                            {% if match.is_sparring %}<option value="win">Сыграли — определить исход по счёту</option>{% else %}<option value="win">Я (мы) победил(и)</option>
+                            <option value="loss">Соперник победил</option>{% endif %}
                             <option value="walkover_win">Техническая победа (соперник не вышел)</option>
                             <option value="walkover_loss">Техническое поражение (мы не вышли)</option>
                         </select>
                     </div>
                     <div class="form-group">
                         <label class="form-label">Счёт по сетам</label>
-                        <p class="text-secondary" style="font-size: var(--font-size-sm); margin-bottom: var(--spacing-sm);">Укажите, сколько геймов выиграла каждая сторона в каждом сете. Например: 6:4, 6:3 — значит первый игрок выиграл первый сет 6–4 и второй 6–3. Третий сет заполняйте только если играли тай-брейк или полный третий сет.</p>
+                        <p class="text-secondary" style="font-size: var(--font-size-sm); margin-bottom: var(--spacing-sm);">{% if match.is_sparring %}Введите фактический счёт, даже если время закончилось в середине сета. Для одного сета, например 6:4, оставьте остальные поля пустыми. При равенстве по сетам будет ничья без изменения рейтинга.{% else %}Укажите, сколько геймов выиграла каждая сторона в каждом сете. Например: 6:4, 6:3 — значит первый игрок выиграл первый сет 6–4 и второй 6–3. Третий сет заполняйте только если играли тай-брейк или полный третий сет.{% endif %}</p>
                         <div class="match-score-input">
                             <div class="match-score-input__row match-score-input__header">
                                 <span class="match-score-input__label"></span>
@@ -218,15 +218,15 @@
                             </div>
                             <div class="match-score-input__row">
                                 <span class="match-score-input__label">{{ match.get_player1_display }} — геймы</span>
-                                <input class="form-control match-score-input__cell" name="p1s1" type="number" min="0" placeholder="0" title="Первый игрок (слева выше), 1-й сет">
-                                <input class="form-control match-score-input__cell" name="p1s2" type="number" min="0" placeholder="0" title="Первый игрок, 2-й сет">
-                                <input class="form-control match-score-input__cell" name="p1s3" type="number" min="0" placeholder="—" title="Первый игрок, 3-й сет (если был)">
+                                <input class="form-control match-score-input__cell" name="p1s1" inputmode="numeric" data-score-order="1" type="number" min="0" placeholder="0" title="Первый игрок (слева выше), 1-й сет">
+                                <input class="form-control match-score-input__cell" name="p1s2" inputmode="numeric" data-score-order="3" type="number" min="0" placeholder="0" title="Первый игрок, 2-й сет">
+                                <input class="form-control match-score-input__cell" name="p1s3" inputmode="numeric" data-score-order="5" type="number" min="0" placeholder="—" title="Первый игрок, 3-й сет (если был)">
                             </div>
                             <div class="match-score-input__row">
                                 <span class="match-score-input__label">{{ match.get_player2_display }} — геймы</span>
-                                <input class="form-control match-score-input__cell" name="p2s1" type="number" min="0" placeholder="0" title="Второй игрок (справа выше), 1-й сет">
-                                <input class="form-control match-score-input__cell" name="p2s2" type="number" min="0" placeholder="0" title="Второй игрок, 2-й сет">
-                                <input class="form-control match-score-input__cell" name="p2s3" type="number" min="0" placeholder="—" title="Второй игрок, 3-й сет (если был)">
+                                <input class="form-control match-score-input__cell" name="p2s1" inputmode="numeric" data-score-order="2" type="number" min="0" placeholder="0" title="Второй игрок (справа выше), 1-й сет">
+                                <input class="form-control match-score-input__cell" name="p2s2" inputmode="numeric" data-score-order="4" type="number" min="0" placeholder="0" title="Второй игрок, 2-й сет">
+                                <input class="form-control match-score-input__cell" name="p2s3" inputmode="numeric" data-score-order="6" type="number" min="0" placeholder="—" title="Второй игрок, 3-й сет (если был)">
                             </div>
                         </div>
                     </div>

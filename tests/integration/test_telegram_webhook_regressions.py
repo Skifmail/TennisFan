@@ -18,7 +18,7 @@ from apps.telegram_bot import views
 from apps.telegram_bot.binding import consume_binding_token
 from apps.tournaments.models import Match
 from apps.users.models import Player
-from tests.support.factories import make_player
+from tests.support.factories import make_player, make_tournament
 
 
 @override_settings(TELEGRAM_USER_BOT_WEBHOOK_SECRET="regression-secret")
@@ -315,7 +315,9 @@ class TelegramWebhookRegressionTests(TestCase):
 
     def test_invalid_tennis_score_does_not_complete_match(self) -> None:
         UserTelegramLink.objects.create(user=self.player1.user, user_bot_chat_id=1001)
-        match = self._sparring()
+        match = Match.objects.create(
+            tournament=make_tournament(), player1=self.player1, player2=self.player2
+        )
         cache.set(views.CACHE_KEY_RESULT_ENTRY % 1001, match.pk)
         self._post(self._message("20:1 20:1"))
         match.refresh_from_db()

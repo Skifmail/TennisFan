@@ -111,6 +111,7 @@ def _match_result_snapshot(match: Match) -> dict[str, Any]:
         "rating_delta_player1": match.rating_delta_player1,
         "rating_delta_player2": match.rating_delta_player2,
         "rating_status": match.rating_status,
+        "draw": match.is_sparring_draw(),
     }
 
 
@@ -291,7 +292,10 @@ def prepare_match_completion(
             Match.MatchStatus.COMPLETED,
             Match.MatchStatus.WALKOVER,
         ]
-        if instance.is_friendly_sparring():
+        if instance.is_sparring_draw():
+            instance.rating_status = Match.RatingCalcStatus.NOT_APPLICABLE
+            instance.rating_delta_player1 = instance.rating_delta_player2 = 0
+        elif instance.is_friendly_sparring():
             instance.rating_status = Match.RatingCalcStatus.NOT_APPLICABLE
         elif not was_completed:
             if instance.rating_status == Match.RatingCalcStatus.NOT_APPLICABLE:
@@ -378,6 +382,20 @@ def update_player_stats(sender, instance, created, **kwargs):
         match.is_sparring(),
     )
 
+    if match.is_sparring_draw():
+        if match.is_friendly_sparring():
+            return
+        snapshot = instance._old_match_snapshot
+        if snapshot and snapshot["rating_status"] == Match.RatingCalcStatus.CALCULATED:
+            _revert_match_result_effects(snapshot, match)
+        elif not was_completed or (snapshot and not snapshot["draw"]):
+            from apps.tournaments.utils import get_match_participants
+            from apps.users.sport_rating import record_match_played
+
+            for player in get_match_participants(match):
+                record_match_played(player, match.sport, won=False)
+        return
+
     # Для парного спарринга winner есть, winner_team нет
     if not winner and not winner_team and not mutual_no_show:
         logger.warning(
@@ -439,9 +457,9 @@ def update_player_stats(sender, instance, created, **kwargs):
     # Редактирование уже учтённого результата: откат + пересчёт без повторного +1 к matches_played
     if result_changed:
         snapshot = getattr(instance, "_old_match_snapshot", None)
-        if (
-            snapshot
-            and snapshot.get("rating_status") == Match.RatingCalcStatus.CALCULATED
+        if snapshot and (
+            snapshot.get("rating_status") == Match.RatingCalcStatus.CALCULATED
+            or snapshot["draw"]
         ):
             logger.info("Match %s: recalculating after result edit", match.pk)
             _revert_match_result_effects(snapshot, match)

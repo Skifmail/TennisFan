@@ -7,6 +7,7 @@ import logging
 from typing import cast
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib import messages  # pyright: ignore[reportMissingImports]
 from django.contrib.auth.decorators import (
     login_required,
@@ -33,11 +34,12 @@ from django.urls import reverse
 from django.views.decorators.http import (
     require_http_methods,
     require_POST,
+    require_safe,
 )
 
 from apps.core.decorators import require_filled_profile, require_verified_player
 from apps.core.home_city_counters import SPARRINGS_SEEN_COOKIE, mark_list_seen
-from apps.core.sports import sport_code
+from apps.core.sports import parse_sport_filter, sport_code
 from apps.core.text_search import filter_field_contains_ci
 from apps.sparring.feed import FEED_PAGE_SIZE, rank_sparring_feed
 from apps.sparring.formats import SPARRING_FORMAT_OPTIONS, parse_sparring_formats
@@ -65,6 +67,7 @@ from .forms import (
     SparringRequestForm,
     sparring_form_error_messages,
 )
+from .map import build_sparring_players_map, build_sparring_requests_map
 from .models import (
     DoublesJoinRequestStatus,
     DoublesMatchKind,
@@ -295,6 +298,13 @@ def sparring_list(request: HttpRequest) -> HttpResponse:
             preferred_gender=preferred_gender,
             selected_formats=selected_formats,
         ),
+        "yandex_maps_api_key": getattr(settings, "YANDEX_MAPS_API_KEY", "") or "",
+        "sparring_map_mode": "requests",
+        "sparring_map_url": reverse("sparring_map")
+        + "?"
+        + urlencode(
+            [("sport", sport_filter), *[("type", code) for code in selected_formats]]
+        ),
     }
     query = request.GET.copy()
     query.pop("page", None)
@@ -404,6 +414,32 @@ def sparring_list(request: HttpRequest) -> HttpResponse:
     response = render(request, "sparring/list.html", context)
     mark_list_seen(response, SPARRINGS_SEEN_COOKIE, secure=request.is_secure())
     return response
+
+
+@require_safe
+def sparring_map(request: HttpRequest) -> JsonResponse:
+    """Активные спарринги по городам для интерактивной карты."""
+    sport = parse_sport_filter(request.GET.get("sport"))
+    formats = parse_sparring_formats(request.GET.getlist("type"))
+    return JsonResponse(
+        build_sparring_requests_map(sport=sport, formats=formats),
+        safe=False,
+    )
+
+
+@login_required
+def sparring_invite_map(request: HttpRequest) -> JsonResponse:
+    """Игроки платформы по городам для карты приглашений."""
+    if not user_has_sparring_access(request.user):
+        return JsonResponse(
+            {"error": "Доступ к спаррингам предоставляется по подписке."},
+            status=403,
+        )
+    try:
+        player = request.user.player
+    except (AttributeError, Player.DoesNotExist):
+        return JsonResponse({"error": "Заполните профиль игрока."}, status=400)
+    return JsonResponse(build_sparring_players_map(player), safe=False)
 
 
 @login_required
@@ -1355,6 +1391,7 @@ def sparring_invite(request):
             return redirect("sparring_my_invitations")
         messages.error(request, form.errors.as_text() or "Проверьте данные формы.")
 
+    viewer_coords = coordinates_for_locality(player.city)
     return render(
         request,
         "sparring/invite.html",
@@ -1362,6 +1399,12 @@ def sparring_invite(request):
             "search_query": search_query,
             "search_results": search_results,
             "selected_player": selected_player,
+            "yandex_maps_api_key": getattr(settings, "YANDEX_MAPS_API_KEY", "") or "",
+            "sparring_map_mode": "players",
+            "sparring_map_url": reverse("sparring_invite_map"),
+            "sparring_map_viewer_lat": viewer_coords[0] if viewer_coords else None,
+            "sparring_map_viewer_lng": viewer_coords[1] if viewer_coords else None,
+            "sparring_map_viewer_city": player.city,
             **player_directory_context(
                 player,
                 selected_player=selected_player,

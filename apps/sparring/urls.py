@@ -9,7 +9,9 @@ from . import views
 
 urlpatterns = [
     path("", views.sparring_list, name="sparring_list"),
+    path("map/", views.sparring_map, name="sparring_map"),
     path("invite/", views.sparring_invite, name="sparring_invite"),
+    path("invite/map/", views.sparring_invite_map, name="sparring_invite_map"),
     path("invitations/", views.sparring_my_invitations, name="sparring_my_invitations"),
     path(
         "invitations/<int:pk>/accept/",

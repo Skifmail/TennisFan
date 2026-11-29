@@ -2785,3 +2785,329 @@ summary.sparring-compact__control::after {
 .sparring-compact details:not([open]) > .sparring-compact__popover {
     display: none;
 }
+
+/* ==========================================================================
+   Sparring map
+   ========================================================================== */
+
+.sparring-map-panel {
+    margin-bottom: var(--spacing-xl);
+    overflow: hidden;
+    background:
+        radial-gradient(120% 100% at 0% 0%, rgb(47 143 70 / 14%) 0%, transparent 58%),
+        var(--color-bg-secondary);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.sparring-map-panel[open] {
+    border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-border));
+    box-shadow: 0 18px 40px rgb(0 0 0 / 22%);
+}
+
+.sparring-map-panel__summary {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-md);
+    padding: var(--spacing-md) var(--spacing-lg);
+    cursor: pointer;
+    list-style: none;
+    touch-action: manipulation;
+    user-select: none;
+}
+
+.sparring-map-panel__summary::-webkit-details-marker {
+    display: none;
+}
+
+.sparring-map-panel__summary:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+}
+
+.sparring-map-panel__icon {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    color: var(--color-primary);
+    background: var(--color-primary-transparent);
+    border: 1px solid color-mix(in srgb, var(--color-primary) 40%, transparent);
+    border-radius: var(--radius-md);
+}
+
+.sparring-map-panel__heading {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+}
+
+.sparring-map-panel__title {
+    font-size: var(--font-size-md);
+    font-weight: 700;
+    color: var(--color-text);
+}
+
+.sparring-map-panel__label-close,
+.sparring-map-panel[open] .sparring-map-panel__label-open {
+    display: none;
+}
+
+.sparring-map-panel[open] .sparring-map-panel__label-close {
+    display: inline;
+}
+
+.sparring-map-panel__hint {
+    overflow: hidden;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sparring-map-panel__chevron {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    color: var(--color-text-secondary);
+    transition: transform 0.2s ease, color 0.2s ease;
+}
+
+.sparring-map-panel[open] .sparring-map-panel__chevron {
+    color: var(--color-primary);
+    transform: rotate(180deg);
+}
+
+.sparring-map-panel__body {
+    padding: 0 var(--spacing-lg) var(--spacing-lg);
+    border-top: 1px solid var(--color-border);
+}
+
+.sparring-map-panel__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-xs);
+    margin: var(--spacing-md) 0;
+}
+
+.sparring-map-panel__meta span {
+    padding: 0.25rem 0.7rem;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+    background: var(--color-bg-elevated);
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+}
+
+.sparring-map-panel__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-xs);
+    margin: var(--spacing-md) 0;
+}
+
+.sparring-map-panel__button {
+    min-height: 2.25rem;
+    padding: 0.35rem 0.9rem;
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    background: var(--color-bg-elevated);
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    transition: color 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.sparring-map-panel__button:hover {
+    color: var(--color-text);
+    border-color: var(--color-primary);
+}
+
+.sparring-map-panel__button:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.sparring-map {
+    width: 100%;
+    height: clamp(320px, 52vh, 520px);
+    overflow: hidden;
+    background: var(--color-bg-elevated);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+}
+
+.sparring-map-panel__status {
+    margin: var(--spacing-sm) 0 0;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+}
+
+.sparring-map-panel__status.is-error {
+    color: #ff8a80;
+}
+
+/* Балуны карты */
+
+.sparring-map-balloon {
+    max-width: 22rem;
+    padding: 0.15rem 0.1rem 0.1rem;
+    color: #10241a;
+}
+
+.sparring-map-balloon__title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 0.5rem;
+}
+
+.sparring-map-balloon__city {
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+.sparring-map-balloon__count {
+    margin-left: auto;
+    font-size: 0.78rem;
+    color: #4a5d52;
+}
+
+.sparring-map-balloon__badge {
+    padding: 0.1rem 0.45rem;
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: #1d5c31;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    background: #d9f3df;
+    border-radius: 999px;
+}
+
+.sparring-map-balloon__badge--soft {
+    color: #6b4a12;
+    text-transform: none;
+    background: #f8e6c4;
+}
+
+.sparring-map-balloon__list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+
+.sparring-map-balloon__player,
+.sparring-map-balloon__request {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-bottom: 0.45rem;
+    border-bottom: 1px solid rgb(16 36 26 / 10%);
+}
+
+.sparring-map-balloon__player:last-child,
+.sparring-map-balloon__request:last-child {
+    padding-bottom: 0;
+    border-bottom: 0;
+}
+
+.sparring-map-balloon__avatar {
+    flex: 0 0 auto;
+    object-fit: cover;
+    border-radius: 50%;
+}
+
+.sparring-map-balloon__person {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+}
+
+.sparring-map-balloon__name {
+    overflow: hidden;
+    font-size: 0.86rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sparring-map-balloon__meta {
+    font-size: 0.72rem;
+    color: #4a5d52;
+}
+
+.sparring-map-balloon__invite,
+.sparring-map-balloon__open {
+    flex: 0 0 auto;
+    padding: 0.28rem 0.6rem;
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: #fff;
+    text-decoration: none;
+    cursor: pointer;
+    background: #2f8f46;
+    border: 0;
+    border-radius: 999px;
+}
+
+.sparring-map-balloon__invite:hover,
+.sparring-map-balloon__open:hover {
+    background: #256f38;
+}
+
+.sparring-map-balloon__pending {
+    flex: 0 0 auto;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #4a5d52;
+}
+
+.sparring-map-balloon__more {
+    margin: 0.5rem 0 0;
+    font-size: 0.74rem;
+    color: #4a5d52;
+}
+
+.sparring-map-balloon__link {
+    display: inline-block;
+    margin-top: 0.55rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #256f38;
+}
+
+@media (width <= 640px) {
+    .sparring-map-panel__summary {
+        gap: var(--spacing-sm);
+        padding: var(--spacing-sm) var(--spacing-md);
+    }
+
+    .sparring-map-panel__body {
+        padding: 0 var(--spacing-md) var(--spacing-md);
+    }
+
+    .sparring-map-panel__hint {
+        white-space: normal;
+    }
+
+    .sparring-map {
+        height: 60vh;
+        min-height: 300px;
+    }
+
+    .sparring-map-balloon {
+        max-width: 17rem;
+    }
+}

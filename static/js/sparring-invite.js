@@ -2,8 +2,7 @@
     'use strict';
 
     const dialog = document.getElementById('sparring-invite-dialog');
-    const triggers = document.querySelectorAll('[data-invite-trigger]');
-    if (!dialog || !triggers.length || typeof dialog.showModal !== 'function') return;
+    if (!dialog || typeof dialog.showModal !== 'function') return;
 
     const form = dialog.querySelector('form');
     const inviteeInput = document.getElementById('sparring-invite-dialog-invitee');
@@ -53,13 +52,14 @@
         dialog.showModal();
     }
 
-    triggers.forEach(function (trigger) {
-        trigger.addEventListener('click', function (event) {
-            if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-            event.preventDefault();
-            if (dialog.open) return;
-            openDialog(trigger);
-        });
+    document.addEventListener('click', function (event) {
+        if (!(event.target instanceof Element)) return;
+        const trigger = event.target.closest('[data-invite-trigger]');
+        if (!trigger) return;
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+        event.preventDefault();
+        if (dialog.open) return;
+        openDialog(trigger);
     });
 
     dialog.querySelectorAll('[data-invite-dialog-close]').forEach(function (button) {

@@ -92,6 +92,7 @@
         <a href="?{{ sparring_filter_query }}{% if current_nearby %}&amp;nearby={{ current_nearby }}{% endif %}" class="sparring-tab sparring-tab--active" aria-current="page">Заявки на спарринг</a>
         <a href="{% url 'sparring_invite' %}" class="sparring-tab">Найти игрока</a>
     </nav>
+    {% include 'sparring/_map_panel.html' with map_mode='requests' map_hint='Активные заявки на карте по городам' map_aria='Карта активных спаррингов по городам' %}
     {% if nearby_error %}
     <p class="text-muted mb-3" style="font-size: var(--font-size-sm);">{{ nearby_error }}</p>
     {% endif %}
@@ -300,6 +301,7 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{% static 'js/sparring-map.js' %}" defer></script>
 <script src="{% static 'js/sparring-menu.js' %}" defer></script>
 <script src="{% static 'js/sparring-respond.js' %}" defer></script>
 <script src="{% static 'js/help-dialog.js' %}" defer></script>

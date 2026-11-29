@@ -29,9 +29,6 @@ from .models import (
     SparringRequest,
 )
 
-PLAYERS_PER_CITY = 8
-REQUESTS_PER_CITY = 8
-
 _FALLBACK_COORDS: dict[str, tuple[float, float]] = {
     "Москва": (55.7558, 37.6173),
     "Санкт-Петербург": (59.9343, 30.3351),
@@ -286,7 +283,7 @@ def build_sparring_requests_map(
     for group in grouped.values():
         requests = group["requests"]
         group["requests_total"] = len(requests)
-        group["requests"] = requests[:REQUESTS_PER_CITY]
+        group["requests"] = requests
         result.append(group)
     result.sort(key=lambda city: (-city["requests_total"], city["name"]))
     return result
@@ -385,7 +382,7 @@ def build_sparring_players_map(viewer: Player) -> list[dict[str, Any]]:
     for group in grouped.values():
         city_players = group["players"]
         group["players_total"] = len(city_players)
-        group["players"] = city_players[:PLAYERS_PER_CITY]
+        group["players"] = city_players
         result.append(group)
     result.sort(
         key=lambda city: (

@@ -1,0 +1,34 @@
+{% load static l10n %}
+{% if yandex_maps_api_key %}
+<details
+    class="sparring-map-panel"
+    data-sparring-map
+    data-map-mode="{{ map_mode }}"
+    data-map-url="{{ sparring_map_url }}"
+    data-map-api-key="{{ yandex_maps_api_key }}"
+    data-map-avatar-placeholder="{% static 'images/avatar_placeholder.png' %}"
+    data-map-viewer-city="{{ sparring_map_viewer_city|default:'' }}"
+    {% if sparring_map_viewer_lat and sparring_map_viewer_lng %}data-map-viewer-lat="{{ sparring_map_viewer_lat|unlocalize }}" data-map-viewer-lng="{{ sparring_map_viewer_lng|unlocalize }}"{% endif %}
+>
+    <summary class="sparring-map-panel__summary">
+        <span class="sparring-map-panel__icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M9 18 3 21V6l6-3 6 3 6-3v15l-6 3-6-3Z"/><path d="M9 3v15M15 6v15"/></svg>
+        </span>
+        <span class="sparring-map-panel__heading">
+            <span class="sparring-map-panel__title">
+                <span class="sparring-map-panel__label-open">Открыть карту</span>
+                <span class="sparring-map-panel__label-close">Скрыть карту</span>
+            </span>
+            <span class="sparring-map-panel__hint">{{ map_hint }}</span>
+        </span>
+        <span class="sparring-map-panel__chevron" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+        </span>
+    </summary>
+    <div class="sparring-map-panel__body">
+        <div class="sparring-map-panel__meta" data-map-stats hidden></div>
+        <div class="sparring-map" data-map-canvas role="application" aria-label="{{ map_aria }}"></div>
+        <p class="sparring-map-panel__status" data-map-status>Карта загрузится при открытии.</p>
+    </div>
+</details>
+{% endif %}

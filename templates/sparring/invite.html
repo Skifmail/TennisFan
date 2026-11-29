@@ -32,6 +32,8 @@
         <a href="{% url 'sparring_invite' %}" class="sparring-tab sparring-tab--active" aria-current="page">Найти игрока</a>
     </nav>
 
+    {% include 'sparring/_map_panel.html' with map_mode='players' map_hint='Игроки по городам — приглашайте прямо с карты' map_aria='Карта игроков по городам' %}
+
     <section class="sparring-invite__search" aria-labelledby="invite-search-title">
         <div class="sparring-invite__search-head">
             <h2 id="invite-search-title" class="sparring-invite__search-title">Поиск игрока</h2>
@@ -275,5 +277,6 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{% static 'js/sparring-map.js' %}" defer></script>
 <script src="{% static 'js/sparring-invite.js' %}" defer></script>
 {% endblock %}

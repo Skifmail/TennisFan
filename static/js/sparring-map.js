@@ -356,11 +356,20 @@
                 fitAll();
                 return;
             }
+            focusLocal = true;
+            setOthersVisible(false);
             map.setCenter([localCity.lat, localCity.lng], 10, {duration: 250});
             localPlacemark.balloon.open();
         }
 
+        function showAll() {
+            focusLocal = false;
+            setOthersVisible(true);
+            fitAll();
+        }
+
         var othersVisible = true;
+        var focusLocal = mode === 'players' && options.hasViewer && Boolean(localPlacemark);
 
         function setOthersVisible(visible) {
             if (othersVisible === visible) {
@@ -376,20 +385,24 @@
             });
         }
 
-        if (mode === 'players' && options.hasViewer && localPlacemark) {
+        if (focusLocal) {
             setOthersVisible(false);
             map.events.add('boundschange', function (event) {
                 var zoom = event.get('newZoom');
-                setOthersVisible(zoom <= ALL_CITIES_ZOOM);
+                if (zoom <= ALL_CITIES_ZOOM) {
+                    focusLocal = false;
+                    setOthersVisible(true);
+                    return;
+                }
+                if (focusLocal) {
+                    setOthersVisible(false);
+                }
             });
 
             var toolbar = createToolbar(panel);
             if (toolbar) {
                 toolbar.querySelector('[data-map-action="local"]').addEventListener('click', showLocal);
-                toolbar.querySelector('[data-map-action="all"]').addEventListener('click', function () {
-                    setOthersVisible(true);
-                    fitAll();
-                });
+                toolbar.querySelector('[data-map-action="all"]').addEventListener('click', showAll);
             }
             window.setTimeout(function () {
                 localPlacemark.balloon.open();

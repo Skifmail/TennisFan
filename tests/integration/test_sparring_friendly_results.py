@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from django.test import TestCase, override_settings
+from django.urls import reverse
 
 from apps.sparring.models import SparringInvitation, SparringRequest, SparringResponse
 from apps.sparring.services import (
@@ -152,6 +153,85 @@ class SparringFriendlyResultTests(TestCase):
             (self.inviter.matches_played, self.invitee.matches_played), (1, 1)
         )
         self.assertEqual((self.inviter.matches_won, self.invitee.matches_won), (1, 0))
+
+    @override_settings(SECURE_SSL_REDIRECT=False, ALLOWED_HOSTS=["testserver"])
+    def test_short_scores_and_draws_from_player_form(self) -> None:
+        """Игрок вносит фактический счёт, а режим матча определяет изменение рейтинга."""
+        self.client.force_login(self.invitee.user)
+        for friendly in (True, False):
+            for scores, draw in (
+                ([(4, 4)], True),
+                ([(6, 4), (4, 6)], True),
+                ([(6, 4)], False),
+                ([(3, 2)], False),
+            ):
+                with self.subTest(friendly=friendly, scores=scores):
+                    match = self._invitation_match(friendly=friendly)
+                    players = (self.inviter, self.invitee)
+                    for player in players:
+                        player.refresh_from_db()
+                    before = [player.hidden_rating for player in players]
+                    played = [player.matches_played for player in players]
+                    data = {
+                        f"p{side}s{index}": games
+                        for index, pair in enumerate(scores, 1)
+                        for side, games in enumerate(pair, 1)
+                    }
+                    self.client.post(reverse("propose_result", args=[match.pk]), data)
+                    match.refresh_from_db()
+                    self.assertEqual(match.status, Match.MatchStatus.COMPLETED)
+                    self.assertEqual(
+                        match.score_display, " ".join(f"{a}:{b}" for a, b in scores)
+                    )
+                    self.assertEqual(match.winner_id, None if draw else self.inviter.pk)
+                    match.save()
+                    for i, player in enumerate(players):
+                        player.refresh_from_db()
+                        self.assertEqual(
+                            player.matches_played, played[i] + int(not friendly)
+                        )
+                        if friendly or draw:
+                            self.assertEqual(player.hidden_rating, before[i])
+                            self.assertEqual(
+                                match.rating_status,
+                                Match.RatingCalcStatus.NOT_APPLICABLE,
+                            )
+                        else:
+                            self.assertEqual(
+                                match.rating_status, Match.RatingCalcStatus.CALCULATED
+                            )
+                            self.assertNotEqual(player.hidden_rating, before[i])
+                        if draw:
+                            self.assertIn(
+                                "Ничья", result_summary_for_player(match, player)
+                            )
+
+    def test_rated_win_corrected_to_draw_and_back(self) -> None:
+        """Правка сыгранного спарринга пересчитывает очки и учитывает матч один раз."""
+        match = self._invitation_match(friendly=False)
+        submit_match_result(
+            match.pk,
+            self.inviter,
+            result=Match.ResultChoice.WIN,
+            player1_set1=6,
+            player2_set1=4,
+        )
+        match.refresh_from_db()
+        match.player2_set1 = 6
+        match.winner = None
+        match.save()
+        for player, initial in ((self.inviter, 3000), (self.invitee, 2500)):
+            player.refresh_from_db()
+            self.assertEqual(player.hidden_rating, initial)
+            self.assertEqual((player.matches_played, player.matches_won), (1, 0))
+        match.player1_set1 = 4
+        match.winner = self.invitee
+        match.save()
+        self.invitee.refresh_from_db()
+        self.assertEqual(match.rating_status, Match.RatingCalcStatus.CALCULATED)
+        self.assertEqual(
+            (self.invitee.matches_played, self.invitee.matches_won), (1, 1)
+        )
 
     def test_unsaved_sparring_without_source_is_not_friendly(self) -> None:
         """До первого сохранения обычный матч не читает ещё отсутствующие обратные связи."""

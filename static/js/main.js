@@ -43,7 +43,45 @@ function initHeroMetricCounters() {
     });
 }
 
+/**
+ * Переводит фокус от одного игрока к другому в пределах текущего матча.
+ */
+function initMatchScoreNavigation() {
+    document.querySelectorAll('input[data-score-order]').forEach(function (field) {
+        const order = Number(field.dataset.scoreOrder);
+        const next = field.form.querySelector('[data-score-order="' + (order + 1) + '"]');
+        if (!next) return;
+
+        let timer;
+        function advance() {
+            if (document.activeElement !== field || next.disabled) return;
+            next.focus();
+            next.select();
+        }
+
+        field.addEventListener('blur', function () {
+            clearTimeout(timer);
+        });
+        field.addEventListener('input', function (event) {
+            clearTimeout(timer);
+            if (event.isComposing || event.inputType?.startsWith('delete') ||
+                !/^\d+$/.test(field.value) || !field.validity.valid) return;
+
+            // Даём дописать двузначный счёт тай-брейка.
+            const canContinue = field.max
+                ? Number(field.value) * 10 <= Number(field.max)
+                : order === 5 || field.value === '1' || field.value === '2';
+            if (/^[1-9]$/.test(field.value) && canContinue) {
+                timer = setTimeout(advance, 850);
+            } else {
+                advance();
+            }
+        });
+    });
+}
+
 document.addEventListener('DOMContentLoaded', function() {
+    initMatchScoreNavigation();
     initHeroMetricCounters();
 
     // Mobile navigation toggle

@@ -141,25 +141,25 @@
             <div class="bracket-set-group">
                 <span class="bracket-set-label">Сет 1</span>
                 <div class="bracket-set-inputs">
-                    <input type="number" name="score1" min="0" max="20" class="bracket-set-input" placeholder="—" title="{{ match.get_player1_display|default:'1-й игрок' }}">
+                    <input type="number" name="score1" inputmode="numeric" data-score-order="1" min="0" max="20" class="bracket-set-input" placeholder="—" title="{{ match.get_player1_display|default:'1-й игрок' }}">
                     <span class="bracket-set-sep">:</span>
-                    <input type="number" name="score2" min="0" max="20" class="bracket-set-input" placeholder="—" title="{{ match.get_player2_display|default:'2-й игрок' }}">
+                    <input type="number" name="score2" inputmode="numeric" data-score-order="2" min="0" max="20" class="bracket-set-input" placeholder="—" title="{{ match.get_player2_display|default:'2-й игрок' }}">
                 </div>
             </div>
             <div class="bracket-set-group">
                 <span class="bracket-set-label">Сет 2</span>
                 <div class="bracket-set-inputs">
-                    <input type="number" name="set2_p1" min="0" max="20" class="bracket-set-input" placeholder="—" title="{{ match.get_player1_display|default:'1-й игрок' }}">
+                    <input type="number" name="set2_p1" inputmode="numeric" data-score-order="3" min="0" max="20" class="bracket-set-input" placeholder="—" title="{{ match.get_player1_display|default:'1-й игрок' }}">
                     <span class="bracket-set-sep">:</span>
-                    <input type="number" name="set2_p2" min="0" max="20" class="bracket-set-input" placeholder="—" title="{{ match.get_player2_display|default:'2-й игрок' }}">
+                    <input type="number" name="set2_p2" inputmode="numeric" data-score-order="4" min="0" max="20" class="bracket-set-input" placeholder="—" title="{{ match.get_player2_display|default:'2-й игрок' }}">
                 </div>
             </div>
             <div class="bracket-set-group">
                 <span class="bracket-set-label">Сет 3</span>
                 <div class="bracket-set-inputs">
-                    <input type="number" name="set3_p1" min="0" max="20" class="bracket-set-input" placeholder="—" title="{{ match.get_player1_display|default:'1-й игрок' }}">
+                    <input type="number" name="set3_p1" inputmode="numeric" data-score-order="5" min="0" max="20" class="bracket-set-input" placeholder="—" title="{{ match.get_player1_display|default:'1-й игрок' }}">
                     <span class="bracket-set-sep">:</span>
-                    <input type="number" name="set3_p2" min="0" max="20" class="bracket-set-input" placeholder="—" title="{{ match.get_player2_display|default:'2-й игрок' }}">
+                    <input type="number" name="set3_p2" inputmode="numeric" data-score-order="6" min="0" max="20" class="bracket-set-input" placeholder="—" title="{{ match.get_player2_display|default:'2-й игрок' }}">
                 </div>
             </div>
         </div>

@@ -2266,21 +2266,21 @@ class SparringMatchAdminForm(forms.ModelForm):
         if winner and winner not in players:
             raise ValidationError("Победителем должен быть участник матча.")
         if cleaned.get("status") == Match.MatchStatus.COMPLETED:
-            if not winner:
-                raise ValidationError("Для завершённого матча выберите победителя.")
-            if (
-                cleaned.get("player1_set1") is None
-                or cleaned.get("player2_set1") is None
-            ):
-                raise ValidationError(
-                    "Для завершённого матча укажите счёт первого сета."
-                )
-            for index in (1, 2, 3):
-                if (cleaned.get(f"player1_set{index}") is None) != (
-                    cleaned.get(f"player2_set{index}") is None
-                ):
-                    raise ValidationError("Укажите геймы обеих сторон в каждом сете.")
+            from .score_validation import ProposalValidationError, validate_match_score
+
+            scores = [
+                (cleaned.get(f"player1_set{i}"), cleaned.get(f"player2_set{i}"))
+                for i in (1, 2, 3)
+            ]
+            try:
+                validate_match_score(Match(match_type=Match.MatchType.SPARRING), scores)
+            except ProposalValidationError as exc:
+                raise ValidationError(str(exc)) from exc
             sets1, sets2 = _count_sets_won(cleaned)
+            if not winner:
+                if sets1 == sets2:
+                    return cleaned
+                raise ValidationError("Для завершённого матча выберите победителя.")
             winner_on_side1 = winner in (
                 cleaned.get("player1"),
                 cleaned.get("partner1"),

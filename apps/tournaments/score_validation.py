@@ -50,6 +50,13 @@ def validate_match_score(
     if not filled or len(filled) > 3:
         raise ProposalValidationError("Укажите от одного до трёх завершённых сетов.")
 
+    if match.is_sparring():
+        if not any(a or b for a, b in filled):
+            raise ProposalValidationError(
+                "Для сыгранного спарринга укажите хотя бы один гейм."
+            )
+        return
+
     match_format = match.tournament.match_format if match.tournament else ""
     single_set = match_format in (MatchFormat.SET_6, MatchFormat.SET_TIEBREAK)
     fast4 = match_format == MatchFormat.FAST4

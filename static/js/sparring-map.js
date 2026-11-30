@@ -133,16 +133,10 @@
         var rows = (city.players || []).map(function (player) {
             return playerRow(player, placeholder);
         }).join('');
-        var hidden = Math.max((city.players_total || 0) - (city.players || []).length, 0);
-        var more = hidden
-            ? '<p class="sparring-map-balloon__more">Ещё ' + escapeHtml(hidden) + ' ' +
-                plural(hidden, 'игрок', 'игрока', 'игроков') + ' — найдите через поиск по имени.</p>'
-            : '';
         return (
             '<div class="sparring-map-balloon">' +
             cityTitle(city, 'players') +
             '<ul class="sparring-map-balloon__list">' + rows + '</ul>' +
-            more +
             '</div>'
         );
     }
@@ -167,16 +161,10 @@
 
     function requestBalloon(city) {
         var rows = (city.requests || []).map(requestRow).join('');
-        var hidden = Math.max((city.requests_total || 0) - (city.requests || []).length, 0);
-        var more = hidden
-            ? '<p class="sparring-map-balloon__more">Ещё ' + escapeHtml(hidden) + ' ' +
-                plural(hidden, 'заявка', 'заявки', 'заявок') + ' в этом городе.</p>'
-            : '';
         return (
             '<div class="sparring-map-balloon">' +
             cityTitle(city, 'requests') +
             '<ul class="sparring-map-balloon__list">' + rows + '</ul>' +
-            more +
             '<a class="sparring-map-balloon__link" href="' + escapeHtml(city.city_url) + '">Показать заявки города</a>' +
             '</div>'
         );

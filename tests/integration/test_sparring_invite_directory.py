@@ -89,6 +89,26 @@ class SparringInviteDirectoryTests(TestCase):
         self.assertLess(html.index("Жуковский"), html.index("Казань"))
         self.assertLess(html.index("Пётр Жук"), html.index("Борис Казанский"))
 
+    def test_directory_shows_all_players_without_search_hint(self) -> None:
+        """Все игроки города доступны в списке, а не только первые 24."""
+        for index in range(30):
+            player = make_player(
+                email_suffix=f"directory-extra-{index}",
+                first_name=f"Игрок{index}",
+                last_name="Московский",
+            )
+            player.city = "Москва"
+            player.is_verified = True
+            player.save(update_fields=["city", "is_verified"])
+
+        response = self.client.get(reverse("sparring_invite"), secure=True)
+        html = response.content.decode()
+
+        local = response.context["directory_local"]
+        self.assertEqual(len(local.players), local.total)
+        self.assertEqual(local.hidden_count, 0)
+        self.assertNotIn("найдите нужного через поиск по имени", html)
+
     def test_directory_excludes_viewer_bye_and_inactive_players(self) -> None:
         """В списке нет самого игрока, служебного bye и отключённых аккаунтов."""
         bye = make_player(

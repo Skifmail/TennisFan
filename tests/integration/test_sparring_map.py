@@ -180,6 +180,23 @@ class SparringPlayersMapTests(TestCase):
         remote_ids = {player["id"] for player in by_name["Сочи"]["players"]}
         self.assertIn(self.remote.pk, remote_ids)
 
+    def test_players_map_returns_every_player_in_city(self) -> None:
+        """Балун получает всех игроков города, а не только первые восемь."""
+        for index in range(12):
+            _player(
+                f"map-extra-{index}@test.local",
+                f"Игрок{index}",
+                "Раменский",
+                "Раменское",
+            )
+
+        response = self.client.get(reverse("sparring_invite_map"), secure=True)
+
+        payload = response.json()
+        local = next(city for city in payload if city["is_local"])
+        self.assertEqual(local["players_total"], 13)
+        self.assertEqual(len(local["players"]), local["players_total"])
+
     def test_players_map_requires_sparring_access(self) -> None:
         """Без подписки карта приглашений недоступна."""
         subscription = self.viewer_user.subscription

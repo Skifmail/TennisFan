@@ -12,7 +12,6 @@ from dataclasses import dataclass, field
 
 from apps.users.models import Player
 
-PLAYERS_PER_CITY = 24
 UNKNOWN_CITY_LABEL = "Город не указан"
 
 
@@ -60,14 +59,14 @@ def sparring_player_directory(
     viewer: Player,
     *,
     exclude_ids: Iterable[int] = (),
-    limit_per_city: int = PLAYERS_PER_CITY,
+    limit_per_city: int | None = None,
 ) -> tuple[PlayerCityGroup | None, list[PlayerCityGroup]]:
     """Собрать игроков платформы по городам для страницы приглашения.
 
     Args:
         viewer: Игрок, открывший страницу; исключается из списка.
         exclude_ids: Дополнительные игроки, которых не показывать.
-        limit_per_city: Сколько игроков города показывать без поиска.
+        limit_per_city: Сколько игроков города показывать; ``None`` — всех.
 
     Returns:
         tuple: группа «Рядом с вами» (или None) и остальные города по алфавиту.
@@ -113,10 +112,12 @@ def sparring_player_directory(
                 (player.user.first_name or "").casefold(),
             )
         )
-        local.players = local.players[:limit_per_city]
+        if limit_per_city is not None:
+            local.players = local.players[:limit_per_city]
 
     for group in others:
-        group.players = group.players[:limit_per_city]
+        if limit_per_city is not None:
+            group.players = group.players[:limit_per_city]
 
     others.sort(
         key=lambda group: (

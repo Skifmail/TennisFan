@@ -28831,8 +28831,10 @@ img.player-avatar.sparring-card__avatar {
 }
 
 .sparring-city__players {
+    max-height: 34rem;
     margin: 0;
-    padding: 0;
+    padding: 0 0.25rem 0 0;
+    overflow-y: auto;
     list-style: none;
 }
 
@@ -28935,6 +28937,9 @@ img.player-avatar.sparring-card__avatar {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 16.5rem), 1fr));
     gap: 1rem;
+    max-height: 38rem;
+    padding-right: 0.25rem;
+    overflow-y: auto;
 }
 
 .sparring-invite__empty {
@@ -30142,7 +30147,7 @@ summary.sparring-compact__control::after {
     display: flex;
     flex-direction: column;
     gap: 0.45rem;
-    max-height: 16rem;
+    max-height: min(24rem, 60vh);
     padding: 0;
     margin: 0;
     overflow-y: auto;
@@ -30220,12 +30225,6 @@ summary.sparring-compact__control::after {
     flex: 0 0 auto;
     font-size: 0.72rem;
     font-weight: 600;
-    color: #4a5d52;
-}
-
-.sparring-map-balloon__more {
-    margin: 0.5rem 0 0;
-    font-size: 0.74rem;
     color: #4a5d52;
 }
 

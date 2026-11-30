@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}{% if is_archive %}Архив турниров{% else %}{{ landing_heading|default:"Турниры" }}{% endif %}{% endblock %}
 
@@ -130,6 +131,8 @@
             </div>
         </form>
 
+        {% include 'sparring/_map_panel.html' with map_mode='tournaments' sparring_map_url=tournament_map_url map_hint='Турниры по городам на карте' map_aria='Карта турниров по городам' %}
+
         {% if group_by_proximity %}
             {% if tournaments_page.number == 1 and not tournaments.0.is_local %}
             <section class="tournaments-local-section">
@@ -175,4 +178,8 @@
         {% endif %}
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/sparring-map.js' %}" defer></script>
 {% endblock %}

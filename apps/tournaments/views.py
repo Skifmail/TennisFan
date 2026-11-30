@@ -759,6 +759,8 @@ def tournament_list(
         "is_archive": archive,
         "yandex_maps_api_key": getattr(settings, "YANDEX_MAPS_API_KEY", "") or "",
         "tournament_map_url": (f"{reverse('tournament_map')}?{urlencode(map_query)}"),
+        "sparring_map_url": reverse("sparring_map"),
+        "sparring_invite_map_url": reverse("sparring_invite_map"),
     }
     response = render(request, "tournaments/list.html", context)
     if not archive:

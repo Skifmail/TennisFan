@@ -30127,6 +30127,37 @@ summary.sparring-compact__control::after {
     color: #ff8a80;
 }
 
+.sparring-map-panel__modes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-xs);
+    margin-left: auto;
+}
+
+.sparring-map-panel__mode {
+    min-height: 2rem;
+    padding: 0.3rem 0.8rem;
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    background: var(--color-bg-elevated);
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    transition: color 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.sparring-map-panel__mode:hover {
+    color: var(--color-text);
+    border-color: var(--color-primary);
+}
+
+.sparring-map-panel__mode.is-active {
+    color: var(--color-text);
+    border-color: var(--color-primary);
+    background: var(--color-primary-transparent);
+}
+
 /* Балуны карты */
 
 .sparring-map-balloon {

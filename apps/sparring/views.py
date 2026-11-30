@@ -305,7 +305,17 @@ def sparring_list(request: HttpRequest) -> HttpResponse:
         + urlencode(
             [("sport", sport_filter), *[("type", code) for code in selected_formats]]
         ),
+        "tournament_map_url": reverse("tournament_map"),
+        "sparring_invite_map_url": reverse("sparring_invite_map"),
     }
+    viewer_coords = None
+    if viewer is not None:
+        viewer_city_value = getattr(viewer, "city", "")
+        if viewer_city_value:
+            viewer_coords = coordinates_for_locality(viewer_city_value)
+    context["sparring_map_viewer_city"] = viewer.city if viewer is not None else ""
+    context["sparring_map_viewer_lat"] = viewer_coords[0] if viewer_coords else None
+    context["sparring_map_viewer_lng"] = viewer_coords[1] if viewer_coords else None
     query = request.GET.copy()
     query.pop("page", None)
     query.setlist("type", list(selected_formats) or ["all"])
@@ -1401,7 +1411,9 @@ def sparring_invite(request):
             "selected_player": selected_player,
             "yandex_maps_api_key": getattr(settings, "YANDEX_MAPS_API_KEY", "") or "",
             "sparring_map_mode": "players",
-            "sparring_map_url": reverse("sparring_invite_map"),
+            "sparring_map_url": reverse("sparring_map"),
+            "sparring_invite_map_url": reverse("sparring_invite_map"),
+            "tournament_map_url": reverse("tournament_map"),
             "sparring_map_viewer_lat": viewer_coords[0] if viewer_coords else None,
             "sparring_map_viewer_lng": viewer_coords[1] if viewer_coords else None,
             "sparring_map_viewer_city": player.city,

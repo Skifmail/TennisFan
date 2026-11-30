@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Final, Literal
 
 from apps.core.locality_proximity import LocalityProximityIndex
+from apps.juniors.models import JuniorSparringRequest, JuniorSparringResponse
 from apps.sparring.models import (
     DoublesMatchRequest,
     SparringContact,
@@ -15,7 +16,7 @@ from apps.sparring.models import (
 )
 
 FEED_PAGE_SIZE: Final = 10
-SparringFormat = Literal["singles", "doubles", "team"]
+SparringFormat = Literal["singles", "doubles", "team", "junior"]
 
 
 @dataclass(frozen=True)
@@ -23,18 +24,20 @@ class SparringFeedEntry:
     """Карточка общей ленты без изменения исходной заявки.
 
     Attributes:
-        request: Одиночная, парная или командная заявка.
+        request: Одиночная, парная, командная или детская заявка.
         sparring_type: Формат для выбора шаблона карточки.
         is_local: Совпадает ли населённый пункт с городом зрителя.
         distance_km: Расстояние до города зрителя либо отсутствие координат.
         viewer_response: Собственный отклик зрителя на одиночную заявку, если есть.
+        junior_viewer_response: Отклик зрителя на детскую заявку, если есть.
     """
 
-    request: SparringRequest | DoublesMatchRequest
+    request: SparringRequest | DoublesMatchRequest | JuniorSparringRequest
     sparring_type: SparringFormat
     is_local: bool
     distance_km: float | None
     viewer_response: SparringResponse | None = None
+    junior_viewer_response: JuniorSparringResponse | None = None
 
     @property
     def can_view_author_contacts(self) -> bool:
@@ -49,8 +52,16 @@ class SparringFeedEntry:
     def has_pending_response(self) -> bool:
         """Есть ли у зрителя ожидающий решения отклик на эту заявку."""
         return bool(
-            self.viewer_response is not None
-            and self.viewer_response.status == SparringResponse.ResponseStatus.PENDING
+            (
+                self.viewer_response is not None
+                and self.viewer_response.status
+                == SparringResponse.ResponseStatus.PENDING
+            )
+            or (
+                self.junior_viewer_response is not None
+                and self.junior_viewer_response.status
+                == JuniorSparringResponse.Status.PENDING
+            )
         )
 
     @property
@@ -67,6 +78,8 @@ def rank_sparring_feed(
     doubles: Iterable[DoublesMatchRequest],
     viewer_city: str,
     viewer_id: int | None = None,
+    juniors: Iterable[JuniorSparringRequest] = (),
+    viewer_user_id: int | None = None,
 ) -> list[SparringFeedEntry]:
     """Объединяет форматы: свой город, близкие города, дальние, неизвестные.
 
@@ -78,8 +91,10 @@ def rank_sparring_feed(
         singles: Отфильтрованные одиночные заявки.
         doubles: Отфильтрованные парные и командные заявки.
         viewer_city: Населённый пункт из профиля; пустой для гостя.
-        viewer_id: Профиль зрителя для проверки его собственного отклика.
+        viewer_id: Профиль игрока зрителя для проверки его отклика.
             Отклики одиночных заявок должны быть предварительно загружены.
+        juniors: Отфильтрованные заявки детей.
+        viewer_user_id: Аккаунт зрителя для проверки отклика на детскую заявку.
 
     Returns:
         Общая упорядоченная лента для последующей пагинации.
@@ -88,10 +103,12 @@ def rank_sparring_feed(
     entries: list[SparringFeedEntry] = []
 
     def append(
-        item: SparringRequest | DoublesMatchRequest, kind: SparringFormat
+        item: SparringRequest | DoublesMatchRequest | JuniorSparringRequest,
+        kind: SparringFormat,
     ) -> None:
         proximity = index.get(item.city)
         viewer_response = None
+        junior_viewer_response = None
         if (
             isinstance(item, SparringRequest)
             and viewer_id is not None
@@ -105,9 +122,36 @@ def rank_sparring_feed(
                 ),
                 None,
             )
+        if (
+            isinstance(item, JuniorSparringRequest)
+            and viewer_user_id is not None
+            and item.guardian.user_id != viewer_user_id
+        ):
+            junior_viewer_response = next(
+                (
+                    response
+                    for response in item.responses.all()
+                    if (
+                        (
+                            response.player_id is not None
+                            and response.player.user_id == viewer_user_id
+                        )
+                        or (
+                            response.guardian_id is not None
+                            and response.guardian.user_id == viewer_user_id
+                        )
+                    )
+                ),
+                None,
+            )
         entries.append(
             SparringFeedEntry(
-                item, kind, proximity.is_local, proximity.distance_km, viewer_response
+                item,
+                kind,
+                proximity.is_local,
+                proximity.distance_km,
+                viewer_response,
+                junior_viewer_response,
             )
         )
 
@@ -115,6 +159,8 @@ def rank_sparring_feed(
         append(single, "singles")
     for pair in doubles:
         append(pair, "team" if pair.kind == "team" else "doubles")
+    for junior in juniors:
+        append(junior, "junior")
     entries.sort(
         key=lambda row: (
             not row.is_local,

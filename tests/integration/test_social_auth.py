@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 from unittest.mock import Mock, patch
@@ -38,6 +38,7 @@ IDENTITY = {
     "first_name": "Иван",
     "last_name": "Тестов",
     "phone": "",
+    "birth_date": "1990-05-24",
 }
 
 
@@ -54,6 +55,15 @@ def payload(**changes: Any) -> dict[str, Any]:
     }
     data.update(changes)
     return data
+
+
+def birth_date_years_ago(years: int) -> date:
+    """Вернуть дату рождения ровно ``years`` лет назад."""
+    today = timezone.localdate()
+    try:
+        return today.replace(year=today.year - years)
+    except ValueError:
+        return today.replace(year=today.year - years, day=28)
 
 
 @override_settings(
@@ -248,7 +258,8 @@ class SocialAuthTests(TestCase):
     def test_registers_multiple_users_without_email_and_other_data(self) -> None:
         for subject in ("one", "two"):
             self.client = Client()
-            response = self.callback(self.start(), {"subject": subject})
+            identity = {"subject": subject, "birth_date": IDENTITY["birth_date"]}
+            response = self.callback(self.start(), identity)
             self.assertEqual(response.url, reverse("home"))
         self.assertEqual(User.objects.filter(email__isnull=True).count(), 2)
         self.assertEqual(
@@ -418,6 +429,47 @@ class SocialAuthTests(TestCase):
         self.assertEqual(user.player.gender, "female")
         self.assertEqual(user.phone, "+79991234567")
         avatar.assert_called_once_with(user.player.pk, "yandex", identity["avatar_url"])
+
+    def test_social_signup_rejects_player_under_14(self) -> None:
+        identity = {**IDENTITY, "birth_date": birth_date_years_ago(13).isoformat()}
+
+        response = self.callback(self.start(), identity)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("login"))
+        self.assertFalse(User.objects.filter(email="new@test.local").exists())
+        self.assertFalse(Player.objects.filter(user__email="new@test.local").exists())
+        self.assertFalse(SocialIdentity.objects.exists())
+        self.assertContains(
+            self.client.get(reverse("login"), follow=True, secure=True),
+            "до 14 лет игроки регистрируются через профиль родителя.",
+        )
+
+    def test_social_signup_requires_birth_date(self) -> None:
+        identity = {
+            key: value for key, value in IDENTITY.items() if key != "birth_date"
+        }
+
+        response = self.callback(self.start(), identity)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(User.objects.filter(email="new@test.local").exists())
+        page = self.client.get(reverse("login"), follow=True, secure=True)
+        self.assertContains(page, "Укажите дату рождения в профиле соцсети")
+        self.assertContains(
+            page, "до 14 лет игроки регистрируются через профиль родителя."
+        )
+
+    def test_social_signup_accepts_exact_14(self) -> None:
+        birth_date = birth_date_years_ago(14)
+        identity = {**IDENTITY, "birth_date": birth_date.isoformat()}
+
+        response = self.callback(self.start(), identity)
+
+        self.assertEqual(response.status_code, 302)
+        user = User.objects.get(email="new@test.local")
+        self.assertEqual(user.player.birth_date, birth_date)
+        self.assertEqual(user.player.age, 14)
 
     def test_duplicate_email_does_not_merge_or_create_account(self) -> None:
         owner = User.objects.create_user(

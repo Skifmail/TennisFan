@@ -387,6 +387,7 @@ class RegistrationAndCourtLocalityLabelsTestCase(TestCase):
                 "email": "village@test.local",
                 "phone": "89991234567",
                 "city": "деревня Кимжа, Архангельская область",
+                "birth_date": "1990-01-01",
                 "ntrp_level": "3.5",
                 "password": "securepass1",
                 "password_confirm": "securepass1",

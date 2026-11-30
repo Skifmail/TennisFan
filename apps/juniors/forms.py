@@ -25,7 +25,7 @@ class ParentRegistrationForm(UserRegistrationForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        for key in ("city", "ntrp_level", "ntrp_quiz_payload"):
+        for key in ("birth_date", "city", "ntrp_level", "ntrp_quiz_payload"):
             self.fields.pop(key, None)
         self.fields["agree_legal"].label = (
             "Я согласен с обработкой моих персональных данных"

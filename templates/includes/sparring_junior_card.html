@@ -1,0 +1,66 @@
+{% load skill_tags %}
+<article class="card sparring-card sparring-card--junior" id="sparring-junior-{{ req.pk }}">
+    <div class="card-body sparring-card__inner">
+        <div class="sparring-card__flags">
+            <span class="sparring-flag sparring-flag--junior">Детский спарринг</span>
+            <span class="sparring-flag sparring-flag--type">Одиночный 1×1</span>
+            <span class="sparring-flag sparring-flag--recruiting">Идёт набор</span>
+            <span class="sparring-flag sparring-flag--gender">{{ req.get_gender_preference_display }}</span>
+            <span class="sparring-flag sparring-flag--friendly">Без рейтинга</span>
+            {% if entry.has_pending_response %}
+            <span class="sparring-flag sparring-flag--responses">Отклик отправлен</span>
+            {% endif %}
+        </div>
+        <div class="sparring-card__layout sparring-card__layout--junior">
+            <div class="sparring-card__col sparring-card__col--main">
+                <div class="sparring-card__headline">
+                    <span class="sparring-card__junior-name">{{ req.child.public_label }}</span>
+                </div>
+                <div class="sparring-card__chips">
+                    {% if not entry.is_local and entry.distance_km != None %}
+                    <span class="sparring-card__distance">≈ {{ entry.distance_km|floatformat:0 }} км от вас</span>
+                    {% endif %}
+                    <span class="player-category sparring-card__chip">{{ req.child_age }} лет</span>
+                    <span class="player-category sparring-card__chip sparring-card__chip--muted">{{ req.child.get_ball_display }}</span>
+                    <span class="player-category sparring-card__chip sparring-card__chip--muted">{{ req.city }}</span>
+                    <span class="player-category sparring-card__chip sparring-card__chip--muted">{{ req.get_partner_kind_display }}</span>
+                </div>
+                <p class="sparring-card__desc text-secondary">{{ req.description }}</p>
+                <div class="sparring-card__details">
+                    {% if req.preferred_days or req.preferred_time %}
+                    <span class="sparring-card__detail-line">
+                        {% if req.preferred_days %}{{ req.preferred_days }}{% endif %}
+                        {% if req.preferred_time %} · {{ req.preferred_time }}{% endif %}
+                    </span>
+                    {% endif %}
+                    {% if req.preferred_location %}
+                    <span class="sparring-card__detail-line">📍 {{ req.preferred_location }}</span>
+                    {% endif %}
+                    {% if req.desired_age_min or req.desired_age_max %}
+                    <span class="sparring-card__detail-line">
+                        Возраст соперника:
+                        {% if req.desired_age_min and req.desired_age_max %}
+                            {{ req.desired_age_min }}–{{ req.desired_age_max }} {{ req.desired_age_max|years_suffix }}
+                        {% elif req.desired_age_min %}
+                            от {{ req.desired_age_min }} {{ req.desired_age_min|years_suffix }}
+                        {% elif req.desired_age_max %}
+                            до {{ req.desired_age_max }} {{ req.desired_age_max|years_suffix }}
+                        {% endif %}
+                        <span class="sparring-card__hint">— пожелание, не ограничение</span>
+                    </span>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="sparring-card__col sparring-card__col--cta">
+                <div class="sparring-card__actions">
+                    <a href="{% url 'juniors:sparring' pk=req.pk %}" class="btn btn-primary btn-sm sparring-card__btn">
+                        {% if entry.has_pending_response %}Ваш отклик{% else %}Подробнее и откликнуться{% endif %}
+                    </a>
+                </div>
+            </div>
+        </div>
+        <div class="sparring-card__contact-panel">
+            <p class="sparring-card__contact-status" role="status" aria-atomic="true">Ищем соперника: {{ req.get_partner_kind_display }}. Контакты откроются после согласования в детской заявке.</p>
+        </div>
+    </div>
+</article>

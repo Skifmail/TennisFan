@@ -13,6 +13,7 @@ from django.contrib.auth.decorators import (
     login_required,
 )
 from django.core.paginator import Paginator
+from django.db.models import Prefetch
 
 # pyright: ignore[reportMissingImports]
 from django.http import (  # pyright: ignore[reportMissingImports]
@@ -41,6 +42,7 @@ from apps.core.decorators import require_filled_profile, require_verified_player
 from apps.core.home_city_counters import SPARRINGS_SEEN_COOKIE, mark_list_seen
 from apps.core.sports import parse_sport_filter, sport_code
 from apps.core.text_search import filter_field_contains_ci
+from apps.juniors.models import JuniorSparringRequest, JuniorSparringResponse
 from apps.sparring.feed import FEED_PAGE_SIZE, rank_sparring_feed
 from apps.sparring.formats import SPARRING_FORMAT_OPTIONS, parse_sparring_formats
 from apps.users.models import Player, User
@@ -367,8 +369,21 @@ def sparring_list(request: HttpRequest) -> HttpResponse:
         .select_related("created_by__user__subscription__tier")
         .prefetch_related("teams__members__player__user")
     )
+    juniors = (
+        JuniorSparringRequest.objects.filter(status=JuniorSparringRequest.Status.ACTIVE)
+        .select_related("child", "guardian__user")
+        .prefetch_related(
+            Prefetch(
+                "responses",
+                queryset=JuniorSparringResponse.objects.select_related(
+                    "player__user", "guardian__user"
+                ),
+            )
+        )
+    )
     if selected_formats and "singles" not in selected_formats:
         singles = singles.none()
+        juniors = juniors.none()
     if selected_formats:
         kinds = [
             "classic" if code == "doubles" else "team"
@@ -380,6 +395,7 @@ def sparring_list(request: HttpRequest) -> HttpResponse:
         names = [place.name for place in nearby_places]
         singles = filter_by_locality_names(singles, names)
         doubles = filter_by_locality_names(doubles, names)
+        juniors = filter_by_locality_names(juniors, names)
     elif city:
         singles = filter_field_contains_ci(
             singles, "city", city, annotation="_spr_req_city_l"
@@ -387,20 +403,30 @@ def sparring_list(request: HttpRequest) -> HttpResponse:
         doubles = filter_field_contains_ci(
             doubles, "city", city, annotation="_spr_dbl_city_l"
         )
+        juniors = filter_field_contains_ci(
+            juniors, "city", city, annotation="_spr_jr_city_l"
+        )
     if selected_level:
         singles = singles.filter(desired_category=selected_level)
         doubles = doubles.filter(desired_level=selected_level)
+        # У детских заявок нет взрослого уровня силы: они не подходят под фильтр.
+        juniors = juniors.none()
     if preferred_gender:
         singles = singles.filter(preferred_gender=preferred_gender)
         doubles = doubles.filter(preferred_gender=preferred_gender)
+        juniors = juniors.filter(gender_preference=preferred_gender)
     if sport_filter != "all":
         singles = singles.filter(sport=sport_filter)
         doubles = doubles.filter(sport=sport_filter)
+        if sport_filter != Sport.TENNIS:
+            juniors = juniors.none()
     feed = rank_sparring_feed(
         singles=singles,
         doubles=doubles,
+        juniors=juniors,
         viewer_city=viewer.city if viewer is not None else "",
         viewer_id=viewer.pk if viewer is not None else None,
+        viewer_user_id=request.user.pk if request.user.is_authenticated else None,
     )
     context["feed_page"] = Paginator(feed, FEED_PAGE_SIZE).get_page(
         request.GET.get("page")

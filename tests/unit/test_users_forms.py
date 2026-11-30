@@ -1,11 +1,22 @@
 """Юнит-тесты: валидаторы формы регистрации пользователя."""
 
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.test import TestCase
+from django.utils import timezone
 
 from apps.users.forms import UserRegistrationForm
 from tests.support.factories import make_user
+
+
+def birth_date_years_ago(years: int) -> date:
+    """Вернуть дату рождения ровно ``years`` лет назад."""
+    today = timezone.localdate()
+    try:
+        return today.replace(year=today.year - years)
+    except ValueError:
+        return today.replace(year=today.year - years, day=28)
 
 
 class UserRegistrationFormCleanTestCase(TestCase):
@@ -21,6 +32,7 @@ class UserRegistrationFormCleanTestCase(TestCase):
             "email": "new@test.local",
             "phone": "89991234567",
             "city": "Москва",
+            "birth_date": birth_date_years_ago(20).isoformat(),
             "ntrp_level": "3.5",
             "password": "securepass1",
             "password_confirm": "securepass1",
@@ -70,6 +82,7 @@ class UserRegistrationPasswordTestCase(TestCase):
             "email": "password-check@test.local",
             "phone": "9991234567",
             "city": "Москва",
+            "birth_date": birth_date_years_ago(20).isoformat(),
             "ntrp_level": "3.5",
             "password": "StrongPass123",
             "password_confirm": "StrongPass123",
@@ -114,6 +127,7 @@ class UserRegistrationNtrpTestCase(TestCase):
             "email": "ntrp-check@test.local",
             "phone": "9991234567",
             "city": "Москва",
+            "birth_date": birth_date_years_ago(20).isoformat(),
             "ntrp_level": ntrp,
             "password": "StrongPass123",
             "password_confirm": "StrongPass123",
@@ -152,6 +166,7 @@ class UserRegistrationPhoneTestCase(TestCase):
             "email": "phone-check@test.local",
             "phone": phone,
             "city": "Москва",
+            "birth_date": birth_date_years_ago(20).isoformat(),
             "ntrp_level": "3.5",
             "password": "StrongPass123",
             "password_confirm": "StrongPass123",
@@ -173,3 +188,52 @@ class UserRegistrationPhoneTestCase(TestCase):
         form = UserRegistrationForm(data=self._data("99912345678"))
         self.assertFalse(form.is_valid())
         self.assertIn("phone", form.errors)
+
+
+class UserRegistrationAgeTestCase(TestCase):
+    """Регистрация разрешена с 14 лет."""
+
+    def _data(self, **overrides: object) -> dict[str, object]:
+        data: dict[str, object] = {
+            "first_name": "Иван",
+            "last_name": "Тестов",
+            "email": "age-check@test.local",
+            "phone": "9991234567",
+            "city": "Москва",
+            "birth_date": birth_date_years_ago(20).isoformat(),
+            "ntrp_level": "3.5",
+            "password": "StrongPass123",
+            "password_confirm": "StrongPass123",
+            "agree_legal": True,
+            "agree_terms": True,
+        }
+        data.update(overrides)
+        return data
+
+    def test_birth_date_is_required(self) -> None:
+        form = UserRegistrationForm(data=self._data(birth_date=""))
+        self.assertFalse(form.is_valid())
+        self.assertIn("birth_date", form.errors)
+        self.assertIn("Укажите дату рождения", form.errors["birth_date"][0])
+
+    def test_player_under_14_is_rejected_with_parent_message(self) -> None:
+        form = UserRegistrationForm(
+            data=self._data(birth_date=birth_date_years_ago(13).isoformat())
+        )
+        self.assertFalse(form.is_valid())
+        self.assertEqual(
+            form.errors["birth_date"][0],
+            "до 14 лет игроки регистрируются через профиль родителя.",
+        )
+
+    def test_exact_14_is_accepted(self) -> None:
+        birth_date = birth_date_years_ago(14)
+        form = UserRegistrationForm(data=self._data(birth_date=birth_date.isoformat()))
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["birth_date"], birth_date)
+
+    def test_future_birth_date_is_rejected(self) -> None:
+        future = timezone.localdate() + timedelta(days=1)
+        form = UserRegistrationForm(data=self._data(birth_date=future.isoformat()))
+        self.assertFalse(form.is_valid())
+        self.assertIn("birth_date", form.errors)

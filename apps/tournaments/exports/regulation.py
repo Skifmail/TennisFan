@@ -21,6 +21,7 @@ SECTION_SCHEDULE = "Сроки и место проведения"
 SECTION_PARTICIPANTS = "Участники"
 SECTION_FEE = "Регистрация и взнос"
 SECTION_SYSTEM = "Система проведения"
+SECTION_MATCH_RESULT = "Завершение матча и фиксация результата"
 SECTION_WALKOVER = "Неявки и сроки матчей"
 SECTION_POINTS = "Система начисления очков"
 SECTION_EXTRA = "Дополнительные положения"
@@ -142,6 +143,7 @@ def build_regulation_context(
         _participants_section(tournament),
         _fee_section(tournament),
         _system_section(tournament),
+        _match_result_section(tournament),
         _walkover_section(tournament),
         _points_section(tournament),
         _extra_section(tournament),
@@ -333,9 +335,11 @@ def _system_section(tournament: Tournament) -> Section:
     rows = [
         InfoRow(
             "Система",
-            "Ручной формат"
-            if tournament.uses_manual_pairing()
-            else tournament.get_format_display(),
+            (
+                "Ручной формат"
+                if tournament.uses_manual_pairing()
+                else tournament.get_format_display()
+            ),
         ),
         InfoRow("Вариант", tournament.get_variant_display()),
     ]
@@ -346,6 +350,41 @@ def _system_section(tournament: Tournament) -> Section:
         if extra:
             rules = (*rules, extra)
     return Section(title=SECTION_SYSTEM, rows=tuple(rows), paragraphs=rules)
+
+
+def _match_result_section(tournament: Tournament) -> Section | None:
+    """Договорённости о третьем сете и нестандартном результате.
+
+    Раздел добавляется только для сеток, где места не определяются
+    полным результатом каждого матча: круговые и однодневные турниры
+    оставляют без изменений.
+    """
+    if not tournament.allows_nonstandard_result():
+        return None
+    return Section(
+        title=SECTION_MATCH_RESULT,
+        paragraphs=(
+            "До начала матча стороны договариваются, как завершать игру при "
+            "счёте 1:1 по сетам. Выбранный вариант действует до конца матча.",
+            "Результат вносят на странице матча на сайте: укажите геймы обеих "
+            "сторон в каждом сете и выберите победителя в поле «Кто победил?». "
+            "Если матч остановлен по времени, отметьте «Нестандартный результат "
+            "по договорённости» — победитель берётся из выбранного поля, а не "
+            "из незавершённого счёта. Счёт 0:0 не принимается; если игра не "
+            "состоялась, оформляется неявка.",
+            "Предложенный результат применяется сразу после внесения. Если "
+            "вторая сторона не подтвердит его, предложение автоматически "
+            "считается принятым. В финале и матче за 3-е место сокращённые "
+            "форматы не применяются.",
+        ),
+        bullets=(
+            "полный третий сет до 6 геймов, при 6:6 — тай-брейк до 7 очков;",
+            "вместо третьего сета — супертай-брейк до 10 очков;",
+            "вместо третьего сета — тай-брейк до 7 очков по договорённости;",
+            "остановка по времени с фиксацией фактического счёта, например "
+            "6:1 3:1, как нестандартного результата.",
+        ),
+    )
 
 
 def _walkover_section(tournament: Tournament) -> Section:

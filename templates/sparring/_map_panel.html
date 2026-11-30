@@ -4,7 +4,11 @@
     class="sparring-map-panel"
     data-sparring-map
     data-map-mode="{{ map_mode }}"
-    data-map-url="{{ sparring_map_url }}"
+    data-map-url="{% if map_mode == 'tournaments' %}{% if tournament_map_url %}{{ tournament_map_url }}{% else %}{% url 'tournament_map' %}{% endif %}{% elif map_mode == 'players' %}{% if sparring_invite_map_url %}{{ sparring_invite_map_url }}{% else %}{% url 'sparring_invite_map' %}{% endif %}{% else %}{% if sparring_map_url %}{{ sparring_map_url }}{% else %}{% url 'sparring_map' %}{% endif %}{% endif %}"
+    data-map-tournaments-url="{% if tournament_map_url %}{{ tournament_map_url }}{% else %}{% url 'tournament_map' %}{% endif %}"
+    data-map-requests-url="{% if sparring_map_url %}{{ sparring_map_url }}{% else %}{% url 'sparring_map' %}{% endif %}"
+    data-map-sparrings-url="{% if sparring_map_url %}{{ sparring_map_url }}{% else %}{% url 'sparring_map' %}{% endif %}"
+    data-map-players-url="{% if sparring_invite_map_url %}{{ sparring_invite_map_url }}{% else %}{% url 'sparring_invite_map' %}{% endif %}"
     data-map-api-key="{{ yandex_maps_api_key }}"
     data-map-avatar-placeholder="{% static 'images/avatar_placeholder.png' %}"
     data-map-viewer-city="{{ sparring_map_viewer_city|default:'' }}"
@@ -20,6 +24,11 @@
                 <span class="sparring-map-panel__label-close">Скрыть карту</span>
             </span>
             <span class="sparring-map-panel__hint">{{ map_hint }}</span>
+        </span>
+        <span class="sparring-map-panel__modes" role="tablist" aria-label="Что показать на карте">
+            <button type="button" class="sparring-map-panel__mode{% if map_mode == 'tournaments' %} is-active{% endif %}" data-map-mode-switch="tournaments" aria-pressed="{% if map_mode == 'tournaments' %}true{% else %}false{% endif %}">Турниры</button>
+            <button type="button" class="sparring-map-panel__mode{% if map_mode == 'requests' %} is-active{% endif %}" data-map-mode-switch="requests" aria-pressed="{% if map_mode == 'requests' %}true{% else %}false{% endif %}">Спарринги</button>
+            <button type="button" class="sparring-map-panel__mode{% if map_mode == 'players' %} is-active{% endif %}" data-map-mode-switch="players" aria-pressed="{% if map_mode == 'players' %}true{% else %}false{% endif %}">Найти игрока</button>
         </span>
         <span class="sparring-map-panel__chevron" aria-hidden="true">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m6 9 6 6 6-6"/></svg>

@@ -9,7 +9,7 @@
     var YMAPS_SRC = 'https://api-maps.yandex.ru/2.1/';
     var ALL_CITIES_ZOOM = 7;
     var ymapsPromise = null;
-    var markerIcon = null;
+    var markerIcons = {};
 
     function escapeHtml(value) {
         return String(value == null ? '' : value)
@@ -20,17 +20,38 @@
             .replaceAll("'", '&#39;');
     }
 
-    function markerUrl() {
-        if (markerIcon) {
-            return markerIcon;
+    function normalizeMode(mode) {
+        var value = String(mode || '').toLowerCase();
+        if (value === 'sparings' || value === 'sparring' || value === 'requests' || value === 'request') {
+            return 'requests';
+        }
+        if (value === 'players' || value === 'player' || value === 'find') {
+            return 'players';
+        }
+        return 'tournaments';
+    }
+
+    function modeColor(mode) {
+        if (mode === 'tournaments') {
+            return '#2f8f46';
+        }
+        if (mode === 'players') {
+            return '#2563eb';
+        }
+        return '#c9a227';
+    }
+
+    function markerUrl(color) {
+        if (markerIcons[color]) {
+            return markerIcons[color];
         }
         var svg = encodeURIComponent(
             "<svg xmlns='http://www.w3.org/2000/svg' width='52' height='52' viewBox='0 0 52 52'>" +
-            "<circle cx='26' cy='26' r='21' fill='#2f8f46' stroke='#9df3aa' stroke-width='3'/>" +
+            "<circle cx='26' cy='26' r='21' fill='" + color + "' stroke='#ffffff' stroke-width='3'/>" +
             '</svg>'
         );
-        markerIcon = 'data:image/svg+xml;charset=UTF-8,' + svg;
-        return markerIcon;
+        markerIcons[color] = 'data:image/svg+xml;charset=UTF-8,' + svg;
+        return markerIcons[color];
     }
 
     function loadYmaps(apiKey) {
@@ -259,74 +280,59 @@
         return toolbar;
     }
 
-    function initPanel(panel) {
-        if (panel.dataset.mapReady === 'true') {
-            return;
-        }
-        panel.dataset.mapReady = 'true';
-
-        var canvas = panel.querySelector('[data-map-canvas]');
-        var status = panel.querySelector('[data-map-status]');
-        var mode = panel.dataset.mapMode === 'players'
-            ? 'players'
-            : panel.dataset.mapMode === 'tournaments'
-                ? 'tournaments'
-                : 'requests';
-        var apiKey = panel.dataset.mapApiKey;
-        var url = panel.dataset.mapUrl;
-        var placeholder = panel.dataset.mapAvatarPlaceholder || '';
-        var viewerLat = parseFloat(panel.dataset.mapViewerLat || '');
-        var viewerLng = parseFloat(panel.dataset.mapViewerLng || '');
-        var hasViewer = Number.isFinite(viewerLat) && Number.isFinite(viewerLng);
-
-        if (!canvas || !apiKey || !url) {
-            if (status) {
-                status.textContent = 'Карта недоступна: не настроен ключ Яндекс.Карт.';
-            }
-            return;
-        }
-
-        function setStatus(text, isError) {
-            if (!status) {
-                return;
-            }
-            status.textContent = text;
-            status.hidden = !text;
-            status.classList.toggle('is-error', Boolean(isError));
-        }
-
-        setStatus('Загружаем карту…', false);
-
-        loadYmaps(apiKey)
-            .then(function (ymaps) {
-                return fetch(url, {headers: {'X-Requested-With': 'XMLHttpRequest'}})
-                    .then(function (response) {
-                        if (!response.ok) {
-                            throw new Error('map data request failed');
-                        }
-                        return response.json();
-                    })
-                    .then(function (data) {
-                        return {ymaps: ymaps, cities: Array.isArray(data) ? data : []};
-                    });
-            })
-            .then(function (result) {
-                render(panel, canvas, mode, result.ymaps, result.cities, {
-                    placeholder: placeholder,
-                    hasViewer: hasViewer,
-                    viewerLat: viewerLat,
-                    viewerLng: viewerLng,
-                    setStatus: setStatus,
-                });
-            })
-            .catch(function () {
-                setStatus('Не удалось загрузить карту. Попробуйте обновить страницу.', true);
-            });
+    function urlForMode(panel, mode) {
+        mode = normalizeMode(mode);
+        var key = mode === 'tournaments'
+            ? 'mapTournamentsUrl'
+            : mode === 'players'
+                ? 'mapPlayersUrl'
+                : 'mapRequestsUrl';
+        return panel.dataset[key] || panel.dataset.mapUrl || '';
     }
 
-    function render(panel, canvas, mode, ymaps, cities, options) {
+    function updateActiveButtons(panel, mode) {
+        mode = normalizeMode(mode);
+        panel.querySelectorAll('[data-map-mode-switch]').forEach(function (button) {
+            var active = normalizeMode(button.dataset.mapModeSwitch) === mode;
+            button.classList.toggle('is-active', active);
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+    }
+
+    function destroyMap(state) {
+        if (!state) {
+            return;
+        }
+        if (state.map) {
+            try {
+                state.map.destroy();
+            } catch (error) {
+                // ignore
+            }
+            state.map = null;
+        }
+        if (state.resizeHandler) {
+            window.removeEventListener('resize', state.resizeHandler);
+            state.resizeHandler = null;
+        }
+        var toolbars = state.panel.querySelectorAll('.sparring-map-panel__toolbar');
+        toolbars.forEach(function (toolbar) {
+            toolbar.remove();
+        });
+        state.toolbar = null;
+        if (state.canvas) {
+            state.canvas.innerHTML = '';
+        }
+        state.localPlacemark = null;
+        state.localCity = null;
+        state.otherPlacemarks = [];
+    }
+
+    function renderMap(state, ymaps, cities, mode) {
+        mode = normalizeMode(mode);
+        state.mode = mode;
         if (!cities.length) {
-            options.setStatus(
+            state.setStatus(
                 mode === 'players'
                     ? 'Пока нет игроков с указанным городом.'
                     : mode === 'tournaments'
@@ -337,14 +343,15 @@
             return;
         }
 
-        buildStats(panel, cities, mode);
-        options.setStatus('', false);
+        buildStats(state.panel, cities, mode);
+        state.setStatus('', false);
 
-        var map = new ymaps.Map(canvas, {
-            center: options.hasViewer ? [options.viewerLat, options.viewerLng] : [61.5, 105.3],
-            zoom: options.hasViewer ? 10 : 3.5,
+        var map = new ymaps.Map(state.canvas, {
+            center: state.hasViewer ? [state.viewerLat, state.viewerLng] : [61.5, 105.3],
+            zoom: state.hasViewer ? 10 : 3.5,
             controls: ['zoomControl', 'fullscreenControl'],
         });
+        state.map = map;
         map.behaviors.disable('scrollZoom');
 
         var localPlacemark = null;
@@ -354,7 +361,7 @@
         cities.forEach(function (city) {
             var isLocal = mode === 'players' && city.is_local;
             var balloon = mode === 'players'
-                ? playerBalloon(city, options.placeholder)
+                ? playerBalloon(city, state.placeholder)
                 : mode === 'tournaments'
                     ? tournamentBalloon(city)
                     : requestBalloon(city);
@@ -371,7 +378,7 @@
                 },
                 {
                     iconLayout: 'default#imageWithContent',
-                    iconImageHref: markerUrl(),
+                    iconImageHref: markerUrl(modeColor(mode)),
                     iconImageSize: [52, 52],
                     iconImageOffset: [-26, -26],
                     iconContentOffset: [0, 0],
@@ -391,6 +398,10 @@
             map.geoObjects.add(placemark);
         });
 
+        state.localPlacemark = localPlacemark;
+        state.localCity = localCity;
+        state.otherPlacemarks = otherPlacemarks;
+
         function fitAll() {
             if (!map.geoObjects.getBounds()) {
                 return;
@@ -402,31 +413,11 @@
             });
         }
 
-        function showLocal() {
-            if (!localPlacemark) {
-                fitAll();
-                return;
-            }
-            focusLocal = true;
-            setOthersVisible(false);
-            map.setCenter([localCity.lat, localCity.lng], 10, {duration: 250});
-            localPlacemark.balloon.open();
-        }
-
-        function showAll() {
-            focusLocal = false;
-            setOthersVisible(true);
-            fitAll();
-        }
-
-        var othersVisible = true;
-        var focusLocal = mode === 'players' && options.hasViewer && Boolean(localPlacemark);
-
         function setOthersVisible(visible) {
-            if (othersVisible === visible) {
+            if (state.othersVisible === visible) {
                 return;
             }
-            othersVisible = visible;
+            state.othersVisible = visible;
             otherPlacemarks.forEach(function (placemark) {
                 if (visible) {
                     map.geoObjects.add(placemark);
@@ -436,31 +427,63 @@
             });
         }
 
+        state.othersVisible = true;
+        var focusLocal = mode === 'players' && state.hasViewer && Boolean(localPlacemark);
+
+        function showLocal() {
+            if (!localPlacemark) {
+                fitAll();
+                return;
+            }
+            state.focusLocal = true;
+            setOthersVisible(false);
+            map.setCenter([localCity.lat, localCity.lng], 10, {duration: 250});
+            localPlacemark.balloon.open();
+        }
+
+        function showAll() {
+            state.focusLocal = false;
+            setOthersVisible(true);
+            fitAll();
+        }
+
         if (focusLocal) {
             setOthersVisible(false);
+            state.focusLocal = true;
             map.events.add('boundschange', function (event) {
                 var zoom = event.get('newZoom');
                 if (zoom <= ALL_CITIES_ZOOM) {
-                    focusLocal = false;
+                    state.focusLocal = false;
                     setOthersVisible(true);
                     return;
                 }
-                if (focusLocal) {
+                if (state.focusLocal) {
                     setOthersVisible(false);
                 }
             });
 
-            var toolbar = createToolbar(panel);
+            var toolbar = createToolbar(state.panel);
+            state.toolbar = toolbar;
             if (toolbar) {
-                toolbar.querySelector('[data-map-action="local"]').addEventListener('click', showLocal);
-                toolbar.querySelector('[data-map-action="all"]').addEventListener('click', showAll);
+                var localButton = toolbar.querySelector('[data-map-action="local"]');
+                var allButton = toolbar.querySelector('[data-map-action="all"]');
+                if (localButton) {
+                    localButton.addEventListener('click', showLocal);
+                }
+                if (allButton) {
+                    allButton.addEventListener('click', showAll);
+                }
             }
             window.setTimeout(function () {
-                localPlacemark.balloon.open();
+                if (localPlacemark) {
+                    localPlacemark.balloon.open();
+                }
             }, 350);
         } else if (mode === 'players') {
+            state.focusLocal = false;
             fitAll();
         } else {
+            state.focusLocal = false;
             if (cities.length === 1) {
                 map.setCenter([cities[0].lat, cities[0].lng], 9, {duration: 250});
             } else {
@@ -468,11 +491,106 @@
             }
         }
 
-        window.addEventListener('resize', function () {
+        state.resizeHandler = function () {
             if (map && map.container) {
                 map.container.fitToViewport();
             }
-        });
+        };
+        window.addEventListener('resize', state.resizeHandler);
+    }
+
+    function loadMode(state, mode) {
+        mode = normalizeMode(mode);
+        state.mode = mode;
+        updateActiveButtons(state.panel, mode);
+        destroyMap(state);
+
+        state.setStatus('Загружаем карту…', false);
+
+        var url = urlForMode(state.panel, mode);
+        if (!url) {
+            state.setStatus('Карта недоступна: не настроен адрес данных.', true);
+            return;
+        }
+
+        loadYmaps(state.apiKey)
+            .then(function (ymaps) {
+                return fetch(url, {headers: {'X-Requested-With': 'XMLHttpRequest'}})
+                    .then(function (response) {
+                        if (!response.ok) {
+                            throw new Error('map data request failed');
+                        }
+                        return response.json();
+                    })
+                    .then(function (data) {
+                        return {ymaps: ymaps, cities: Array.isArray(data) ? data : []};
+                    });
+            })
+            .then(function (result) {
+                renderMap(state, result.ymaps, result.cities, mode);
+            })
+            .catch(function () {
+                state.setStatus('Не удалось загрузить карту. Попробуйте обновить страницу.', true);
+            });
+    }
+
+    function initPanel(panel) {
+        if (panel.dataset.mapReady === 'true') {
+            return;
+        }
+        panel.dataset.mapReady = 'true';
+
+        var canvas = panel.querySelector('[data-map-canvas]');
+        var status = panel.querySelector('[data-map-status]');
+        var apiKey = panel.dataset.mapApiKey;
+        var placeholder = panel.dataset.mapAvatarPlaceholder || '';
+        var viewerLat = parseFloat(panel.dataset.mapViewerLat || '');
+        var viewerLng = parseFloat(panel.dataset.mapViewerLng || '');
+        var hasViewer = Number.isFinite(viewerLat) && Number.isFinite(viewerLng);
+
+        function setStatus(text, isError) {
+            if (!status) {
+                return;
+            }
+            status.textContent = text;
+            status.hidden = !text;
+            status.classList.toggle('is-error', Boolean(isError));
+        }
+
+        if (!canvas || !apiKey) {
+            if (status) {
+                status.textContent = 'Карта недоступна: не настроен ключ Яндекс.Карт.';
+            }
+            return;
+        }
+
+        var state = {
+            panel: panel,
+            canvas: canvas,
+            status: status,
+            setStatus: setStatus,
+            apiKey: apiKey,
+            placeholder: placeholder,
+            hasViewer: hasViewer,
+            viewerLat: viewerLat,
+            viewerLng: viewerLng,
+            mode: normalizeMode(panel.dataset.mapMode),
+            map: null,
+            toolbar: null,
+            localPlacemark: null,
+            localCity: null,
+            otherPlacemarks: [],
+            othersVisible: true,
+            focusLocal: false,
+            resizeHandler: null,
+        };
+        panel._sparringMap = state;
+
+        setStatus('Загружаем карту…', false);
+
+        if (panel.open) {
+            loadMode(state, state.mode);
+        }
     }
 
     panels.forEach(function (panel) {
@@ -483,6 +601,33 @@
         });
         if (panel.open) {
             initPanel(panel);
+        }
+    });
+
+    document.addEventListener('click', function (event) {
+        var button = event.target && event.target.closest
+            ? event.target.closest('[data-map-mode-switch]')
+            : null;
+        if (!button) {
+            return;
+        }
+        var panel = button.closest('[data-sparring-map]');
+        if (!panel) {
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (!panel.open) {
+            panel.open = true;
+        }
+        if (panel.dataset.mapReady !== 'true') {
+            initPanel(panel);
+        }
+        var state = panel._sparringMap;
+        if (state) {
+            loadMode(state, button.dataset.mapModeSwitch);
+        } else {
+            panel.dataset.mapMode = normalizeMode(button.dataset.mapModeSwitch);
         }
     });
 })();

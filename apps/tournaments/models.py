@@ -612,6 +612,15 @@ class Tournament(CompressImageFieldsMixin, models.Model):
         """
         return getattr(self, "pairing_mode", PairingMode.AUTO) == PairingMode.MANUAL
 
+    def allows_nonstandard_result(self) -> bool:
+        """Разрешены ли нестандартные результаты по договорённости.
+
+        Правило действует в сетках на выбывание и в групповом этапе.
+        В круговых и однодневных турнирах места определяются полным
+        результатом матча, поэтому сокращённый счёт не принимается.
+        """
+        return self.format != TournamentFormat.ROUND_ROBIN and not self.is_one_day
+
     @property
     def public_format_label(self) -> str:
         """Вернуть выбранный организатором формат для публичной страницы."""
@@ -1964,6 +1973,14 @@ class Match(models.Model):
     player2_set2 = models.PositiveSmallIntegerField("П2 Сет 2", null=True, blank=True)
     player1_set3 = models.PositiveSmallIntegerField("П1 Сет 3", null=True, blank=True)
     player2_set3 = models.PositiveSmallIntegerField("П2 Сет 3", null=True, blank=True)
+    is_nonstandard_score = models.BooleanField(
+        "Нестандартный счёт",
+        default=False,
+        help_text=(
+            "Матч остановлен по времени, счёт не доигран, "
+            "победитель определён по договорённости сторон."
+        ),
+    )
 
     scheduled_datetime = models.DateTimeField("Дата и время", null=True, blank=True)
     completed_datetime = models.DateTimeField("Завершён", null=True, blank=True)
@@ -2043,6 +2060,7 @@ class Match(models.Model):
                 "player2_set2",
                 "player1_set3",
                 "player2_set3",
+                "is_nonstandard_score",
             )
             requested = kwargs.get("update_fields")
             changed = previous and any(
@@ -2128,6 +2146,21 @@ class Match(models.Model):
     def is_sparring(self) -> bool:
         """Проверка, является ли матч спаррингом (личной встречей)."""
         return bool(self.match_type == self.MatchType.SPARRING)
+
+    def allows_nonstandard_result(self) -> bool:
+        """Разрешён ли нестандартный счёт по договорённости.
+
+        В спаррингах результат всегда определяется участниками. В турнирах
+        правило доступно в сетках на выбывание и в групповом этапе, но не в
+        круговых и не в однодневных турнирах, где места определяются полным
+        форматом матча.
+        """
+        if self.is_sparring():
+            return True
+        if not self.is_tournament_match():
+            return False
+        tournament = self.tournament
+        return tournament is not None and tournament.allows_nonstandard_result()
 
     def is_sparring_draw(self) -> bool:
         """Определить сыгранную ничью по сетам, отличая её от матча без результата."""
@@ -2439,6 +2472,14 @@ class MatchResultProposal(models.Model):
     player2_set2 = models.PositiveSmallIntegerField("П2 Сет 2", null=True, blank=True)
     player1_set3 = models.PositiveSmallIntegerField("П1 Сет 3", null=True, blank=True)
     player2_set3 = models.PositiveSmallIntegerField("П2 Сет 3", null=True, blank=True)
+    is_nonstandard_score = models.BooleanField(
+        "Нестандартный счёт",
+        default=False,
+        help_text=(
+            "Победитель определён по договорённости сторон: "
+            "счёт не доигран по правилам тенниса."
+        ),
+    )
 
     status = models.CharField(
         "Статус",

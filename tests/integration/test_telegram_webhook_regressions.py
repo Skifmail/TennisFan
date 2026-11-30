@@ -313,6 +313,59 @@ class TelegramWebhookRegressionTests(TestCase):
         self.assertEqual(match.winner_id, self.player1.pk)
         self.assertEqual((match.player1_set1, match.player2_set1), (6, 4))
 
+    def test_sparring_nonstandard_score_uses_explicit_winner(self) -> None:
+        """Бот фиксирует недоигранный счёт спарринга по явному выбору победителя."""
+        cases = (
+            (
+                1001,
+                self.player1,
+                "nonstandard_win",
+                Match.ResultChoice.WIN,
+                (6, 1, 3, 5),
+            ),
+            (
+                1002,
+                self.player2,
+                "nonstandard_loss",
+                Match.ResultChoice.LOSS,
+                (1, 6, 5, 3),
+            ),
+        )
+        for chat_id, player, result_type, explicit_result, expected_score in cases:
+            with self.subTest(chat_id=chat_id):
+                cache.clear()
+                UserTelegramLink.objects.create(
+                    user=player.user, user_bot_chat_id=chat_id
+                )
+                match = self._sparring()
+
+                with self.captureOnCommitCallbacks(execute=True):
+                    response = self._post(
+                        self._callback(f"result_type_{match.pk}_{result_type}", chat_id)
+                    )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    cache.get(views.CACHE_KEY_RESULT_ENTRY % chat_id),
+                    {"match_id": match.pk, "result": explicit_result},
+                )
+
+                with self.captureOnCommitCallbacks(execute=True):
+                    response = self._post(self._message("6:1 3:5", chat_id))
+                self.assertEqual(response.status_code, 200)
+                match.refresh_from_db()
+                self.assertEqual(match.winner_id, self.player1.pk)
+                self.assertTrue(match.is_nonstandard_score)
+                self.assertEqual(
+                    (
+                        match.player1_set1,
+                        match.player2_set1,
+                        match.player1_set2,
+                        match.player2_set2,
+                    ),
+                    expected_score,
+                )
+                self.assertIsNone(cache.get(views.CACHE_KEY_RESULT_ENTRY % chat_id))
+
     def test_invalid_tennis_score_does_not_complete_match(self) -> None:
         UserTelegramLink.objects.create(user=self.player1.user, user_bot_chat_id=1001)
         match = Match.objects.create(

@@ -58,6 +58,13 @@ class _TournamentMatchGroup(TypedDict):
     nearest_deadline: datetime | None
 
 
+class _ResultEntryState(TypedDict):
+    """Выбранный матч и явный победитель при нестандартном счёте."""
+
+    match_id: int
+    result: str
+
+
 def _get_site_base_url() -> str:
     """Получить базовый URL сайта для ссылок."""
     from django.conf import settings
@@ -73,23 +80,44 @@ CACHE_RESULT_ENTRY_TIMEOUT = 300  # 5 min
 TELEGRAM_TRANSFER_CONSENT_VERSION = "v1-2026-02-10"
 
 
+def _result_entry_match_id(value: object) -> int | None:
+    """Достать номер матча из обычного или нестандартного состояния ввода."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if isinstance(value, dict):
+        match_id = value.get("match_id")
+        if isinstance(match_id, int) and not isinstance(match_id, bool):
+            return match_id
+    return None
+
+
 def _clear_result_entry_on_commit(cache_key: str, match_id: int) -> None:
     """Не терять ввод счёта при откате и не очищать выбор другого матча."""
 
     def clear() -> None:
         """Очистить только прежнее состояние после успешной фиксации update."""
-        if cache.get(cache_key) == match_id:
+        if _result_entry_match_id(cache.get(cache_key)) == match_id:
             cache.delete(cache_key)
 
     transaction.on_commit(clear, robust=True)
 
 
-def _set_result_entry_on_commit(cache_key: str, match_id: int) -> None:
+def _set_result_entry_on_commit(
+    cache_key: str,
+    match_id: int,
+    *,
+    explicit_result: str | None = None,
+) -> None:
     """Менять выбранный матч только после успешной фиксации update."""
+    state: int | _ResultEntryState
+    if explicit_result is None:
+        state = match_id
+    else:
+        state = _ResultEntryState(match_id=match_id, result=explicit_result)
 
     def save() -> None:
         """Сохранить выбор после commit, не оставляя его от неуспешного callback."""
-        cache.set(cache_key, match_id, CACHE_RESULT_ENTRY_TIMEOUT)
+        cache.set(cache_key, state, CACHE_RESULT_ENTRY_TIMEOUT)
 
     transaction.on_commit(save, robust=True)
 
@@ -600,14 +628,30 @@ def _handle_result_enter_callback(callback_query: dict[str, Any]) -> bool:
     )
 
     # Показываем кнопки выбора типа результата
-    keyboard = {
-        "inline_keyboard": [
+    result_rows: list[list[dict[str, str]]] = [
+        [
+            {
+                "text": "📝 Матч сыгран (ввести счёт)",
+                "callback_data": f"result_type_{match_pk}_normal",
+            }
+        ]
+    ]
+    if match.is_sparring() and match.allows_nonstandard_result():
+        result_rows.append(
             [
                 {
-                    "text": "📝 Матч сыгран (ввести счёт)",
-                    "callback_data": f"result_type_{match_pk}_normal",
-                }
-            ],
+                    "text": "⏱ Нестандартный счёт — я победил(и)",
+                    "callback_data": f"result_type_{match_pk}_nonstandard_win",
+                },
+                {
+                    "text": "⏱ Нестандартный счёт — соперник победил",
+                    "callback_data": f"result_type_{match_pk}_nonstandard_loss",
+                },
+            ]
+        )
+    keyboard = {
+        "inline_keyboard": [
+            *result_rows,
             *_walkover_choice_keyboard(match_pk)["inline_keyboard"],
         ]
     }
@@ -689,20 +733,40 @@ def _handle_result_type_callback(callback_query: dict[str, Any]) -> bool:
         _answer_callback(cq_id, "Матч уже завершён.", show_alert=True)
         return True
 
-    # Если выбран обычный матч - просим ввести счёт
-    if result_type == "normal":
-        _set_result_entry_on_commit(CACHE_KEY_RESULT_ENTRY % chat_id, match_pk)
+    # Обычный и нестандартный счёт: сначала просим ввести фактический счёт
+    if result_type in ("normal", "nonstandard_win", "nonstandard_loss"):
+        explicit_result: str | None = None
+        if result_type != "normal":
+            if not match.is_sparring() or not match.allows_nonstandard_result():
+                _answer_callback(cq_id, "Неизвестный тип результата.", show_alert=True)
+                return True
+            explicit_result = str(
+                Match.ResultChoice.WIN
+                if result_type == "nonstandard_win"
+                else Match.ResultChoice.LOSS
+            )
+        _set_result_entry_on_commit(
+            CACHE_KEY_RESULT_ENTRY % chat_id,
+            match_pk,
+            explicit_result=explicit_result,
+        )
         side_text = (
             f"первую ({match.get_player1_display()})."
             if _proposer_is_side1(match, player)
             else f"вторую ({match.get_player2_display()})."
         )
-        sparring_hint = (
-            "Если успели сыграть только один сет или его часть, отправьте только его счёт, "
-            "например <code>6:4</code>. При равенстве по сетам будет ничья без изменения рейтинга.\n\n"
-            if match.is_sparring()
-            else ""
-        )
+        if explicit_result is not None:
+            score_hint = (
+                "⏱ Нестандартный счёт: победитель уже выбран. Введите фактический счёт, "
+                "даже если сет не доигран, например <code>6:1 3:1</code>.\n\n"
+            )
+        elif match.is_sparring():
+            score_hint = (
+                "Если успели сыграть только один сет или его часть, отправьте только его счёт, "
+                "например <code>6:4</code>. При равенстве по сетам будет ничья без изменения рейтинга.\n\n"
+            )
+        else:
+            score_hint = ""
         _send_message_required(
             chat_id,
             f"📝 <b>Внести результат</b>\n\n"
@@ -712,7 +776,7 @@ def _handle_result_type_callback(callback_query: dict[str, Any]) -> bool:
             f"<b>Формат счёта:</b> в каждом сете сначала геймы <b>вашей</b> команды, затем геймы соперника.\n"
             f"Пример: <code>6:4 6:3</code> — вы выиграли оба сета. <code>3:6 4:6</code> — вы проиграли оба (вы 3 и 4, соперник 6 и 6).\n\n"
             f"Введите счёт через пробел по сетам, например: <code>6:4 6:3</code> или <code>6:4 3:6 10:7</code> (тайбрейк).\n\n"
-            f"{sparring_hint}Отправьте счёт в чат (или /cancel чтобы отменить).",
+            f"{score_hint}Отправьте счёт в чат (или /cancel чтобы отменить).",
         )
         _answer_callback(cq_id, "Введите счёт в следующем сообщении")
         return True
@@ -2463,8 +2527,14 @@ def _dispatch_user_bot_update(data: dict[str, Any]) -> JsonResponse:
 
     # Ввод результата матча (после нажатия «Внести результат»)
     cache_key = CACHE_KEY_RESULT_ENTRY % chat_id
-    match_pk = cache.get(cache_key)
+    entry = cache.get(cache_key)
+    match_pk = _result_entry_match_id(entry)
     if match_pk is not None:
+        explicit_result = entry.get("result") if isinstance(entry, dict) else None
+        allow_nonstandard = explicit_result in (
+            Match.ResultChoice.WIN,
+            Match.ResultChoice.LOSS,
+        )
         link = _get_link_by_chat_id(chat_id)
         if link:
             player = getattr(link.user, "player", None)
@@ -2530,7 +2600,7 @@ def _dispatch_user_bot_update(data: dict[str, Any]) -> JsonResponse:
                     submit_match_result(
                         match.pk,
                         player,
-                        result=Match.ResultChoice.WIN,
+                        result=explicit_result or str(Match.ResultChoice.WIN),
                         player1_set1=p1_s1,
                         player2_set1=p2_s1,
                         player1_set2=p1_s2,
@@ -2538,6 +2608,8 @@ def _dispatch_user_bot_update(data: dict[str, Any]) -> JsonResponse:
                         player1_set3=p1_s3,
                         player2_set3=p2_s3,
                         score_from_proposer=True,
+                        allow_nonstandard=allow_nonstandard,
+                        explicit_result=explicit_result,
                     )
                 except ProposalValidationError as exc:
                     _send_message_required(chat_id, f"❌ {escape(str(exc))}")

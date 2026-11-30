@@ -90,6 +90,7 @@ _MATCH_RESULT_FIELDS: tuple[str, ...] = (
     "player2_set2",
     "player1_set3",
     "player2_set3",
+    "is_nonstandard_score",
     "status",
     "walkover_no_show_side1",
     "walkover_no_show_side2",

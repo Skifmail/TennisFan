@@ -131,7 +131,7 @@
             </div>
         </form>
 
-        {% include 'sparring/_map_panel.html' with map_mode='tournaments' sparring_map_url=tournament_map_url map_hint='Турниры по городам на карте' map_aria='Карта турниров по городам' %}
+        {% include 'sparring/_map_panel.html' with map_mode='tournaments' tournament_map_url=tournament_map_url sparring_map_url=sparring_map_url sparring_invite_map_url=sparring_invite_map_url map_hint='Турниры по городам на карте' map_aria='Карта турниров по городам' %}
 
         {% if group_by_proximity %}
             {% if tournaments_page.number == 1 and not tournaments.0.is_local %}

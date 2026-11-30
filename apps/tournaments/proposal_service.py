@@ -139,6 +139,8 @@ def derive_proposer_result_from_score(
     player2_set2: int | None,
     player1_set3: int | None,
     player2_set3: int | None,
+    allow_nonstandard: bool = False,
+    explicit_result: str | None = None,
 ) -> str:
     """Определить WIN/LOSS инициатора по введённому счёту.
 
@@ -151,6 +153,8 @@ def derive_proposer_result_from_score(
         player2_set2: Геймы стороны 2 во 2-м сете.
         player1_set3: Геймы стороны 1 в 3-м сете.
         player2_set3: Геймы стороны 2 в 3-м сете.
+        allow_nonstandard: Разрешить нестандартный счёт по договорённости.
+        explicit_result: Явно выбранный исход инициатора для нестандартного счёта.
 
     Returns:
         Значение ``Match.ResultChoice`` (WIN или LOSS).
@@ -171,14 +175,26 @@ def derive_proposer_result_from_score(
         player2_set3,
     ):
         raise ProposalValidationError(NO_SHOW_HINT)
-    validate_match_score(
-        match,
-        (
-            (player1_set1, player2_set1),
-            (player1_set2, player2_set2),
-            (player1_set3, player2_set3),
-        ),
+    scores = (
+        (player1_set1, player2_set1),
+        (player1_set2, player2_set2),
+        (player1_set3, player2_set3),
     )
+    if _nonstandard_score_requested(match, scores, allow_nonstandard):
+        if not match.allows_nonstandard_result():
+            raise ProposalValidationError(
+                "Нестандартный результат не предусмотрен для этого матча.",
+            )
+        validate_match_score(match, scores, allow_nonstandard=True)
+        if explicit_result not in (
+            Match.ResultChoice.WIN,
+            Match.ResultChoice.LOSS,
+        ):
+            raise ProposalValidationError(
+                "Для нестандартного счёта выберите, кто победил.",
+            )
+        return str(explicit_result)
+    validate_match_score(match, scores)
     sets_p1, sets_p2 = count_sets_won_from_score(
         player1_set1,
         player2_set1,
@@ -238,6 +254,38 @@ def validate_proposal_score_consistency(proposal: MatchResultProposal) -> None:
         Match.ResultChoice.WALKOVER_WIN,
         Match.ResultChoice.WALKOVER_LOSS,
     ):
+        return
+
+    if proposal.is_nonstandard_score:
+        if not match.allows_nonstandard_result():
+            raise ProposalValidationError(
+                "Нестандартный результат не предусмотрен для этого матча.",
+            )
+        if proposal.result not in (
+            Match.ResultChoice.WIN,
+            Match.ResultChoice.LOSS,
+        ):
+            raise ProposalValidationError(
+                "Для нестандартного счёта выберите победителя.",
+            )
+        if is_all_zero_score(
+            proposal.player1_set1,
+            proposal.player2_set1,
+            proposal.player1_set2,
+            proposal.player2_set2,
+            proposal.player1_set3,
+            proposal.player2_set3,
+        ):
+            raise ProposalValidationError(NO_SHOW_HINT)
+        validate_match_score(
+            match,
+            (
+                (proposal.player1_set1, proposal.player2_set1),
+                (proposal.player1_set2, proposal.player2_set2),
+                (proposal.player1_set3, proposal.player2_set3),
+            ),
+            allow_nonstandard=True,
+        )
         return
 
     sets_p1, sets_p2 = count_sets_won_from_score(
@@ -510,6 +558,7 @@ def _apply_played_result(proposal: MatchResultProposal) -> None:
         "player2_set2",
         "player1_set3",
         "player2_set3",
+        "is_nonstandard_score",
     ):
         setattr(match, field, getattr(proposal, field))
 
@@ -591,6 +640,35 @@ def apply_proposal(proposal: MatchResultProposal) -> bool:
     return True
 
 
+def _score_is_standard(
+    match: Match, scores: tuple[tuple[int | None, int | None], ...]
+) -> bool:
+    """Проверить, является ли счёт завершённым по правилам тенниса."""
+    try:
+        validate_match_score(match, scores)
+        return True
+    except ProposalValidationError:
+        return False
+
+
+def _nonstandard_score_requested(
+    match: Match,
+    scores: tuple[tuple[int | None, int | None], ...],
+    allow_nonstandard: bool,
+) -> bool:
+    """Определить, что счёт нужно фиксировать как нестандартный.
+
+    В спаррингах счёт всегда считается фактическим, поэтому договорённость
+    задаётся явным выбором победителя. В турнирах нестандартным считается только
+    счёт, который не проходит обычную проверку завершённости.
+    """
+    if not allow_nonstandard:
+        return False
+    if match.is_sparring():
+        return True
+    return not _score_is_standard(match, scores)
+
+
 @transaction.atomic
 def submit_match_result(
     match_id: int,
@@ -604,6 +682,8 @@ def submit_match_result(
     player1_set3: int | None = None,
     player2_set3: int | None = None,
     score_from_proposer: bool = False,
+    allow_nonstandard: bool = False,
+    explicit_result: str | None = None,
 ) -> MatchResultProposal:
     """Создать заявку и сразу применить результат в одной транзакции.
 
@@ -647,13 +727,57 @@ def submit_match_result(
         "player1_set3": player1_set3,
         "player2_set3": player2_set3,
     }
+    is_nonstandard_score = False
     if result not in (
         Match.ResultChoice.WALKOVER_WIN,
         Match.ResultChoice.WALKOVER_LOSS,
     ):
-        result = derive_proposer_result_from_score(match, proposer, **score_fields)
+        scores = (
+            (player1_set1, player2_set1),
+            (player1_set2, player2_set2),
+            (player1_set3, player2_set3),
+        )
+        if is_all_zero_score(
+            player1_set1,
+            player2_set1,
+            player1_set2,
+            player2_set2,
+            player1_set3,
+            player2_set3,
+        ):
+            raise ProposalValidationError(NO_SHOW_HINT)
+        if _nonstandard_score_requested(match, scores, allow_nonstandard):
+            if not match.allows_nonstandard_result():
+                raise ProposalValidationError(
+                    "Нестандартный результат не предусмотрен для этого матча.",
+                )
+            if explicit_result not in (
+                Match.ResultChoice.WIN,
+                Match.ResultChoice.LOSS,
+            ):
+                raise ProposalValidationError(
+                    "Для нестандартного счёта выберите, кто победил.",
+                )
+            validate_match_score(match, scores, allow_nonstandard=True)
+            result = str(explicit_result)
+            is_nonstandard_score = True
+        else:
+            result = derive_proposer_result_from_score(
+                match,
+                proposer,
+                player1_set1=player1_set1,
+                player2_set1=player2_set1,
+                player1_set2=player1_set2,
+                player2_set2=player2_set2,
+                player1_set3=player1_set3,
+                player2_set3=player2_set3,
+            )
     proposal = MatchResultProposal(
-        match=match, proposer=proposer, result=result, **score_fields
+        match=match,
+        proposer=proposer,
+        result=result,
+        is_nonstandard_score=is_nonstandard_score,
+        **score_fields,
     )
     validate_proposal_score_consistency(proposal)
     proposal.save()

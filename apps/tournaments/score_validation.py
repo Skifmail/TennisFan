@@ -21,13 +21,33 @@ def _deciding_tiebreak_finished(winner: int, loser: int) -> bool:
     )
 
 
+def _short_deciding_tiebreak_finished(winner: int, loser: int) -> bool:
+    """Завершённый тай-брейк до семи очков с преимуществом в два очка."""
+    return (winner == 7 and loser <= 5) or (
+        winner > 7 and loser >= 6 and winner - loser == 2
+    )
+
+
 def validate_match_score(
-    match: Match, scores: Sequence[tuple[int | None, int | None]]
+    match: Match,
+    scores: Sequence[tuple[int | None, int | None]],
+    *,
+    allow_nonstandard: bool = False,
 ) -> None:
     """Проверить сеты, их порядок и число побед по настроенному формату.
 
     При отсутствии формата сохраняется совместимость с матчами из одного сета
-    или до двух выигранных сетов. Третий сет может быть супертай-брейком.
+    или до двух выигранных сетов. Третий сет может быть супертай-брейком или
+    тай-брейком до семи очков.
+
+    Args:
+        match: Матч, для которого проверяется счёт.
+        scores: Пары геймов по сетам; пустые пары допустимы только в конце.
+        allow_nonstandard: Разрешить незавершённый счёт по договорённости
+            сторон. Структура счёта при этом всё равно проверяется.
+
+    Raises:
+        ProposalValidationError: Если счёт недопустим или не завершён.
     """
     filled: list[tuple[int, int]] = []
     gap = False
@@ -49,17 +69,18 @@ def validate_match_score(
         filled.append((a, b))
     if not filled or len(filled) > 3:
         raise ProposalValidationError("Укажите от одного до трёх завершённых сетов.")
+    if not any(a or b for a, b in filled):
+        raise ProposalValidationError("Для сыгранного матча укажите хотя бы один гейм.")
 
     if match.is_sparring():
-        if not any(a or b for a, b in filled):
-            raise ProposalValidationError(
-                "Для сыгранного спарринга укажите хотя бы один гейм."
-            )
         return
 
     match_format = match.tournament.match_format if match.tournament else ""
     single_set = match_format in (MatchFormat.SET_6, MatchFormat.SET_TIEBREAK)
     fast4 = match_format == MatchFormat.FAST4
+    if allow_nonstandard:
+        # Победитель уже выбран явно; проверяем только структуру счёта.
+        return
     required_wins = 1 if single_set or (not match_format and len(filled) == 1) else 2
     wins = [0, 0]
     for index, (a, b) in enumerate(filled):
@@ -67,8 +88,10 @@ def validate_match_score(
             raise ProposalValidationError("После победы в матче лишние сеты не нужны.")
         winner, loser = max(a, b), min(a, b)
         if index == 2:
-            valid = _deciding_tiebreak_finished(winner, loser) or (
-                not fast4 and _standard_set_finished(winner, loser)
+            valid = (
+                _deciding_tiebreak_finished(winner, loser)
+                or _short_deciding_tiebreak_finished(winner, loser)
+                or (not fast4 and _standard_set_finished(winner, loser))
             )
         elif fast4:
             valid = winner == 4 and loser <= 3

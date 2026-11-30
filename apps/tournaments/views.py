@@ -155,7 +155,6 @@ from .postpayment import (
 )
 from .proposal_service import (
     ProposalValidationError,
-    derive_proposer_result_from_score,
     resolve_result_proposal,
     submit_match_result,
 )
@@ -4573,6 +4572,14 @@ def propose_result(request, pk):
         return redirect(_get_safe_next_url(request, fallback_url))
 
     result = request.POST.get("result") or Match.ResultChoice.WIN
+    allow_nonstandard = request.POST.get("nonstandard") == "on"
+    if result in ("nonstandard_win", "nonstandard_loss"):
+        allow_nonstandard = True
+        result = (
+            Match.ResultChoice.WIN
+            if result == "nonstandard_win"
+            else Match.ResultChoice.LOSS
+        )
 
     def _to_int(value: str | None) -> int | None:
         if value is None:
@@ -4591,22 +4598,6 @@ def propose_result(request, pk):
         "player2_set3": _to_int(request.POST.get("p2s3")),
     }
 
-    walkover_results = (
-        Match.ResultChoice.WALKOVER_WIN,
-        Match.ResultChoice.WALKOVER_LOSS,
-    )
-    if result not in walkover_results:
-        try:
-            # Победитель определяется по счёту, а не по выпадающему списку
-            result = derive_proposer_result_from_score(
-                match,
-                player,
-                **score_fields,
-            )
-        except ProposalValidationError as exc:
-            messages.error(request, str(exc))
-            return redirect(_get_safe_next_url(request, fallback_url))
-
     try:
         submit_match_result(
             match.pk,
@@ -4618,6 +4609,8 @@ def propose_result(request, pk):
             player2_set1=score_fields["player2_set1"],
             player2_set2=score_fields["player2_set2"],
             player2_set3=score_fields["player2_set3"],
+            allow_nonstandard=allow_nonstandard,
+            explicit_result=result,
         )
     except ProposalValidationError as exc:
         messages.error(request, str(exc))

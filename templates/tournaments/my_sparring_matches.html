@@ -106,13 +106,17 @@
                         <label class="form-label">Результат</label>
                         <select name="result" class="form-control">
                             <option value="win">Сыграли — определить исход по счёту</option>
+                            {% if match.allows_nonstandard_result %}
+                            <option value="nonstandard_win">Нестандартный счёт — я победил(и)</option>
+                            <option value="nonstandard_loss">Нестандартный счёт — соперник победил</option>
+                            {% endif %}
                             <option value="walkover_win">Техническая победа (соперник не вышел)</option>
                             <option value="walkover_loss">Техническое поражение (я не вышел)</option>
                         </select>
                     </div>
                     <div class="form-group">
                         <label class="form-label">Счёт по сетам</label>
-                        <p class="text-secondary" style="font-size: var(--font-size-sm); margin-bottom: var(--spacing-sm);">Введите фактический счёт, даже если время закончилось в середине сета. Для одного сета, например 6:4, оставьте остальные поля пустыми. При равенстве по сетам будет ничья без изменения рейтинга.</p>
+                        <p class="text-secondary" style="font-size: var(--font-size-sm); margin-bottom: var(--spacing-sm);">Введите фактический счёт, даже если время закончилось в середине сета. Для одного сета, например 6:4, оставьте остальные поля пустыми. При равенстве по сетам будет ничья без изменения рейтинга. Если счёт не доигран, выберите нестандартный результат и победителя выше — например, 6:1 3:1.</p>
                         <div class="match-score-input">
                             <div class="match-score-input__row match-score-input__header">
                                 <span class="match-score-input__label"></span>

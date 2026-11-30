@@ -1945,6 +1945,7 @@ class MatchAdminForm(forms.ModelForm):
             "player2_set2",
             "player1_set3",
             "player2_set3",
+            "is_nonstandard_score",
             "status",
             "completed_datetime",
             "court",
@@ -2141,6 +2142,35 @@ class MatchAdminForm(forms.ModelForm):
                 "Для завершения матча укажите счёт первого сета (геймы обеих сторон).",
             )
 
+        if cleaned.get("is_nonstandard_score"):
+            if not winner_side:
+                raise forms.ValidationError(
+                    "Для нестандартного счёта выберите победителя.",
+                )
+            from .score_validation import (
+                ProposalValidationError,
+                validate_match_score,
+            )
+
+            scores = [
+                (cleaned.get(f"player1_set{i}"), cleaned.get(f"player2_set{i}"))
+                for i in (1, 2, 3)
+            ]
+            try:
+                validate_match_score(
+                    Match(
+                        tournament=cleaned.get("tournament"),
+                        match_type=cleaned.get("match_type")
+                        or Match.MatchType.TOURNAMENT,
+                    ),
+                    scores,
+                    allow_nonstandard=True,
+                )
+            except ProposalValidationError as exc:
+                raise forms.ValidationError(str(exc)) from exc
+            cleaned["_finalize_match"] = True
+            return cleaned
+
         sets_p1, sets_p2 = _count_sets_won(cleaned)
         if sets_p1 == sets_p2:
             raise forms.ValidationError(
@@ -2265,6 +2295,27 @@ class SparringMatchAdminForm(forms.ModelForm):
             )
         if winner and winner not in players:
             raise ValidationError("Победителем должен быть участник матча.")
+        if (
+            cleaned.get("is_nonstandard_score")
+            and cleaned.get("status") == Match.MatchStatus.COMPLETED
+        ):
+            from .score_validation import ProposalValidationError, validate_match_score
+
+            scores = [
+                (cleaned.get(f"player1_set{i}"), cleaned.get(f"player2_set{i}"))
+                for i in (1, 2, 3)
+            ]
+            try:
+                validate_match_score(
+                    Match(match_type=Match.MatchType.SPARRING),
+                    scores,
+                    allow_nonstandard=True,
+                )
+            except ProposalValidationError as exc:
+                raise ValidationError(str(exc)) from exc
+            if not winner:
+                raise ValidationError("Для нестандартного счёта выберите победителя.")
+            return cleaned
         if cleaned.get("status") == Match.MatchStatus.COMPLETED:
             from .score_validation import ProposalValidationError, validate_match_score
 
@@ -2366,11 +2417,13 @@ class MatchAdmin(admin.ModelAdmin):
                 ("player1_set1", "player2_set1"),
                 ("player1_set2", "player2_set2"),
                 ("player1_set3", "player2_set3"),
+                "is_nonstandard_score",
             ),
             "description": (
                 "Введите счёт и выберите победителя из участников матча. "
-                "При сохранении матч автоматически получит статус «Завершён», "
-                "обновится рейтинг и статистика игроков."
+                "Отметьте «Нестандартный счёт», если матч остановлен по времени "
+                "и счёт не доигран. При сохранении матч автоматически получит "
+                "статус «Завершён», обновится рейтинг и статистика игроков."
             ),
         },
     )
@@ -2646,7 +2699,18 @@ class MatchResultProposalAdmin(admin.ModelAdmin):
     raw_id_fields = ("match", "proposer")
 
     fieldsets = (
-        (None, {"fields": ("match", "proposer", "result", "status")}),
+        (
+            None,
+            {
+                "fields": (
+                    "match",
+                    "proposer",
+                    "result",
+                    "is_nonstandard_score",
+                    "status",
+                )
+            },
+        ),
         (
             "Предложенный счёт по сетам",
             {

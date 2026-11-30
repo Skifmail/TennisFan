@@ -31,12 +31,18 @@ from apps.tournaments.exports.regulation import (
     SECTION_EXTRA,
     SECTION_FEE,
     SECTION_GENERAL,
+    SECTION_MATCH_RESULT,
     SECTION_POINTS,
     SECTION_SCHEDULE,
     RegulationContext,
     build_regulation_context,
 )
-from apps.tournaments.models import Match, Tournament, TournamentFormat
+from apps.tournaments.models import (
+    Match,
+    Tournament,
+    TournamentDuration,
+    TournamentFormat,
+)
 from tests.support.factories import make_club, make_player, make_tournament, make_user
 
 
@@ -95,6 +101,36 @@ class RegulationContextTestCase(TestCase):
         self.assertEqual(points["3–4 места"], "50")
         self.assertEqual(points["5–8 места"], "30")
         self.assertEqual(points["9 место и ниже"], "10")
+
+    def test_match_result_rules_only_for_bracket_formats(self) -> None:
+        """Правила третьего сета и нестандартного счёта не меняют круговой и однодневный."""
+        bracket = make_tournament(slug="reg-bracket")
+        self.assertIn(SECTION_MATCH_RESULT, _titles(bracket))
+
+        round_robin = make_tournament(
+            slug="reg-rr-result",
+            format=TournamentFormat.ROUND_ROBIN,
+        )
+        one_day = make_tournament(
+            slug="reg-one-day-result",
+            duration=TournamentDuration.SINGLE_DAY,
+        )
+        for tournament in (round_robin, one_day):
+            with self.subTest(tournament=tournament.slug):
+                self.assertNotIn(SECTION_MATCH_RESULT, _titles(tournament))
+
+        section = next(
+            item
+            for item in build_regulation_context(bracket).sections
+            if item.title == SECTION_MATCH_RESULT
+        )
+        text = " ".join((*section.paragraphs, *section.bullets))
+        self.assertIn("тай-брейк до 7 очков", text)
+        self.assertIn("супертай-брейк до 10 очков", text)
+        self.assertIn("6:1 3:1", text)
+        self.assertIn("на странице матча на сайте", text)
+        self.assertNotIn("LTAL", text)
+        self.assertNotIn("ltal.lv", text)
 
     def test_postpayment_and_extra_clauses(self) -> None:
         club = make_club(

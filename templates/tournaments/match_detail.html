@@ -166,7 +166,13 @@
                         <div class="form-group">
                             <label class="form-label">{% if match.is_sparring %}Результат{% else %}Кто победил?{% endif %}</label>
                             <select name="result" class="form-control" id="match-result-select">
-                                {% if match.is_sparring %}<option value="win">Сыграли — определить исход по счёту</option>{% else %}<option value="win">Я (мы) победил(и)</option>
+                                {% if match.is_sparring %}
+                                <option value="win">Сыграли — определить исход по счёту</option>
+                                {% if match.allows_nonstandard_result %}
+                                <option value="nonstandard_win">Нестандартный счёт — я (мы) победил(и)</option>
+                                <option value="nonstandard_loss">Нестандартный счёт — соперник победил</option>
+                                {% endif %}
+                                {% else %}<option value="win">Я (мы) победил(и)</option>
                                 <option value="loss">Соперник победил</option>{% endif %}
                                 <option value="walkover_win">Неявка соперника — матч не состоялся</option>
                                 <option value="walkover_loss">Моя неявка — матч не состоялся (−40 очков мне)</option>
@@ -175,7 +181,7 @@
                         </div>
                         <div class="form-group" id="match-score-group">
                             <label class="form-label">Счёт по сетам</label>
-                            <p class="text-secondary" style="font-size: var(--font-size-sm); margin-bottom: var(--spacing-sm);">{% if match.is_sparring %}Введите фактический счёт, даже если время закончилось в середине сета. Для одного сета, например 6:4, оставьте остальные поля пустыми. При равенстве по сетам будет ничья без изменения рейтинга.{% else %}Укажите, сколько геймов выиграла каждая сторона в каждом сете. Счёт 0:0 не принимается: если матч не состоялся, выберите неявку выше.{% endif %}</p>
+                            <p class="text-secondary" style="font-size: var(--font-size-sm); margin-bottom: var(--spacing-sm);">{% if match.is_sparring %}Введите фактический счёт, даже если время закончилось в середине сета. Для одного сета, например 6:4, оставьте остальные поля пустыми. При равенстве по сетам будет ничья без изменения рейтинга. Если счёт не доигран, выберите нестандартный результат и победителя выше — например, 6:1 3:1.{% else %}Укажите, сколько геймов выиграла каждая сторона в каждом сете. Третий сет заполняйте, если играли полный сет, супертай-брейк до 10 или тай-брейк до 7. Счёт 0:0 не принимается: если матч не состоялся, выберите неявку выше.{% endif %}</p>
                             <div class="match-score-input">
                                 <div class="match-score-input__row match-score-input__header">
                                     <span class="match-score-input__label"></span>
@@ -196,6 +202,17 @@
                                     <input class="form-control match-score-input__cell" name="p2s3" inputmode="numeric" data-score-order="6" type="number" min="0" placeholder="—">
                                 </div>
                             </div>
+                            {% if match.allows_nonstandard_result and not match.is_sparring %}
+                            <div class="form-check" style="margin-top: var(--spacing-sm);">
+                                <input class="form-check-input" type="checkbox" name="nonstandard" id="match-nonstandard-{{ match.pk }}" value="on">
+                                <label class="form-check-label" for="match-nonstandard-{{ match.pk }}" style="font-size: var(--font-size-sm);">
+                                    Нестандартный результат по договорённости: время истекло, счёт не доигран
+                                </label>
+                                <p class="text-secondary" style="font-size: var(--font-size-sm); margin: var(--spacing-xs) 0 0;">
+                                    Отметьте, если матч остановлен по времени и сет не доигран (например, 6:1 3:1). Победитель берётся из поля «Кто победил?».
+                                </p>
+                            </div>
+                            {% endif %}
                         </div>
                         <button type="submit" class="btn btn-primary">Сохранить результат</button>
                     </form>

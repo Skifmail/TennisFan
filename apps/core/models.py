@@ -4,7 +4,7 @@ Core models.
 
 import secrets
 from datetime import timedelta
-from typing import ClassVar
+from typing import ClassVar, cast
 
 from django.conf import settings
 from django.contrib.admin.models import LogEntry
@@ -1387,3 +1387,55 @@ class OtherOutboundEmail(OutboundEmail):
         proxy = True
         verbose_name = "Прочее письмо"
         verbose_name_plural = "Прочие"
+
+
+# ---------------------------------------------------------------------------
+# Баннер технических работ на главной (переключается в админке «Ядро»)
+# ---------------------------------------------------------------------------
+
+
+class TechnicalWorksBanner(models.Model):
+    """Глобальный переключатель баннера технических работ на главной странице."""
+
+    is_enabled = models.BooleanField(
+        "Показывать баннер технических работ",
+        default=False,
+        help_text=(
+            "Баннер появляется только на главной странице сразу под панелью навигации."
+        ),
+    )
+
+    class Meta:
+        verbose_name = "баннер технических работ"
+        verbose_name_plural = "Баннер технических работ"
+
+    def __str__(self) -> str:
+        """Вернуть текущее состояние баннера для админки.
+
+        Returns:
+            str: «Включён» или «Выключен».
+        """
+        return "Включён" if self.is_enabled else "Выключен"
+
+    def save(self, *args: object, **kwargs: object) -> None:
+        """Гарантирует singleton: pk всегда = 1.
+
+        Args:
+            *args: Позиционные аргументы ``Model.save``.
+            **kwargs: Именованные аргументы ``Model.save``.
+
+        Returns:
+            None: Сохранение выполняется стандартным методом Django.
+        """
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls) -> "TechnicalWorksBanner":
+        """Загрузить или создать единственный экземпляр настроек баннера.
+
+        Returns:
+            TechnicalWorksBanner: Единственная запись настроек.
+        """
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return cast("TechnicalWorksBanner", obj)

@@ -4,6 +4,19 @@
 
 {% block title %}Главная{% endblock %}
 
+{% block after_nav %}
+{% if technical_works_banner_enabled %}
+<div class="technical-works-banner" role="status">
+    <div class="container">
+        <div class="technical-works-banner__inner">
+            <span class="technical-works-banner__icon" aria-hidden="true">⚠️</span>
+            <p class="technical-works-banner__text">Уважаемые пользователи, в данный момент мы улучшаем сайт для Вашего удобства! Вы можете продолжать пользоваться сайтом, но возможны небольшие технические сбои! Если вы увидели сообщение "Технические работы" - просто перезагрузите страницу через 1 минуту и всё заработает! Приносим извинения за временные неудобства!</p>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
 {% block content %}
 <style>
     #home-tournaments-block .home-tournaments-mobile-list {

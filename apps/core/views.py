@@ -100,7 +100,13 @@ from .localities import (
     fetch_yandex_localities,
     upsert_locality,
 )
-from .models import City, PlatformActivityEvent, SupportMessage, SupportThread
+from .models import (
+    City,
+    PlatformActivityEvent,
+    SupportMessage,
+    SupportThread,
+    TechnicalWorksBanner,
+)
 from .support_notifications import (
     send_admin_support_notification,
     send_user_support_reply_async,
@@ -2350,6 +2356,7 @@ def home(request):
         ),
         "home_activity_latest_id": home_activity_latest_id,
         "home_activity_seen_cookie": HOME_ACTIVITY_SEEN_COOKIE,
+        "technical_works_banner_enabled": TechnicalWorksBanner.load().is_enabled,
     }
 
     xhr_partials = {

@@ -5,7 +5,7 @@ from typing import ClassVar, cast
 
 from django.contrib import admin
 from django.http import HttpRequest, HttpResponse
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import path, reverse
 from django.utils.html import format_html, format_html_join
 from django.views.decorators.clickjacking import xframe_options_sameorigin
@@ -26,6 +26,7 @@ from .models import (
     SupportMessage,
     SupportOutboundEmail,
     SupportThread,
+    TechnicalWorksBanner,
     TelegramTransferConsentLog,
     TournamentOutboundEmail,
     UserConsent,
@@ -554,3 +555,52 @@ class GeoAreaAdmin(admin.ModelAdmin):
     search_fields = ("name", "slug", "aliases")
     prepopulated_fields: ClassVar[dict[str, tuple[str, ...]]] = {"slug": ("name",)}
     ordering = ("region", "sort_order", "name")
+
+
+@admin.register(TechnicalWorksBanner)
+class TechnicalWorksBannerAdmin(admin.ModelAdmin):
+    """Переключатель баннера технических работ на главной странице."""
+
+    list_display = ("__str__", "is_enabled")
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        """Запретить создание второй записи настроек.
+
+        Args:
+            request: Запрос админки.
+
+        Returns:
+            bool: True, если записи ещё нет.
+        """
+        return not TechnicalWorksBanner.objects.exists()
+
+    def has_delete_permission(
+        self, request: HttpRequest, obj: TechnicalWorksBanner | None = None
+    ) -> bool:
+        """Запретить удаление единственных настроек.
+
+        Args:
+            request: Запрос админки.
+            obj: Объект настроек (не используется).
+
+        Returns:
+            bool: Всегда False.
+        """
+        return False
+
+    def changelist_view(
+        self, request: HttpRequest, extra_context: dict[str, object] | None = None
+    ) -> HttpResponse:
+        """Сразу открыть редактирование единственной записи.
+
+        Args:
+            request: Запрос админки.
+            extra_context: Дополнительный контекст админки.
+
+        Returns:
+            HttpResponse: Редирект на форму настроек баннера.
+        """
+        obj = TechnicalWorksBanner.load()
+        return redirect(
+            reverse("admin:core_technicalworksbanner_change", args=[obj.pk])
+        )

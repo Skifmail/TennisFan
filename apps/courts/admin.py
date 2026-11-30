@@ -147,7 +147,7 @@ class CourtAdmin(admin.ModelAdmin):
         "has_training",
         "is_active",
     )
-    search_fields = ("name", "address")
+    search_fields = ("name", "city", "address")
     list_editable = ("is_active",)
     # Не используем prepopulated_fields: для кириллицы JS оставляет slug пустым,
     # форма падает с «Обязательное поле», а загруженные фото при этом пропадают.

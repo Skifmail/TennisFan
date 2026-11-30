@@ -33,6 +33,7 @@ urlpatterns = [
     ),
     path("", views.tournament_list, name="tournament_list"),
     path("archive/", views.tournament_archive, name="tournament_archive"),
+    path("map/", views.tournament_map, name="tournament_map"),
     re_path(
         rf"^(?P<region_slug>{_REGION})/$",
         views.tournament_region_landing,

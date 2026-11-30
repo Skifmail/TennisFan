@@ -80,11 +80,15 @@
     function cityTitle(city, mode) {
         var count = mode === 'players'
             ? (city.players_total || 0)
-            : (city.requests_total || 0);
+            : mode === 'tournaments'
+                ? (city.tournaments_total || 0)
+                : (city.requests_total || 0);
         var label = city.is_local ? 'Ваш город' : '';
         var noun = mode === 'players'
             ? plural(count, 'игрок', 'игрока', 'игроков')
-            : plural(count, 'заявка', 'заявки', 'заявок');
+            : mode === 'tournaments'
+                ? plural(count, 'турнир', 'турнира', 'турниров')
+                : plural(count, 'заявка', 'заявки', 'заявок');
         return (
             '<div class="sparring-map-balloon__title">' +
             '<span class="sparring-map-balloon__city">' + escapeHtml(city.name) + '</span>' +
@@ -170,6 +174,45 @@
         );
     }
 
+    function tournamentRow(tournament) {
+        var meta = [];
+        if (tournament.date) {
+            meta.push(escapeHtml(tournament.date));
+        }
+        if (tournament.status) {
+            meta.push(escapeHtml(tournament.status));
+        }
+        if (tournament.sport) {
+            meta.push(escapeHtml(tournament.sport));
+        }
+        if (tournament.variant) {
+            meta.push(escapeHtml(tournament.variant));
+        }
+        if (tournament.club) {
+            meta.push(escapeHtml(tournament.club));
+        }
+        return (
+            '<li class="sparring-map-balloon__request">' +
+            '<div class="sparring-map-balloon__person">' +
+            '<span class="sparring-map-balloon__name">' + escapeHtml(tournament.name) + '</span>' +
+            '<span class="sparring-map-balloon__meta">' + meta.join(' · ') + '</span>' +
+            '</div>' +
+            '<a class="sparring-map-balloon__open" href="' + escapeHtml(tournament.url) + '">Открыть</a>' +
+            '</li>'
+        );
+    }
+
+    function tournamentBalloon(city) {
+        var rows = (city.tournaments || []).map(tournamentRow).join('');
+        return (
+            '<div class="sparring-map-balloon">' +
+            cityTitle(city, 'tournaments') +
+            '<ul class="sparring-map-balloon__list">' + rows + '</ul>' +
+            '<a class="sparring-map-balloon__link" href="' + escapeHtml(city.city_url) + '">Показать турниры города</a>' +
+            '</div>'
+        );
+    }
+
     function buildStats(panel, cities, mode) {
         var stats = panel.querySelector('[data-map-stats]');
         if (!stats) {
@@ -181,13 +224,21 @@
         var requests = cities.reduce(function (sum, city) {
             return sum + (city.requests_total || 0);
         }, 0);
+        var tournaments = cities.reduce(function (sum, city) {
+            return sum + (city.tournaments_total || 0);
+        }, 0);
+        var citiesLabel = cities.length + ' ' + plural(cities.length, 'город', 'города', 'городов');
         if (mode === 'players') {
             stats.innerHTML =
-                '<span>' + cities.length + ' ' + plural(cities.length, 'город', 'города', 'городов') + '</span>' +
+                '<span>' + citiesLabel + '</span>' +
                 '<span>' + players + ' ' + plural(players, 'игрок', 'игрока', 'игроков') + '</span>';
+        } else if (mode === 'tournaments') {
+            stats.innerHTML =
+                '<span>' + citiesLabel + '</span>' +
+                '<span>' + tournaments + ' ' + plural(tournaments, 'турнир', 'турнира', 'турниров') + '</span>';
         } else {
             stats.innerHTML =
-                '<span>' + cities.length + ' ' + plural(cities.length, 'город', 'города', 'городов') + '</span>' +
+                '<span>' + citiesLabel + '</span>' +
                 '<span>' + requests + ' ' + plural(requests, 'заявка', 'заявки', 'заявок') + '</span>';
         }
         stats.hidden = false;
@@ -216,7 +267,11 @@
 
         var canvas = panel.querySelector('[data-map-canvas]');
         var status = panel.querySelector('[data-map-status]');
-        var mode = panel.dataset.mapMode === 'players' ? 'players' : 'requests';
+        var mode = panel.dataset.mapMode === 'players'
+            ? 'players'
+            : panel.dataset.mapMode === 'tournaments'
+                ? 'tournaments'
+                : 'requests';
         var apiKey = panel.dataset.mapApiKey;
         var url = panel.dataset.mapUrl;
         var placeholder = panel.dataset.mapAvatarPlaceholder || '';
@@ -274,7 +329,9 @@
             options.setStatus(
                 mode === 'players'
                     ? 'Пока нет игроков с указанным городом.'
-                    : 'Активных заявок с указанным городом пока нет.',
+                    : mode === 'tournaments'
+                        ? 'Турниров с указанным городом пока нет.'
+                        : 'Активных заявок с указанным городом пока нет.',
                 false
             );
             return;
@@ -298,8 +355,14 @@
             var isLocal = mode === 'players' && city.is_local;
             var balloon = mode === 'players'
                 ? playerBalloon(city, options.placeholder)
-                : requestBalloon(city);
-            var count = mode === 'players' ? city.players_total : city.requests_total;
+                : mode === 'tournaments'
+                    ? tournamentBalloon(city)
+                    : requestBalloon(city);
+            var count = mode === 'players'
+                ? city.players_total
+                : mode === 'tournaments'
+                    ? city.tournaments_total
+                    : city.requests_total;
             var placemark = new ymaps.Placemark(
                 [city.lat, city.lng],
                 {

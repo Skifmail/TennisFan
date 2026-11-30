@@ -11,6 +11,7 @@ from itertools import groupby
 from typing import cast
 from urllib.parse import quote, urlencode
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import AbstractBaseUser, AnonymousUser
@@ -24,11 +25,12 @@ from django.http import (
     HttpResponseBadRequest,
     HttpResponseForbidden,
     HttpResponseRedirect,
+    JsonResponse,
 )
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_POST, require_safe
 from loguru import logger as log
 
 from apps.clubs.models import (
@@ -106,6 +108,7 @@ from .manual_pairing import (
     supports_manual_pairing,
     update_manual_pair,
 )
+from .map import build_tournaments_map
 from .models import (
     Match,
     MatchResultProposal,
@@ -712,6 +715,22 @@ def tournament_list(
         tournament.card_action_is_primary = True
         tournament.card_action_disabled = False
 
+    map_query = [("sport", sport_filter)]
+    if status:
+        map_query.append(("status", status))
+    if category:
+        map_query.append(("category", category))
+    if current_region:
+        map_query.append(("region", current_region))
+    if landing.area:
+        map_query.append(("area", landing.area.slug))
+    if landing.variant:
+        map_query.append(("variant", landing.variant))
+    if city:
+        map_query.append(("city", city))
+    if club_filter:
+        map_query.append(("club", club_filter))
+
     context = {
         "tournaments": tournaments_page_list,
         "tournaments_page": tournaments_page,
@@ -739,6 +758,8 @@ def tournament_list(
         "sport_choices": Sport.choices,
         "filter_chips": filter_chips,
         "is_archive": archive,
+        "yandex_maps_api_key": getattr(settings, "YANDEX_MAPS_API_KEY", "") or "",
+        "tournament_map_url": (f"{reverse('tournament_map')}?{urlencode(map_query)}"),
     }
     response = render(request, "tournaments/list.html", context)
     if not archive:
@@ -784,6 +805,33 @@ def tournament_archive(request):
         HttpResponse: Страница архива завершённых турниров.
     """
     return tournament_list(request, archive=True)
+
+
+@require_safe
+def tournament_map(request: HttpRequest) -> JsonResponse:
+    """Турниры по городам для интерактивной карты.
+
+    Args:
+        request (HttpRequest): Запрос с активными фильтрами каталога.
+
+    Returns:
+        JsonResponse: Города с координатами и всеми подходящими турнирами.
+    """
+    from apps.core.sports import parse_sport_filter
+
+    return JsonResponse(
+        build_tournaments_map(
+            sport=parse_sport_filter(request.GET.get("sport")),
+            city=(request.GET.get("city") or "").strip(),
+            status=(request.GET.get("status") or "").strip(),
+            category=request.GET.get("category", ""),
+            region=(request.GET.get("region") or "").strip(),
+            area=(request.GET.get("area") or "").strip(),
+            variant=(request.GET.get("variant") or "").strip(),
+            club=(request.GET.get("club") or "").strip(),
+        ),
+        safe=False,
+    )
 
 
 def _get_interclub_context(request, tournament):

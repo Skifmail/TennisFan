@@ -3053,7 +3053,8 @@ summary.sparring-compact__control::after {
 }
 
 .sparring-map-panel__summary {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
     align-items: center;
     gap: var(--spacing-md);
     padding: var(--spacing-md) var(--spacing-lg);
@@ -3203,11 +3204,12 @@ summary.sparring-compact__control::after {
     display: flex;
     flex-wrap: wrap;
     gap: var(--spacing-xs);
-    margin-left: auto;
+    min-width: 0;
 }
 
 .sparring-map-panel__mode {
     min-height: 2rem;
+    min-width: 0;
     padding: 0.3rem 0.8rem;
     font-size: var(--font-size-sm);
     font-weight: 600;
@@ -3371,8 +3373,44 @@ summary.sparring-compact__control::after {
 
 @media (width <= 640px) {
     .sparring-map-panel__summary {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-areas:
+            "icon heading chevron"
+            "modes modes modes";
         gap: var(--spacing-sm);
         padding: var(--spacing-sm) var(--spacing-md);
+    }
+
+    .sparring-map-panel__icon {
+        grid-area: icon;
+    }
+
+    .sparring-map-panel__heading {
+        grid-area: heading;
+    }
+
+    .sparring-map-panel__chevron {
+        grid-area: chevron;
+    }
+
+    /* Кнопки режимов — отдельной строкой, равными колонками */
+    .sparring-map-panel__modes {
+        grid-area: modes;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        width: 100%;
+    }
+
+    .sparring-map-panel__mode {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        padding: 0.35rem 0.4rem;
+        line-height: 1.2;
+        text-align: center;
+        white-space: normal;
+        overflow-wrap: break-word;
     }
 
     .sparring-map-panel__body {

@@ -1,23 +1,12 @@
 /*
  * pricing.css
  *
- * Описание: Стили страницы тарифов и подписок, включая intro, FAQ и анимацию монеты.
+ * Описание: Стили страницы тарифов и подписок, включая intro и FAQ.
  * Компоненты: .pricing-intro, .pricing-faq, .pricing-grid, .pricing-card
  * Используется на: страница тарифов/подписок
  *
  * Последнее обновление: 2026-03
  */
-
-/* Анимация вращающегося логотипа (используется в auth.css и nav.css) */
-@keyframes coin-rotate {
-    0% {
-        transform: rotateY(0deg);
-    }
-
-    100% {
-        transform: rotateY(360deg);
-    }
-}
 
 .pricing-intro {
     max-width: 800px;

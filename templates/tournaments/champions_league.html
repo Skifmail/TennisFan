@@ -19,8 +19,8 @@
             {% if tournament.image %}
             <img src="{{ tournament.image.url }}" alt="" class="card-image">
             {% else %}
-            <div class="card-image"
-                style="background: linear-gradient(135deg, var(--color-primary-transparent), var(--color-bg-elevated));">
+            <div class="card-image tournament-preview-card__placeholder">
+                {% include 'includes/tennisfan_coin.html' with label=tournament.name %}
             </div>
             {% endif %}
             <div class="card-body">

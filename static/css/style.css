@@ -2,6 +2,7 @@
 @import url('./base/variables.css');
 @import url('./base/reset.css');
 @import url('./pages/pricing.css');
+@import url('./components/tennisfan-coin.css');
 @import url('./components/nav.css');
 @import url('./components/club-header.css');
 @import url('./components/buttons.css');

@@ -2,7 +2,7 @@
  * auth.css
  *
  * Описание: Специфичные стили авторизации: поле пароля с toggler и анимированный логотип-монета.
- * Компоненты: .password-field-wrapper, .password-toggle-btn, .auth-login-logo, .coin, .coin__face
+ * Компоненты: .password-field-wrapper, .password-toggle-btn, .auth-login-logo, .tf-coin
  * Используется на: страницы входа и регистрации
  *
  * Последнее обновление: 2026-03
@@ -692,47 +692,9 @@
 }
 
 /* Объемная монета с логотипом */
-.auth-login-logo .coin {
-    position: relative;
-    width: 120px;
-    height: 120px;
+.auth-login-logo .tf-coin {
+    display: block;
     margin: 0 auto;
-    transform-style: preserve-3d;
-    transform-origin: 50% 50% 0;
-    animation: coin-rotate 6s linear infinite;
-}
-
-/* Лицевая и обратная стороны монеты */
-.auth-login-logo .coin__face {
-    position: absolute;
-    width: 100%;
-    height: 100%;
-    top: 0;
-    left: 0;
-    border-radius: 50%;
-    backface-visibility: hidden;
-    background: transparent;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transform-origin: center center;
-}
-
-.auth-login-logo .coin__face img {
-    width: 75%;
-    height: 75%;
-    object-fit: contain;
-    filter: drop-shadow(0 2px 8px rgb(166 130 74 / 50%));
-}
-
-/* Задняя сторона монеты */
-.auth-login-logo .coin__back {
-    transform: rotateY(180deg) translateZ(-4px);
-}
-
-/* Передняя сторона монеты */
-.auth-login-logo .coin__front {
-    transform: translateZ(4px);
 }
 
 @media (max-width: 768px) {

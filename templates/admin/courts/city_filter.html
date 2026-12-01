@@ -1,0 +1,38 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'admin/css/vendor/select2/select2.min.css' %}">
+<link rel="stylesheet" href="{% static 'admin/css/autocomplete.css' %}">
+<link rel="stylesheet" href="{% static 'css/admin_court_city_filter.css' %}">
+<script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}" defer></script>
+<script src="{% static 'admin/js/vendor/select2/select2.full.min.js' %}" defer></script>
+<script src="{% static 'admin/js/vendor/select2/i18n/ru.js' %}" defer></script>
+<script src="{% static 'admin/js/jquery.init.js' %}" defer></script>
+<script src="{% static 'js/admin_court_city_filter.js' %}" defer></script>
+
+<details data-filter-title="{{ title }}" open class="court-city-filter">
+    <summary>{{ title }}</summary>
+    <form method="get" action="" class="court-city-filter__form">
+        {% for key, value in spec.hidden_params %}
+        <input type="hidden" name="{{ key }}" value="{{ value }}">
+        {% endfor %}
+        <label class="court-city-filter__label" for="court-city-filter-select">
+            Начните вводить город и выберите один или несколько
+        </label>
+        <select
+            id="court-city-filter-select"
+            class="court-city-filter__select"
+            name="{{ spec.parameter_name }}"
+            multiple
+            data-placeholder="Например: Москва"
+        >
+            {% for value, label in spec.lookup_choices %}
+            <option value="{{ value }}"{% if value in spec.selected_cities %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+        <div class="court-city-filter__actions">
+            <button type="submit" class="button">Применить</button>
+            {% if spec.selected_cities %}
+            <a href="{{ spec.reset_url }}" class="court-city-filter__reset">Сбросить</a>
+            {% endif %}
+        </div>
+    </form>
+</details>

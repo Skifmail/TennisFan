@@ -107,6 +107,50 @@ class CourtSurfaceListFilter(admin.SimpleListFilter):
         return filter_courts_by_surfaces(queryset, [value])
 
 
+class CourtCityListFilter(admin.SimpleListFilter):
+    """Фильтр кортов по городам: поиск по названию и выбор нескольких городов."""
+
+    title = "Населённый пункт"
+    parameter_name = "city"
+    template = "admin/courts/city_filter.html"
+
+    def __init__(self, request, params, model, model_admin) -> None:
+        super().__init__(request, params, model, model_admin)
+        self.selected_cities: list[str] = [
+            city for city in request.GET.getlist(self.parameter_name) if city
+        ]
+        query = request.GET.copy()
+        query.pop(self.parameter_name, None)
+        # При смене фильтра возвращаемся на первую страницу списка.
+        query.pop("p", None)
+        self.hidden_params: list[tuple[str, str]] = [
+            (key, value) for key, values in query.lists() for value in values
+        ]
+        self.reset_url: str = (
+            f"{request.path}?{query.urlencode()}" if query else request.path
+        )
+
+    def lookups(self, request, model_admin):
+        """Список городов, которые реально встречаются у кортов."""
+        cities = (
+            Court.objects.exclude(city="")
+            .exclude(city__isnull=True)
+            .order_by("city")
+            .values_list("city", flat=True)
+            .distinct()
+        )
+        return [(city, city) for city in cities]
+
+    def choices(self, changelist):
+        """Стандартный список ссылок не нужен: шаблон рисует свой виджет."""
+        return []
+
+    def queryset(self, request, queryset):
+        if not self.selected_cities:
+            return queryset
+        return queryset.filter(city__in=self.selected_cities)
+
+
 @admin.register(Court)
 class CourtAdmin(admin.ModelAdmin):
     """Admin for Court model."""
@@ -138,7 +182,7 @@ class CourtAdmin(admin.ModelAdmin):
         "venue_sport",
         "region",
         "geo_area",
-        "city",
+        CourtCityListFilter,
         CourtSurfaceListFilter,
         "is_indoor",
         "is_outdoor",

@@ -178,7 +178,7 @@
                 <!-- Logo (centered on mobile) -->
                 <a href="{% url 'home' %}" class="logo">
                     <span class="logo-text logo-text-ru">{{ site_brand_ru_base }}<span class="logo-accent">{{ site_brand_ru_accent }}</span></span>
-                    <img src="{% static site_logo_path %}" class="coin-logo" alt="{{ site_logo_alt }} логотип">
+                    {% include 'includes/tennisfan_coin.html' with label=site_logo_alt %}
                     <span class="logo-text">{{ site_brand_en_base }}<span class="logo-accent">{{ site_brand_en_accent }}</span></span>
                 </a>
 

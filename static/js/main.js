@@ -222,8 +222,6 @@ document.addEventListener('DOMContentLoaded', function() {
         if (document.fonts && document.fonts.ready) {
             document.fonts.ready.then(schedule);
         }
-        var logo = document.querySelector('.header .coin-logo');
-        if (logo) logo.addEventListener('load', schedule);
         schedule();
     }
     setupDesktopNavOverflow();

@@ -16,9 +16,7 @@
                 </div>
                 {% else %}
                 <div class="tournament-card-photos tournament-card__media">
-                    <video class="tournament-img" autoplay muted loop playsinline preload="metadata" aria-hidden="true">
-                        <source src="{% static 'video/logotip.MP4' %}" type="video/mp4">
-                    </video>
+                    {% include 'includes/tennisfan_coin.html' with label=tournament.name %}
                 </div>
                 {% endif %}
                 <div class="tournament-card__title-col">

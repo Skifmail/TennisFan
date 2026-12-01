@@ -229,15 +229,7 @@
             <div class="auth-form login {% if active_mode == 'login' %}active{% endif %}">
                 <div class="auth-login-content">
                     <div class="auth-login-logo">
-                        <div class="coin">
-                            <div class="coin__face coin__front">
-                                <img src="{% static site_logo_path %}" alt="{{ site_logo_alt }}">
-                            </div>
-                            <div class="coin__face coin__back">
-                                <img src="{% static site_logo_path %}" alt="{{ site_logo_alt }}">
-                            </div>
-                            <div class="coin__edge"></div>
-                        </div>
+                        {% include 'includes/tennisfan_coin.html' with size='120px' speed='6s' label=site_logo_alt %}
                     </div>
                     <form method="post" class="auth-login-form" data-loader-overlay autocomplete="on">
                         {% csrf_token %}

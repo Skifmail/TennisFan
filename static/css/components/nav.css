@@ -100,15 +100,11 @@
     }
 }
 
-.coin-logo {
-    width: 40px;
-    height: 40px;
-    display: block;
-    animation: coin-rotate 3s ease-in-out infinite alternate;
-    transform-origin: center;
-    transform-style: preserve-3d;
-    background: transparent;
-    will-change: transform;
+.logo .tf-coin {
+    --tf-size: 40px;
+    --tf-speed: 3s;
+
+    flex-shrink: 0;
 }
 
 .logo-text {
@@ -442,9 +438,8 @@
         z-index: 2001;
     }
 
-    .nav .coin-logo {
-        width: 36px;
-        height: 36px;
+    .nav .logo .tf-coin {
+        --tf-size: 36px;
     }
 
     .logo-text {
@@ -754,9 +749,8 @@
     color: var(--color-primary);
 }
 
-.header--main .coin-logo {
-    width: 34px;
-    height: 34px;
+.header--main .logo .tf-coin {
+    --tf-size: 34px;
 }
 
 .header--main .nav-menu-desktop {
@@ -998,9 +992,8 @@
         background: #eef2ec;
     }
 
-    .header--main .coin-logo {
-        width: 32px;
-        height: 32px;
+    .header--main .logo .tf-coin {
+        --tf-size: 32px;
     }
 
     .header--main .logo-text {

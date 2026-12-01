@@ -35,6 +35,18 @@
     will-change: transform;
 }
 
+/* Лёгкая версия без 3D-ребра (шапка и карточки турниров).
+   Только две стороны в одной плоскости: так же дёшево, как старый логотип,
+   и не заставляет браузер каждый кадр перерисовывать 3D-сцену
+   внутри липкой шапки с backdrop-filter. */
+.tf-coin--lite {
+    --tf-thick: 0px;
+}
+
+.tf-coin--lite .tf-coin__face::before {
+    will-change: auto;
+}
+
 .tf-coin__face {
     position: absolute;
     inset: 0;

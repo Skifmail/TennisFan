@@ -20,7 +20,7 @@
             <img src="{{ tournament.image.url }}" alt="" class="card-image">
             {% else %}
             <div class="card-image tournament-preview-card__placeholder">
-                {% include 'includes/tennisfan_coin.html' with label=tournament.name %}
+                {% include 'includes/tennisfan_coin.html' with lite=True label=tournament.name %}
             </div>
             {% endif %}
             <div class="card-body">

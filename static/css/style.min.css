@@ -401,20 +401,24 @@ button {
  * Используется на: шапке сайта, входе/регистрации, карточках турниров без фото
  *
  * Настройки: --tf-size (диаметр), --tf-speed (время одного оборота).
+ * Производительность: 36 сегментов ребра, без filter/mix-blend-mode,
+ * анимация блика через transform. В карточках турниров вращение
+ * запускается только при наведении, чтобы не грузить длинные списки.
  */
 
 .tf-coin {
     --tf-size: 320px;
     --tf-speed: 6s;
-    --tf-thick: calc(var(--tf-size) * 0.075);
+    --tf-thick: calc(var(--tf-size) * 0.065);
     --tf-r: calc(var(--tf-size) / 2);
-    --tf-n: 90;
+    --tf-n: 36;
 
     width: var(--tf-size);
     height: var(--tf-size);
     perspective: calc(var(--tf-size) * 4);
     display: inline-block;
     background: transparent;
+    contain: layout paint;
 }
 
 .tf-coin__body {
@@ -423,6 +427,7 @@ button {
     height: 100%;
     transform-style: preserve-3d;
     animation: tf-spin var(--tf-speed) linear infinite;
+    will-change: transform;
 }
 
 .tf-coin__face {
@@ -454,15 +459,15 @@ button {
 
 .tf-coin__face::before {
     background: linear-gradient(105deg,
-        transparent 35%, rgb(255 240 210 / 35%) 48%, rgb(255 255 255 / 10%) 54%, transparent 65%);
-    background-size: 300% 100%;
-    mix-blend-mode: screen;
+        transparent 42%, rgb(255 240 210 / 16%) 49%, rgb(255 255 255 / 5%) 53%, transparent 60%);
     animation: tf-shine var(--tf-speed) linear infinite;
+    will-change: transform;
 }
 
 .tf-coin__face::after {
     background: #000;
     animation: tf-shade var(--tf-speed) linear infinite;
+    will-change: opacity;
 }
 
 .tf-coin__face--back::before,
@@ -480,8 +485,9 @@ button {
 .tf-coin__edge i {
     --tf-seg-raw: calc(var(--tf-size) * 3.1416 / var(--tf-n));
     --tf-seg: calc(var(--tf-seg-raw) + 1px);
-    --tf-ridges: 4; /* зубцов на сегмент: 90 × 4 = 360 по окружности */
+    --tf-ridges: 4; /* зубцов на сегмент: 36 × 4 = 144 по окружности */
     --a: calc(var(--i) * 360deg / var(--tf-n));
+    --tf-shade-alpha: calc(0.08 + 0.14 * sin(var(--a)));
 
     position: absolute;
     left: calc(50% - var(--tf-thick) / 2);
@@ -490,18 +496,20 @@ button {
     height: var(--tf-seg);
     transform: rotateZ(var(--a)) translateX(calc(var(--tf-r) - 1px)) rotateY(90deg);
     background:
-        /* фаски: края ребра у лицевых сторон темнее, по центру мягкий блик */
+        /* затемнение нижней части ребра: свет падает сверху */
+        linear-gradient(
+            rgb(0 0 0 / var(--tf-shade-alpha)),
+            rgb(0 0 0 / var(--tf-shade-alpha))
+        ),
+        /* фаски: края ребра у лицевых сторон темнее, по центру сдержанный блик */
         linear-gradient(90deg,
-            rgb(40 22 4 / 75%) 0%, rgb(40 22 4 / 0%) 14%,
-            rgb(255 244 205 / 22%) 46%, rgb(255 244 205 / 0%) 62%,
-            rgb(40 22 4 / 0%) 86%, rgb(40 22 4 / 75%) 100%),
-        /* мелкие зубцы: каждый — закруглённый валик со светом сверху */
+            rgb(20 11 2 / 80%) 0%, rgb(20 11 2 / 0%) 14%,
+            rgb(220 190 130 / 10%) 46%, rgb(220 190 130 / 0%) 62%,
+            rgb(20 11 2 / 0%) 86%, rgb(20 11 2 / 80%) 100%),
+        /* мелкие зубцы: приглушённое золото, без пересвета */
         linear-gradient(180deg,
-            #3e2506 0%, #a87a2e 16%, #f7e2a0 36%, #dcae55 56%, #7d5418 80%, #3a2205 100%)
+            #1d1102 0%, #5b3f14 16%, #a37e3c 36%, #7d5a20 56%, #4a300b 80%, #1a0e01 100%)
             0 0 / 100% calc(var(--tf-seg-raw) / var(--tf-ridges)) repeat-y;
-
-    /* сверху светлее, снизу темнее: свет падает сверху */
-    filter: brightness(calc(0.98 - 0.3 * sin(var(--a)))) saturate(1.05);
 }
 
 @keyframes tf-spin {
@@ -514,22 +522,15 @@ button {
     }
 }
 
-/* Блик проходит по стороне, пока она повёрнута к зрителю (75% → 100% → 25%) */
+/* Блик проходит по стороне, пока она повёрнута к зрителю */
 @keyframes tf-shine {
     0% {
-        background-position: 50% 0;
+        transform: translateX(-130%);
     }
 
-    25% {
-        background-position: 0% 0;
-    }
-
-    75% {
-        background-position: 100% 0;
-    }
-
+    50%,
     100% {
-        background-position: 50% 0;
+        transform: translateX(130%);
     }
 }
 
@@ -568,6 +569,30 @@ button {
 .tournament-preview-card__placeholder .tf-coin {
     --tf-size: 120px;
     --tf-speed: 8s;
+}
+
+/* Длинные списки турниров: монета вращается только при наведении */
+.tournament-card__media .tf-coin__body,
+.tournament-card__media .tf-coin__face::before,
+.tournament-card__media .tf-coin__face::after,
+.tournament-preview-card__placeholder .tf-coin__body,
+.tournament-preview-card__placeholder .tf-coin__face::before,
+.tournament-preview-card__placeholder .tf-coin__face::after {
+    animation-play-state: paused;
+    will-change: auto;
+}
+
+.tournament-card:hover .tf-coin__body,
+.tournament-card:focus-within .tf-coin__body,
+.tournament-card:hover .tf-coin__face::before,
+.tournament-card:hover .tf-coin__face::after,
+.tournament-card:focus-within .tf-coin__face::before,
+.tournament-card:focus-within .tf-coin__face::after,
+.tournament-preview-card:hover .tf-coin__body,
+.tournament-preview-card:focus-visible .tf-coin__body,
+.tournament-preview-card:hover .tf-coin__face::before,
+.tournament-preview-card:hover .tf-coin__face::after {
+    animation-play-state: running;
 }
 
 @media (width >= 769px) {

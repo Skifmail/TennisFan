@@ -739,6 +739,7 @@ def auth(request):
                 step1_fields = (
                     "first_name",
                     "last_name",
+                    "birth_date",
                     "email",
                     "city",
                     "phone",

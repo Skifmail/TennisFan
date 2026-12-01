@@ -178,7 +178,9 @@
             </div>
             <div class="grid grid-2">
                 {% for entry in section.list %}
-                    {% if entry.sparring_type == 'singles' %}
+                    {% if entry.sparring_type == 'junior' %}
+                        {% include 'includes/sparring_junior_card.html' with req=entry.request %}
+                    {% elif entry.sparring_type == 'singles' %}
                         {% include 'includes/sparring_single_card.html' with req=entry.request %}
                     {% else %}
                         {% include 'includes/sparring_pair_card.html' with req=entry.request %}

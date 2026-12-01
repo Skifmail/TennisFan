@@ -14,6 +14,7 @@ from django.contrib import messages
 from django.contrib.auth import login, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import SetPasswordForm
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
@@ -422,9 +423,14 @@ def _complete_signup(
     if flow.login_only or not flow.legal_acceptance:
         raise SocialAuthError
     provider = flow.provider
-    user, player = register_social_user(request, provider, identity)
-    record_social_acceptance(flow, user)
     target = flow.next_url
+    try:
+        user, player = register_social_user(request, provider, identity)
+    except ValidationError as exc:
+        flow.delete()
+        request.session.pop(SESSION_FLOW, None)
+        return _failure(request, exc.messages[0], next_url=target)
+    record_social_acceptance(flow, user)
     avatar_url = identity.get("avatar_url", "")
     flow.delete()
     request.session.pop(SESSION_FLOW, None)

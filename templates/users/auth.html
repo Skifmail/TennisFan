@@ -78,6 +78,17 @@
                                     <p class="text-error form-error">{{ error }}</p>
                                 {% endfor %}
                             </div>
+                            <div class="form-group" id="field-birth_date">
+                                <label class="form-label" for="id_birth_date">{{ register_form.birth_date.label }}</label>
+                                {{ register_form.birth_date }}
+                                <div class="field-error" id="birth_date-error"></div>
+                                {% if register_form.birth_date.help_text %}
+                                    <p class="form-help text-secondary">{{ register_form.birth_date.help_text }}</p>
+                                {% endif %}
+                                {% for error in register_form.birth_date.errors %}
+                                    <p class="text-error form-error">{{ error }}</p>
+                                {% endfor %}
+                            </div>
                             <div class="form-group" id="field-email">
                                 <label class="form-label" for="id_email">{{ register_form.email.label }}</label>
                                 {{ register_form.email }}
@@ -342,12 +353,14 @@
 
         const firstNameField = document.getElementById('id_first_name');
         const lastNameField = document.getElementById('id_last_name');
+        const birthDateField = document.getElementById('id_birth_date');
         const emailField = document.getElementById('id_email');
         const passwordField = document.getElementById('id_password');
         const passwordConfirmField = document.getElementById('id_password_confirm');
         const cityField = document.getElementById('id_city');
         const ntrpField = document.getElementById('id_ntrp_level');
         const phoneField = document.getElementById('id_phone');
+        const birthDateError = document.getElementById('birth_date-error');
         const emailError = document.getElementById('email-error');
         const passwordError = document.getElementById('password-error');
         const passwordConfirmError = document.getElementById('password_confirm-error');
@@ -360,6 +373,33 @@
 
         function validateEmail(email) {
             return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || '');
+        }
+
+        /**
+         * Проверить дату рождения: полная дата, не в будущем и не младше 14 лет.
+         * @param {string} value
+         * @returns {string}
+         */
+        function birthDateProblem(value) {
+            var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
+            if (!match) return 'Укажите дату рождения полностью.';
+            var year = Number(match[1]);
+            var month = Number(match[2]);
+            var day = Number(match[3]);
+            var birth = new Date(year, month - 1, day);
+            var valid = birth.getFullYear() === year &&
+                birth.getMonth() === month - 1 &&
+                birth.getDate() === day;
+            if (!valid) return 'Введите корректную дату рождения.';
+            var today = new Date();
+            today.setHours(0, 0, 0, 0);
+            if (birth > today) return 'Дата рождения не может быть в будущем.';
+            var age = today.getFullYear() - year;
+            if (today.getMonth() < month - 1 ||
+                (today.getMonth() === month - 1 && today.getDate() < day)) {
+                age--;
+            }
+            return age < 14 ? 'до 14 лет игроки регистрируются через профиль родителя.' : '';
         }
 
         var PASSWORD_MIN_LENGTH = 10;
@@ -498,6 +538,12 @@
                 hint: lastNameError,
                 empty: 'Укажите фамилию.',
                 check: function () { return ''; }
+            },
+            {
+                input: birthDateField,
+                hint: birthDateError,
+                empty: 'Укажите дату рождения.',
+                check: function (value) { return birthDateProblem(value); }
             },
             {
                 input: emailField,

@@ -1,5 +1,6 @@
 """Общая лента спаррингов: свой город, расстояние и выбор формата."""
 
+from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -9,13 +10,14 @@ from pytest_mock import MockerFixture
 
 from apps.core.home_city_counters import build_home_city_counters
 from apps.core.models import City
+from apps.juniors.models import ChildProfile, GuardianLink, JuniorSparringRequest
 from apps.sparring.models import (
     DoublesMatchKind,
     DoublesMatchRequest,
     DoublesMatchRequestStatus,
     SparringRequest,
 )
-from apps.users.models import Player
+from apps.users.models import Player, User
 
 pytestmark = pytest.mark.django_db
 pytest_plugins = ("tests.support.sparring_feed_fixtures",)
@@ -32,6 +34,39 @@ def _double(player: Player, city: str, *, team: bool = False) -> DoublesMatchReq
         created_by=player,
         city=city,
         kind=DoublesMatchKind.TEAM if team else DoublesMatchKind.CLASSIC,
+    )
+
+
+def _junior(
+    guardian: User,
+    city: str,
+    *,
+    status: str = JuniorSparringRequest.Status.ACTIVE,
+    gender_preference: str = JuniorSparringRequest.GenderPreference.OPEN,
+) -> JuniorSparringRequest:
+    """Создаёт детскую заявку с проверенным представителем."""
+    child = ChildProfile.objects.create(
+        first_name="Илья",
+        last_name="Тестов",
+        birth_date=date(2017, 4, 12),
+        city=city,
+        gender="male",
+        ball="red",
+        status=ChildProfile.Status.ACTIVE,
+    )
+    link = GuardianLink.objects.create(
+        child=child,
+        user=guardian,
+        relation=GuardianLink.Relation.PARENT,
+        status=GuardianLink.Status.VERIFIED,
+    )
+    return JuniorSparringRequest.objects.create(
+        child=child,
+        guardian=link,
+        city=city,
+        description="Играю на красном мяче.",
+        status=status,
+        gender_preference=gender_preference,
     )
 
 
@@ -311,3 +346,80 @@ def test_feed_when_switching_to_all_should_keep_strength_filter(
     )
     assert response.context["selected_level"] == "experienced"
     assert 'name="level" value="experienced"' in response.content.decode()
+
+
+def test_feed_when_junior_request_active_should_show_marked_child_card(
+    client: Client,
+    viewer: Player,
+) -> None:
+    """Детская заявка видна в общей ленте с отдельной подписью и ссылкой."""
+    junior = _junior(viewer.user, viewer.city)
+
+    response = client.get(reverse("sparring_list"), secure=True)
+
+    entries = list(response.context["feed_page"])
+    assert [(row.sparring_type, row.request.pk) for row in entries] == [
+        ("junior", junior.pk)
+    ]
+    body = response.content.decode()
+    assert "Детский спарринг" in body
+    assert junior.child.public_label in body
+    assert "С ребёнком или взрослым" in body
+    assert reverse("juniors:sparring", args=[junior.pk]) in body
+
+
+def test_feed_when_junior_request_closed_should_hide_it(
+    client: Client,
+    viewer: Player,
+) -> None:
+    """Закрытая детская заявка больше не публикуется в общей ленте."""
+    _junior(
+        viewer.user,
+        viewer.city,
+        status=JuniorSparringRequest.Status.CLOSED,
+    )
+
+    response = client.get(reverse("sparring_list"), secure=True)
+
+    assert response.context["feed_page"].paginator.count == 0
+    assert "Детский спарринг" not in response.content.decode()
+
+
+@pytest.mark.parametrize(
+    ("params", "visible"),
+    [
+        ({"type": "singles"}, True),
+        ({"type": "doubles"}, False),
+        ({"type": "team"}, False),
+        ({"sport": "tennis"}, True),
+        ({"sport": "padel"}, False),
+        ({"level": "experienced"}, False),
+        ({"preferred_gender": "open"}, True),
+        ({"preferred_gender": "female"}, False),
+    ],
+)
+def test_feed_when_filters_selected_should_apply_them_to_juniors(
+    client: Client,
+    viewer: Player,
+    params: dict[str, str],
+    visible: bool,
+) -> None:
+    """Детская заявка участвует в фильтрах как одиночный теннис без уровня силы."""
+    _junior(viewer.user, viewer.city)
+
+    response = client.get(reverse("sparring_list"), params, secure=True)
+
+    assert bool(list(response.context["feed_page"])) is visible
+
+
+def test_feed_when_radius_selected_should_filter_juniors_too(
+    client: Client,
+    viewer: Player,
+) -> None:
+    """Радиус поиска одинаково сужает взрослые и детские заявки."""
+    local = _junior(viewer.user, viewer.city)
+    _junior(viewer.user, "Дальний город")
+
+    response = client.get(reverse("sparring_list"), {"nearby": 25}, secure=True)
+
+    assert [row.request for row in response.context["feed_page"]] == [local]

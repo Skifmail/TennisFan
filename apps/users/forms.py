@@ -3,8 +3,9 @@ User forms.
 """
 
 import logging
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from django import forms
 from django.contrib.auth import get_user_model
@@ -15,6 +16,7 @@ from django.utils import timezone
 
 from apps.core.contact_utils import normalize_max_contact
 
+from .age import registration_age_error
 from .models import Player
 
 if TYPE_CHECKING:
@@ -113,6 +115,20 @@ class UserRegistrationForm(forms.ModelForm):
         ),
         help_text="Укажите один населённый пункт — по нему подбираются турниры рядом.",
     )
+    birth_date = forms.DateField(
+        label="Дата рождения *",
+        required=True,
+        input_formats=["%Y-%m-%d"],
+        error_messages={"required": "Укажите дату рождения."},
+        widget=forms.DateInput(
+            attrs={
+                "type": "date",
+                "class": "form-control",
+                "autocomplete": "bday",
+            }
+        ),
+        help_text="Регистрация доступна с 14 лет. До 14 лет игроки регистрируются через профиль родителя.",
+    )
     ntrp_level = NtrpDecimalField(
         label="Уровень силы (NTRP)",
         required=False,
@@ -183,6 +199,7 @@ class UserRegistrationForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["birth_date"].widget.attrs["max"] = timezone.localdate().isoformat()
 
     def clean_email(self) -> str:
         email = (self.cleaned_data.get("email") or "").strip().lower()
@@ -202,6 +219,14 @@ class UserRegistrationForm(forms.ModelForm):
         if message:
             raise forms.ValidationError(message)
         return city
+
+    def clean_birth_date(self) -> date:
+        """Отклонить регистрацию игроков младше 14 лет."""
+        birth_date = self.cleaned_data.get("birth_date")
+        error = registration_age_error(birth_date)
+        if error:
+            raise forms.ValidationError(error)
+        return cast(date, birth_date)
 
     def clean_phone(self) -> str:
         phone_raw = (self.cleaned_data.get("phone") or "").strip()

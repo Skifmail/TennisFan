@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -10,9 +11,19 @@ from django.core import mail
 from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.core.models import LegalAcceptanceLog, UserConsent
 from apps.users.models import Player, User
+
+
+def birth_date_years_ago(years: int) -> date:
+    """Вернуть дату рождения ровно ``years`` лет назад."""
+    today = timezone.localdate()
+    try:
+        return today.replace(year=today.year - years)
+    except ValueError:
+        return today.replace(year=today.year - years, day=28)
 
 
 def registration_payload(**overrides: object) -> dict[str, object]:
@@ -31,6 +42,7 @@ def registration_payload(**overrides: object) -> dict[str, object]:
         "email": "new-player@test.local",
         "phone": "+7 999 123-45-67",
         "city": "Москва",
+        "birth_date": birth_date_years_ago(20).isoformat(),
         "ntrp_level": "3.75",
         "password": "StrongPass123",
         "password_confirm": "StrongPass123",
@@ -74,6 +86,36 @@ class RegistrationFlowTestCase(TestCase):
         self.assertTrue(
             any("подтвердите ваш email" in message.subject for message in mail.outbox)
         )
+
+    def test_registration_rejects_player_under_14(self) -> None:
+        response = self.client.post(
+            reverse("auth"),
+            data=registration_payload(birth_date=birth_date_years_ago(13).isoformat()),
+            secure=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("birth_date", response.context["register_form"].errors)
+        self.assertContains(
+            response, "до 14 лет игроки регистрируются через профиль родителя."
+        )
+        self.assertFalse(response.context["show_register_step2"])
+        self.assertFalse(User.objects.filter(email="new-player@test.local").exists())
+        self.assertFalse(
+            Player.objects.filter(user__email="new-player@test.local").exists()
+        )
+
+    def test_registration_saves_birth_date_and_accepts_exact_14(self) -> None:
+        birth_date = birth_date_years_ago(14)
+        response = self.client.post(
+            reverse("auth"),
+            data=registration_payload(birth_date=birth_date.isoformat()),
+            secure=True,
+        )
+
+        self.assertEqual(response.status_code, 302)
+        player = Player.objects.get(user__email="new-player@test.local")
+        self.assertEqual(player.birth_date, birth_date)
 
     def test_short_password_returns_to_step1_with_error_summary(self) -> None:
         response = self.client.post(

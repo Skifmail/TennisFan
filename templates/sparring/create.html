@@ -54,12 +54,13 @@
                         {% for error in form.city.errors %}<p class="sparring-create__field-error">{{ error }}</p>{% endfor %}
                     </div>
                     <div class="form-group" style="flex: 1;">
-                        <label class="form-label">Желаемый уровень {% if sparring_type == 'doubles' %}партнёров{% else %}партнёра{% endif %}</label>
+                        <label class="form-label">Желаемые уровни {% if sparring_type == 'doubles' %}партнёров{% else %}партнёра{% endif %}</label>
                         {% if sparring_type == 'singles' %}
                         {{ form.desired_category }}
                         {% else %}
                         {{ form.desired_level }}
                         {% endif %}
+                        <p class="text-muted mt-1" style="font-size: var(--font-size-xs);">Можно выбрать несколько уровней или не выбирать ни одного — тогда подойдёт любой</p>
                     </div>
                 </div>
 

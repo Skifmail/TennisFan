@@ -59,6 +59,26 @@ class SparringCreateViewTest(TestCase):
         self.assertEqual(created.description, "Хочу играть вечером на выходных")
         self.assertEqual(created.sport, "tennis")
 
+    def test_multiple_desired_levels_are_saved_and_displayed(self) -> None:
+        response = self.client.post(
+            reverse("sparring_create") + "?type=singles&sport=tennis",
+            {
+                "sparring_type": "singles",
+                "sport": "tennis",
+                "city": "Сочи",
+                "desired_category": ["amateur", "experienced"],
+                "preferred_gender": "open",
+                "description": "Готов играть с разным уровнем",
+            },
+            secure=True,
+        )
+
+        self.assertEqual(response.status_code, 302)
+        created = SparringRequest.objects.get(player=self.player)
+        self.assertEqual(created.desired_category, "amateur,experienced")
+        self.assertEqual(created.desired_category_list, ["amateur", "experienced"])
+        self.assertEqual(created.desired_categories_display, "Любитель, Опытный")
+
     def test_missing_required_fields_stay_on_page_with_message(self) -> None:
         response = self.client.post(
             reverse("sparring_create"),

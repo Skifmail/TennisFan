@@ -22088,6 +22088,9 @@ html.export-loader-open {
     border-radius: var(--radius-md);
     box-sizing: border-box;
     overflow-x: hidden;
+
+    /* Сетка ряда зависит от фактической ширины виджета, а не от ширины окна. */
+    container: live-results / inline-size;
 }
 
 .live-results__header {
@@ -22299,7 +22302,17 @@ html.export-loader-open {
     font-weight: 600;
     color: #fff;
     line-height: 1.2;
-    overflow-wrap: break-word;
+
+    /* Имя переносится только по словам и не более чем на две строки:
+       иначе в узкой колонке оно превращается в столбик из букв. */
+    word-break: normal;
+    overflow-wrap: normal;
+    hyphens: none;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
 }
 
 .live-results__player--right .live-results__name {
@@ -22489,7 +22502,12 @@ html.export-loader-open {
         padding: var(--spacing-sm);
         margin: 0;
     }
+}
 
+/* Виджет стоит в колонке hero-сетки, поэтому его ширина зависит от ширины
+   окна непредсказуемо. Раскладку ряда переключаем по контейнеру, а не по
+   вьюпорту: иначе в узкой колонке имя игрока сжимается до одной буквы. */
+@container live-results (max-width: 520px) {
     .live-results__header {
         flex-direction: column;
         align-items: stretch;
@@ -22506,7 +22524,7 @@ html.export-loader-open {
         column-gap: var(--spacing-xs);
         row-gap: 2px;
         padding: var(--spacing-xs);
-        min-height: 88px;
+        min-height: 84px;
     }
 
     .live-results__player--left {
@@ -22541,6 +22559,14 @@ html.export-loader-open {
         align-self: center;
     }
 
+    .live-results__club {
+        max-width: 100%;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        overflow-wrap: normal;
+    }
+
     .live-results__win-badge {
         font-size: 7px;
         padding: 1px 4px;
@@ -22566,6 +22592,13 @@ html.export-loader-open {
 
     .live-results__score {
         font-size: var(--font-size-sm);
+    }
+}
+
+/* Совсем узкий контейнер: убираем второстепенный клуб, чтобы не резать его в кашу. */
+@container live-results (max-width: 380px) {
+    .live-results__club {
+        display: none;
     }
 }
 

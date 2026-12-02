@@ -230,6 +230,25 @@ def test_feed_when_gender_level_sport_selected_should_apply_to_all_formats(
     assert response.context["feed_page"].paginator.count == 2
 
 
+def test_feed_when_request_has_multiple_levels_should_match_any_selected(
+    client: Client,
+    viewer: Player,
+) -> None:
+    """Заявка с несколькими желаемыми уровнями находится по любому из них."""
+    multi = _single(viewer, viewer.city)
+    SparringRequest.objects.filter(pk=multi.pk).update(
+        desired_category="novice,professional"
+    )
+    single = _single(viewer, viewer.city)
+    SparringRequest.objects.filter(pk=single.pk).update(desired_category="experienced")
+
+    response = client.get(
+        reverse("sparring_list"), {"level": "professional"}, secure=True
+    )
+
+    assert [row.request for row in response.context["feed_page"]] == [multi]
+
+
 def test_feed_when_requests_closed_should_exclude_all_closed_formats(
     client: Client,
     viewer: Player,

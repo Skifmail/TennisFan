@@ -1331,7 +1331,7 @@ def send_sparring_response_email(
         ("Где", place),
         (
             "Уровень",
-            request.get_desired_category_display() if request.desired_category else "",
+            request.desired_categories_display if request.desired_category else "",
         ),
         ("Возраст партнёра", age_range),
     ]

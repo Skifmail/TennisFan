@@ -16,7 +16,7 @@
                             <span class="sparring-card__distance">≈ {{ entry.distance_km|floatformat:0 }} км от вас</span>
                             {% endif %}
                             {% if req.desired_level %}
-                            <span class="sparring-desired-category">Партнёры: {{ req.get_desired_level_display }}</span>
+                            <span class="sparring-desired-category">Партнёры: {{ req.desired_levels_display }}</span>
                             {% endif %}
                             <span class="player-category sparring-card__chip sparring-card__chip--muted">{{ req.city|default:"Населённый пункт не указан" }}</span>
                         </div>

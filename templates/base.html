@@ -452,7 +452,7 @@
                         {% for link in footer_social_links %}
                         <a href="{{ link.url }}" class="social-link" aria-label="{{ link.name }}" target="_blank" rel="noopener noreferrer">
                             {% if link.icon %}
-                            <img src="{{ link.icon|media_variant:'avatar' }}" data-fallback="{{ link.icon.url }}" alt="{{ link.name }}" width="20" height="20">
+                            <img src="{{ link.icon.url }}" alt="{{ link.name }}" width="20" height="20" loading="lazy">
                             {% elif link.icon_path %}
                             <img src="{% static link.icon_path %}" alt="{{ link.name }}" width="20" height="20">
                             {% else %}

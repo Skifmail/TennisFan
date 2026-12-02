@@ -1,0 +1,8 @@
+{% load media_tags %}
+{% comment %}Копия аватара: получает готовое значение image, поэтому не зависит от
+того, передали в include avatar или url.{% endcomment %}
+{% if size %}
+{% media_img image "avatar" css_class=class|default:'player-avatar'|add:" avatar--"|add:size %}
+{% else %}
+{% media_img image "avatar" css_class=class|default:'player-avatar' %}
+{% endif %}

@@ -1,13 +1,8 @@
 {% load static %}
-{% load media_tags %}
-{% if avatar or url %}
-    {% with image=avatar|default:url %}
-        {% if size %}
-            {% media_img image "avatar" css_class=class|default:'player-avatar'|add:" avatar--"|add:size %}
-        {% else %}
-            {% media_img image "avatar" css_class=class|default:'player-avatar' %}
-        {% endif %}
-    {% endwith %}
+{% if avatar %}
+    {% include "includes/avatar_img.html" with image=avatar %}
+{% elif url %}
+    {% include "includes/avatar_img.html" with image=url %}
 {% else %}
 <img src="{% static 'images/avatar_placeholder.png' %}" alt="" class="{{ class|default:'player-avatar' }}{% if size %} avatar--{{ size }}{% endif %}" loading="lazy" decoding="async">
 {% endif %}

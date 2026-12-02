@@ -183,3 +183,43 @@ class ImageVariantTests(SimpleTestCase):
         context = media_img("https://other.example/photo.png", "card")
         self.assertEqual(context["src"], "https://other.example/photo.png")
         self.assertEqual(context["fallback"], "")
+
+
+class AvatarIncludeTests(SimpleTestCase):
+    """Аватар в шаблонах рендерится уменьшенной копией, а не оригиналом."""
+
+    @override_settings(MEDIA_URL="https://cdn.example/bucket/")
+    def test_avatar_without_url_variable_renders_variant(self) -> None:
+        """Регрессия: include с одним ``avatar`` падал на поиске ``url``.
+
+        ``{% with image=avatar|default:url %}`` подставлял отсутствующую
+        переменную как аргумент фильтра, а Django в этом случае поднимает
+        ``VariableDoesNotExist``. В тестах это не проявлялось, потому что
+        у тестовых игроков нет аватаров, а на проде страницы отдавали 500.
+        """
+        rendered = Template(
+            "{% include 'includes/avatar.html' with avatar=value %}"
+        ).render(Context({"value": "https://cdn.example/bucket/avatars/player.jpg"}))
+
+        self.assertIn("/variants/avatar/", rendered)
+        self.assertIn(".webp", rendered)
+        self.assertIn('class="player-avatar"', rendered)
+
+    @override_settings(MEDIA_URL="https://cdn.example/bucket/")
+    def test_url_only_renders_variant_with_size_modifier(self) -> None:
+        """Ветка ``url`` тоже отдаёт копию и добавляет модификатор размера."""
+        rendered = Template(
+            "{% include 'includes/avatar.html' with url=value size='sm' %}"
+        ).render(Context({"value": "https://cdn.example/bucket/avatars/player.jpg"}))
+
+        self.assertIn("/variants/avatar/", rendered)
+        self.assertIn("avatar--sm", rendered)
+
+    def test_empty_avatar_renders_placeholder(self) -> None:
+        """Без фото выводится заглушка с ленивой загрузкой."""
+        rendered = Template(
+            "{% include 'includes/avatar.html' with avatar=none %}"
+        ).render(Context({}))
+
+        self.assertIn("avatar_placeholder.png", rendered)
+        self.assertIn('loading="lazy"', rendered)

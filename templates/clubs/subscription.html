@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load media_tags %}
 {% block title %}Подписка — {{ club.name }}{% endblock %}
 
 {% block content %}
@@ -21,7 +22,7 @@
 
                 <div class="club-dashboard-hero__identity">
                     {% if club.logo %}
-                    <img src="{{ club.logo.url }}" alt="{{ club.name }}" class="club-dashboard-page-header__logo">
+                    <img src="{{ club.logo|media_variant:'avatar' }}" data-fallback="{{ club.logo.url }}" alt="{{ club.name }}" class="club-dashboard-page-header__logo">
                     {% else %}
                     <div class="club-dashboard-page-header__logo-fallback">
                         {{ club.name|first|upper }}

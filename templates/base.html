@@ -1,10 +1,26 @@
 {% load static %}
+{% load media_tags %}
 <!DOCTYPE html>
 <html lang="ru">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script>
+        /* Подменяет недоступную копию изображения следующим адресом из data-fallback:
+           WebP → JPEG → оригинал. Слушатель ставится до разбора <img>, иначе ошибка
+           403 приходит раньше, чем успевает загрузиться отложенный скрипт. */
+        (function () {
+            document.addEventListener("error", function (event) {
+                var target = event.target;
+                if (!target || target.tagName !== "IMG") return;
+                var chain = (target.getAttribute("data-fallback") || "").split("|").filter(Boolean);
+                if (!chain.length) return;
+                target.setAttribute("data-fallback", chain.slice(1).join("|"));
+                target.src = chain[0];
+            }, true);
+        })();
+    </script>
     <title>{% block title %}{{ site_brand_copyright }}{% endblock %} - Международная теннисная платформа для игроков всех уровней</title>
     <meta name="description"
         content="{% block meta_description %}{{ site_brand_copyright }} - платформа любительских теннисных турниров по всему миру. Рейтинги игроков, спарринг-партнёры, тренировки.{% endblock %}">
@@ -40,7 +56,8 @@
     <link rel="preconnect" href="https://mc.yandex.ru" crossorigin>
     {% endif %}
     {% if media_origin %}
-    <link rel="preconnect" href="{{ media_origin }}" crossorigin>
+    <link rel="dns-prefetch" href="//{{ media_origin_host }}">
+    <link rel="preconnect" href="{{ media_origin }}">
     {% endif %}
     <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -213,7 +230,7 @@
                             {% if user.player %}
                             <span class="nav-user-avatar-wrap">
                                 {% if user.player.avatar %}
-                                <img src="{{ user.player.avatar.url }}" alt="{{ user.player }}" class="nav-user-avatar">
+                                {% media_img user.player.avatar "avatar" css_class="nav-user-avatar" alt=user.player loading="eager" %}
                                 {% else %}
                                 <span class="nav-user-avatar nav-user-avatar--fallback">{{ user.first_name|default:'?'|slice:':1'|upper }}</span>
                                 {% endif %}
@@ -435,7 +452,7 @@
                         {% for link in footer_social_links %}
                         <a href="{{ link.url }}" class="social-link" aria-label="{{ link.name }}" target="_blank" rel="noopener noreferrer">
                             {% if link.icon %}
-                            <img src="{{ link.icon.url }}" alt="{{ link.name }}" width="20" height="20">
+                            <img src="{{ link.icon|media_variant:'avatar' }}" data-fallback="{{ link.icon.url }}" alt="{{ link.name }}" width="20" height="20">
                             {% elif link.icon_path %}
                             <img src="{% static link.icon_path %}" alt="{{ link.name }}" width="20" height="20">
                             {% else %}

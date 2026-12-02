@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load media_tags %}
 {% block title %}Менеджеры — {{ club.name }}{% endblock %}
 {% block content %}
 {% include "clubs/_club_dashboard_nav.html" with current="managers" %}
@@ -13,7 +14,7 @@
 
                 <div class="club-dashboard-hero__identity">
                     {% if club.logo %}
-                    <img src="{{ club.logo.url }}" alt="{{ club.name }}" class="club-dashboard-page-header__logo">
+                    <img src="{{ club.logo|media_variant:'avatar' }}" data-fallback="{{ club.logo.url }}" alt="{{ club.name }}" class="club-dashboard-page-header__logo">
                     {% else %}
                     <div class="club-dashboard-page-header__logo-fallback">
                         {{ club.name|first|upper }}
@@ -97,7 +98,7 @@
                 <article class="club-managers-row" role="row">
                     <div class="club-managers-person">
                         {% if m.user.player and m.user.player.avatar %}
-                        <img src="{{ m.user.player.avatar.url }}" alt="{{ m.user.get_full_name|default:m.user.email }}" class="club-members-person__avatar">
+                        <img src="{{ m.user.player.avatar|media_variant:'avatar' }}" data-fallback="{{ m.user.player.avatar.url }}" alt="{{ m.user.get_full_name|default:m.user.email }}" class="club-members-person__avatar">
                         {% else %}
                         <span class="club-members-person__avatar club-members-person__avatar--fallback">
                             {% if m.user.first_name %}
@@ -155,7 +156,7 @@
                 <article class="club-members-mobile-card club-managers-mobile-card">
                     <div class="club-managers-person">
                         {% if m.user.player and m.user.player.avatar %}
-                        <img src="{{ m.user.player.avatar.url }}" alt="{{ m.user.get_full_name|default:m.user.email }}" class="club-members-person__avatar">
+                        <img src="{{ m.user.player.avatar|media_variant:'avatar' }}" data-fallback="{{ m.user.player.avatar.url }}" alt="{{ m.user.get_full_name|default:m.user.email }}" class="club-members-person__avatar">
                         {% else %}
                         <span class="club-members-person__avatar club-members-person__avatar--fallback">
                             {% if m.user.first_name %}
@@ -257,7 +258,7 @@
                 <article class="club-managers-search-card">
                     <div class="club-managers-person">
                         {% if m.user.player and m.user.player.avatar %}
-                        <img src="{{ m.user.player.avatar.url }}" alt="{{ m.user.get_full_name|default:m.user.email }}" class="club-members-person__avatar">
+                        <img src="{{ m.user.player.avatar|media_variant:'avatar' }}" data-fallback="{{ m.user.player.avatar.url }}" alt="{{ m.user.get_full_name|default:m.user.email }}" class="club-members-person__avatar">
                         {% else %}
                         <span class="club-members-person__avatar club-members-person__avatar--fallback">
                             {% if m.user.first_name %}

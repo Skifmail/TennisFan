@@ -737,18 +737,9 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     });
 
-    document.addEventListener('error', function(event) {
-        var img = event.target;
-        if (!img || img.tagName !== 'IMG') {
-            return;
-        }
-        var full = img.getAttribute('data-full');
-        if (!full || img.getAttribute('data-fallback-used') || img.src === full) {
-            return;
-        }
-        img.setAttribute('data-fallback-used', '1');
-        img.src = full;
-    }, true);
+    /* Фолбэк изображений (WebP → JPEG → оригинал) живёт в инлайн-обработчике
+       в <head> шаблона base.html: здесь скрипт отложенный и быстрый ответ 403
+       приходит раньше, чем этот обработчик успевает подписаться. */
 
     window.addEventListener('load', function() {
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {

@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% load static %}
 {% load skill_tags %}
+{% load media_tags %}
 
 {% block title %}Главная{% endblock %}
 
@@ -610,7 +611,7 @@
             {% for news in latest_news %}
             <a href="{% url 'news_detail' slug=news.slug %}" class="card">
                 {% if news.image %}
-                <img src="{{ news.image.url }}" alt="" class="card-image">
+                {% media_img news.image "card" alt="" css_class="card-image" %}
                 {% endif %}
                 <div class="card-body">
                     <h3 class="card-title">{{ news.title }}</h3>

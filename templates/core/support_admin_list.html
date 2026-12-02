@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load media_tags %}
 
 {% block title %}Диалоги поддержки{% endblock %}
 
@@ -81,7 +82,7 @@
                         {% if thread.user.player %}
                         <a href="{% url 'profile' pk=thread.user.player.pk %}" class="support-dialog-user">
                             {% if thread.user.player.avatar %}
-                            <img src="{{ thread.user.player.avatar.url }}" alt="{{ thread.user.get_full_name|default:thread.user.email }}" class="support-dialog-user__avatar">
+                            <img src="{{ thread.user.player.avatar|media_variant:'avatar' }}" data-fallback="{{ thread.user.player.avatar.url }}" alt="{{ thread.user.get_full_name|default:thread.user.email }}" class="support-dialog-user__avatar">
                             {% else %}
                             <span class="support-dialog-user__avatar-fallback">
                                 {{ thread.user.first_name|default:thread.user.email|slice:":1"|upper }}

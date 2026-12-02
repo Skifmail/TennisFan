@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load media_tags %}
 {% block title %}Приглашения — {{ club.name }}{% endblock %}
 {% block content %}
 {% include "clubs/_club_dashboard_nav.html" with current="invites" %}
@@ -377,7 +378,7 @@
                                 <div class="club-members-person">
                                 {% endif %}
                                     {% if req.user.player and req.user.player.avatar %}
-                                    <img src="{{ req.user.player.avatar.url }}" alt="{{ req.user_display_name }}" class="club-members-person__avatar">
+                                    <img src="{{ req.user.player.avatar|media_variant:'avatar' }}" data-fallback="{{ req.user.player.avatar.url }}" alt="{{ req.user_display_name }}" class="club-members-person__avatar">
                                     {% else %}
                                     <span class="club-members-person__avatar club-members-person__avatar--fallback">
                                         {% if req.user.first_name %}
@@ -479,7 +480,7 @@
                     <div class="club-members-person">
                     {% endif %}
                         {% if req.user.player and req.user.player.avatar %}
-                        <img src="{{ req.user.player.avatar.url }}" alt="{{ req.user_display_name }}" class="club-members-person__avatar">
+                        <img src="{{ req.user.player.avatar|media_variant:'avatar' }}" data-fallback="{{ req.user.player.avatar.url }}" alt="{{ req.user_display_name }}" class="club-members-person__avatar">
                         {% else %}
                         <span class="club-members-person__avatar club-members-person__avatar--fallback">
                             {% if req.user.first_name %}

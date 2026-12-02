@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load media_tags %}
 
 {% block title %}Вступить в клуб{% endblock %}
 
@@ -55,7 +56,7 @@
             <article class="card club-discover-card">
                 <div class="club-discover-card__media">
                     {% if item.club.logo %}
-                    <img src="{{ item.club.logo.url }}" alt="{{ item.club.name }}" class="club-discover-card__logo">
+                    <img src="{{ item.club.logo|media_variant:'avatar' }}" data-fallback="{{ item.club.logo.url }}" alt="{{ item.club.name }}" class="club-discover-card__logo">
                     {% else %}
                     <div class="club-discover-card__logo club-discover-card__logo--fallback">{{ item.club.name|first|upper }}</div>
                     {% endif %}

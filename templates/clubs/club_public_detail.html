@@ -1,17 +1,18 @@
 {% extends "base.html" %}
 {% load static %}
+{% load media_tags %}
 {% block title %}{{ club.name }}{% endblock %}
 
 {% block content %}
 <section class="club-public__hero{% if club.hero_image %} club-public__hero--image{% endif %}"
-    {% if club.hero_image %}style="--club-hero-bg-image: url('{{ club.hero_image.url }}');"{% endif %}>
+    {% if club.hero_image %}style="--club-hero-bg-image: url('{{ club.hero_image|media_variant:'gallery' }}');"{% endif %}>
     <div class="container container--club-public">
         <div class="club-public__hero-grid">
             <div class="club-public__panel club-public__identity">
                 <div class="club-public__brand">
                     {% if club.logo %}
                     <div class="club-public__logo-wrap">
-                        <img src="{{ club.logo.url }}" alt="{{ club.name }}">
+                        <img src="{{ club.logo|media_variant:'avatar' }}" data-fallback="{{ club.logo.url }}" alt="{{ club.name }}">
                     </div>
                     {% else %}
                     <div class="club-public__logo-fallback">{{ club.name|first|upper }}</div>

@@ -1,4 +1,5 @@
 {% load static %}
+{% load media_tags %}
 <header class="header header--club">
     <div class="container">
         <nav class="nav">
@@ -20,7 +21,7 @@
                     <button type="button" class="club-top-nav__club-pill club-top-nav__club-pill--button">
                         <span class="club-top-nav__club-logo">
                             {% if club.logo %}
-                            <img src="{{ club.logo.url }}" alt="">
+                            <img src="{{ club.logo|media_variant:'avatar' }}" data-fallback="{{ club.logo.url }}" alt="">
                             {% else %}
                             <span class="club-top-nav__club-logo-fallback">{{ club.name|first|upper }}</span>
                             {% endif %}
@@ -41,7 +42,7 @@
                             <a href="{{ item.personal_url }}" class="club-top-nav__switcher-item{% if item.is_current %} club-top-nav__switcher-item--current{% endif %}">
                                 <span class="club-top-nav__switcher-logo">
                                     {% if item.club.logo %}
-                                    <img src="{{ item.club.logo.url }}" alt="">
+                                    <img src="{{ item.club.logo|media_variant:'avatar' }}" data-fallback="{{ item.club.logo.url }}" alt="">
                                     {% else %}
                                     <span class="club-top-nav__club-logo-fallback">{{ item.club.name|first|upper }}</span>
                                     {% endif %}
@@ -67,7 +68,7 @@
                 <a href="{% url 'clubs:club_public_detail' slug=club.slug %}" class="club-top-nav__club-pill">
                     <span class="club-top-nav__club-logo">
                         {% if club.logo %}
-                        <img src="{{ club.logo.url }}" alt="">
+                        <img src="{{ club.logo|media_variant:'avatar' }}" data-fallback="{{ club.logo.url }}" alt="">
                         {% else %}
                         <span class="club-top-nav__club-logo-fallback">{{ club.name|first|upper }}</span>
                         {% endif %}
@@ -100,7 +101,7 @@
             <button type="button" class="club-nav-mobile__switcher-toggle" id="club-mobile-switcher-toggle" aria-expanded="false" aria-controls="club-mobile-switcher-list">
                 <span class="club-top-nav__club-logo">
                     {% if club.logo %}
-                    <img src="{{ club.logo.url }}" alt="">
+                    <img src="{{ club.logo|media_variant:'avatar' }}" data-fallback="{{ club.logo.url }}" alt="">
                     {% else %}
                     <span class="club-top-nav__club-logo-fallback">{{ club.name|first|upper }}</span>
                     {% endif %}
@@ -115,7 +116,7 @@
                 <a href="{{ item.personal_url }}" class="club-nav-mobile__club-option{% if item.is_current %} club-nav-mobile__club-option--current{% endif %}">
                     <span class="club-nav-mobile__club-logo">
                         {% if item.club.logo %}
-                        <img src="{{ item.club.logo.url }}" alt="">
+                        <img src="{{ item.club.logo|media_variant:'avatar' }}" data-fallback="{{ item.club.logo.url }}" alt="">
                         {% else %}
                         <span class="club-top-nav__club-logo-fallback">{{ item.club.name|first|upper }}</span>
                         {% endif %}
@@ -144,7 +145,7 @@
         <a href="{% url 'clubs:club_public_detail' slug=club.slug %}" class="club-nav-mobile__pill nav-menu-link">
             <span class="club-top-nav__club-logo">
                 {% if club.logo %}
-                <img src="{{ club.logo.url }}" alt="">
+                <img src="{{ club.logo|media_variant:'avatar' }}" data-fallback="{{ club.logo.url }}" alt="">
                 {% else %}
                 <span class="club-top-nav__club-logo-fallback">{{ club.name|first|upper }}</span>
                 {% endif %}

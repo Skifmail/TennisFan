@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import io
-from typing import TYPE_CHECKING, Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 from django.core.exceptions import ValidationError
 from django.core.files import File
@@ -129,6 +129,68 @@ class CompressImageFieldsMixin(_ImageModel):
     размером больше MAX_IMAGE_SIZE_BYTES (500 КБ) автоматически сжимаются до этого лимита.
     """
 
+    @classmethod
+    def from_db(
+        cls,
+        db: str | None,
+        field_names: Any,
+        values: Any,
+        *,
+        fetch_mode: str | None = None,
+    ) -> Any:
+        """Запоминает имена файлов, которые уже лежат в базе.
+
+        Нужно, чтобы распознать загрузку через ``FieldFile.save()``: он ставит
+        ``_committed = True`` до ``instance.save()``, и по флагу новизны файл
+        отличить от уже сохранённого нельзя. Зато имя файла отличается от
+        прочитанного из базы.
+
+        Args:
+            db: Подключение к базе.
+            field_names: Имена полей в переданном порядке.
+            values: Значения полей из базы.
+            fetch_mode: Режим загрузки Django; ставится экземпляру вручную,
+                потому что django-stubs ещё описывает ``from_db`` без него.
+
+        Returns:
+            Any: Экземпляр модели с заполненным ``_db_image_names``.
+        """
+        instance = super().from_db(db, field_names, values)
+        if fetch_mode is not None:
+            # django-stubs ещё не знает ModelState.fetch_mode из Django 6.1.
+            cast(Any, instance._state).fetch_mode = fetch_mode
+        raw = dict(zip(field_names, values, strict=False))
+        instance._db_image_names = {
+            field.attname: raw[field.attname]
+            for field in cls._meta.get_fields()
+            if isinstance(field, models.ImageField) and field.attname in raw
+        }
+        return instance
+
+    def _changed_image_fields(self) -> list[str]:
+        """Имена ImageField, для которых нужно обновить уменьшенные копии.
+
+        Свежим считается либо файл, ещё не записанный в хранилище, либо файл,
+        чьё имя изменилось относительно базы.
+
+        Returns:
+            list[str]: Имена полей.
+        """
+        db_names = getattr(self, "_db_image_names", {})
+        changed: list[str] = []
+        for field in self._meta.get_fields():
+            if not isinstance(field, models.ImageField):
+                continue
+            file_obj = getattr(self, field.name, None)
+            name = getattr(file_obj, "name", None)
+            if not file_obj or not name:
+                continue
+            if not getattr(file_obj, "_committed", True):
+                changed.append(field.name)
+            elif db_names.get(field.attname) != name:
+                changed.append(field.name)
+        return changed
+
     def save(self, *args: Any, **kwargs: Any) -> None:
         """Сжать новые изображения и сохранить модель через следующий класс MRO."""
         for field in self._meta.get_fields():
@@ -162,17 +224,16 @@ class CompressImageFieldsMixin(_ImageModel):
                     field.name,
                     e,
                 )
-        fresh_names: list[str] = []
-        for field in self._meta.get_fields():
-            if not isinstance(field, models.ImageField):
-                continue
-            file_obj = getattr(self, field.name, None)
-            if not file_obj or getattr(file_obj, "_committed", True):
-                continue
-            if getattr(file_obj, "name", None):
-                fresh_names.append(field.name)
+        fresh_names = self._changed_image_fields()
         super().save(*args, **kwargs)
         self._write_display_variants(fresh_names)
+        # После сохранения имена в базе совпадают с текущими, повторно копии
+        # не пересобираем на каждом save() модели.
+        self._db_image_names = {
+            field.attname: getattr(getattr(self, field.name, None), "name", None)
+            for field in self._meta.get_fields()
+            if isinstance(field, models.ImageField)
+        }
 
     def _write_display_variants(self, field_names: list[str]) -> None:
         """Пишет уменьшенные копии для только что загруженных изображений.

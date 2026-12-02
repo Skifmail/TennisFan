@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load skill_tags %}
+{% load media_tags %}
 
 {% block title %}Лига Чемпионов{% endblock %}
 
@@ -17,7 +18,7 @@
                 {% if tournament.status == 'upcoming' %}Идет набор{% elif tournament.status == 'active' %}В ИГРЕ{% elif tournament.status == 'cancelled' %}ОТМЕНЕН{% else %}ЗАВЕРШЕН{% endif %}
             </span>
             {% if tournament.image %}
-            <img src="{{ tournament.image.url }}" alt="" class="card-image">
+            {% media_img tournament.image "card" alt="" css_class="card-image" %}
             {% else %}
             <div class="card-image tournament-preview-card__placeholder">
                 {% include 'includes/tennisfan_coin.html' with lite=True label=tournament.name %}

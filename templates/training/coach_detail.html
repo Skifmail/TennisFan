@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load static skill_tags %}
+{% load media_tags %}
 
 {% block title %}{{ coach.name }}{% endblock %}
 
@@ -13,8 +14,7 @@
         <div class="card coach-detail-sidebar">
             <div class="card-body text-center">
                 {% if coach.photo_or_avatar %}
-                <img src="{{ coach.photo_or_avatar.url }}" alt="" class="player-avatar"
-                    style="width: 150px; height: 150px; margin: 0 auto var(--spacing-lg);">
+                {% media_img coach.photo_or_avatar "card" alt="" css_class="player-avatar" loading="eager" style="width: 150px; height: 150px; margin: 0 auto var(--spacing-lg);" %}
                 {% else %}
                 <div class="player-avatar" style="width: 150px; height: 150px; margin: 0 auto var(--spacing-lg);"></div>
                 {% endif %}

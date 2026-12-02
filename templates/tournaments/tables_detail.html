@@ -2,6 +2,7 @@
 {% load static %}
 {% load humanize %}
 {% load skill_tags club_tags %}
+{% load media_tags %}
 
 {% block title %}Турнирная таблица: {{ tournament.name }}{% endblock %}
 
@@ -17,7 +18,7 @@
             <div class="tables-hero__top">
                 {% if tournament.image %}
                 <div class="tables-hero-image">
-                    <img src="{{ tournament.image.url }}" alt="{{ tournament.name }}" loading="lazy" decoding="async">
+                    {% media_img tournament.image "card" alt=tournament.name %}
                 </div>
                 {% endif %}
                 <div class="tables-hero__meta">

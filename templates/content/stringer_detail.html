@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load static %}
+{% load media_tags %}
 
 {% block title %}{{ company.name }} - Стрингеры{% endblock %}
 
@@ -49,9 +50,12 @@
                 <div class="photo-gallery-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--spacing-md);">
                     {% for photo in company.photos.all %}
                     <div class="photo-item">
-                        <img src="{{ photo.image.url }}" alt="{{ photo.caption|default:company.name }}" 
-                             class="stringer-photo-large" 
+                        <img src="{{ photo.image|media_variant:'thumb' }}"
+                             data-fallback="{{ photo.image.url }}"
+                             alt="{{ photo.caption|default:company.name }}"
+                             class="stringer-photo-large"
                              style="width: 100%; height: 200px; object-fit: cover; border-radius: var(--radius-md); border: 1px solid var(--color-border); cursor: pointer;"
+                             loading="lazy" decoding="async"
                              onclick="openLightbox('{{ photo.image.url }}', '{{ photo.caption|default:company.name|escapejs }}')">
                         {% if photo.caption %}
                         <p class="photo-caption" style="margin-top: var(--spacing-xs); font-size: 0.9em; color: var(--color-text-muted); text-align: center;">{{ photo.caption }}</p>

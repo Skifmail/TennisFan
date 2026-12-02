@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load media_tags %}
 
 {% block title %}{{ tournament.name }} — фото{% endblock %}
 
@@ -22,8 +23,7 @@
         {% for photo in photos %}
         <a href="{{ photo.image.url }}" class="js-lightbox card" style="overflow: hidden; text-decoration: none; color: inherit;"
             data-lightbox-src="{{ photo.image.url }}" data-lightbox-caption="{{ photo.caption|default:'' }}" data-lightbox-group="tournament-{{ tournament.slug }}">
-            <img src="{{ photo.image.url }}" alt="{{ photo.caption|default:'' }}"
-                style="width: 100%; aspect-ratio: 1; object-fit: cover;" loading="lazy" decoding="async">
+            {% media_img photo.image "thumb" alt=photo.caption style="width: 100%; aspect-ratio: 1; object-fit: cover;" %}
             {% if photo.caption %}
             <div class="card-body" style="padding: var(--spacing-sm);">
                 <p class="text-secondary" style="font-size: var(--font-size-xs);">{{ photo.caption }}</p>

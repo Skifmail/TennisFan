@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load skill_tags static %}
+{% load media_tags %}
 
 {% block title %}Тренеры{% if current_sport == 'padel' %} — падел{% endif %}{% endblock %}
 
@@ -31,8 +32,7 @@
             <a href="{% url 'coach_detail' slug=coach.slug %}" class="card coach-list-card{% if coach.is_highest_category %} coach-list-card--highest-category{% endif %}" style="text-align: center;">
                 <div class="card-body">
                     {% if coach.photo_or_avatar %}
-                    <img src="{{ coach.photo_or_avatar.url }}" alt="" class="player-avatar"
-                        style="width: 100px; height: 100px; margin: 0 auto var(--spacing-lg);">
+                    {% media_img coach.photo_or_avatar "avatar" alt="" css_class="player-avatar" style="width: 100px; height: 100px; margin: 0 auto var(--spacing-lg);" %}
                     {% else %}
                     <div class="player-avatar" style="width: 100px; height: 100px; margin: 0 auto var(--spacing-lg);"></div>
                     {% endif %}

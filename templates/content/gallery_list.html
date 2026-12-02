@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load media_tags %}
 
 {% block title %}Фотогалерея{% endblock %}
 
@@ -13,7 +14,7 @@
         {% for tournament in tournament_galleries %}
         <a href="{% url 'tournament_gallery_detail' slug=tournament.slug %}" class="card">
             {% if tournament.photos.first %}
-            <img src="{{ tournament.photos.first.image.url }}" alt="" class="card-image" loading="lazy" decoding="async">
+            {% media_img tournament.photos.first.image "card" alt="" css_class="card-image" %}
             {% else %}
             <div class="card-image" style="background: var(--color-bg-elevated);"></div>
             {% endif %}
@@ -27,9 +28,9 @@
         {% for gallery in galleries %}
         <a href="{% url 'gallery_detail' slug=gallery.slug %}" class="card">
             {% if gallery.cover_image %}
-            <img src="{{ gallery.cover_image.url }}" alt="" class="card-image" loading="lazy" decoding="async">
+            {% media_img gallery.cover_image "card" alt="" css_class="card-image" %}
             {% elif gallery.photos.first %}
-            <img src="{{ gallery.photos.first.image.url }}" alt="" class="card-image" loading="lazy" decoding="async">
+            {% media_img gallery.photos.first.image "card" alt="" css_class="card-image" %}
             {% else %}
             <div class="card-image" style="background: var(--color-bg-elevated);"></div>
             {% endif %}

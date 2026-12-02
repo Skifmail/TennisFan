@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load static %}
+{% load media_tags %}
 
 {% block title %}{{ stringer_page.title }}{% endblock %}
 
@@ -56,7 +57,7 @@
                 <div class="stringer-photos" style="margin-bottom: var(--spacing-md);">
                     <div class="photo-gallery">
                         {% for photo in company.photos.all|slice:":3" %}
-                        <img src="{{ photo.image.url }}" alt="{{ photo.caption|default:company.name }}" class="stringer-photo">
+                        {% media_img photo.image "thumb" alt=photo.caption css_class="stringer-photo" %}
                         {% endfor %}
                     </div>
                 </div>

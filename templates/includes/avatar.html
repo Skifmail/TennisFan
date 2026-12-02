@@ -1,9 +1,13 @@
 {% load static %}
 {% load media_tags %}
-{% if avatar %}
-<img src="{{ avatar|media_variant:'avatar' }}" data-full="{{ avatar.url }}" alt="" class="{{ class|default:'player-avatar' }}{% if size %} avatar--{{ size }}{% endif %}">
-{% elif url %}
-<img src="{{ url|media_variant:'avatar' }}" data-full="{{ url }}" alt="" class="{{ class|default:'player-avatar' }}{% if size %} avatar--{{ size }}{% endif %}">
+{% if avatar or url %}
+    {% with image=avatar|default:url %}
+        {% if size %}
+            {% media_img image "avatar" css_class=class|default:'player-avatar'|add:" avatar--"|add:size %}
+        {% else %}
+            {% media_img image "avatar" css_class=class|default:'player-avatar' %}
+        {% endif %}
+    {% endwith %}
 {% else %}
-<img src="{% static 'images/avatar_placeholder.png' %}" alt="" class="{{ class|default:'player-avatar' }}{% if size %} avatar--{{ size }}{% endif %}">
+<img src="{% static 'images/avatar_placeholder.png' %}" alt="" class="{{ class|default:'player-avatar' }}{% if size %} avatar--{{ size }}{% endif %}" loading="lazy" decoding="async">
 {% endif %}

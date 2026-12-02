@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load static %}
+{% load media_tags %}
 
 {% block title %}Корты{% endblock %}
 
@@ -113,11 +114,11 @@
             <a href="{% url 'court_detail' slug=court.slug %}" class="card court-card">
                 <div class="court-card__media">
                     {% if court.image %}
-                    <img
-                        src="{{ court.image.url }}"
-                        alt=""
-                        {% if forloop.counter <= 3 %}fetchpriority="high"{% else %}loading="lazy" decoding="async"{% endif %}
-                    >
+                    {% if forloop.counter <= 3 %}
+                    {% media_img court.image "thumb" alt="" loading="eager" fetchpriority="high" width="400" height="250" %}
+                    {% else %}
+                    {% media_img court.image "thumb" alt="" width="400" height="250" %}
+                    {% endif %}
                     {% else %}
                     <div class="court-card__placeholder" aria-hidden="true"></div>
                     {% endif %}
@@ -165,6 +166,25 @@
             </a>
             {% endfor %}
         </div>
+        {% if courts_page and courts_page.paginator.num_pages > 1 %}
+        <nav class="pagination pagination--center" aria-label="Страницы каталога кортов">
+            <ul class="pagination__list">
+                {% if courts_page.has_previous %}
+                <li class="pagination__item"><a href="?{% if pagination_query %}{{ pagination_query }}&amp;{% endif %}page={{ courts_page.previous_page_number }}">Назад</a></li>
+                {% endif %}
+                {% for page_num in courts_page.paginator.page_range %}
+                    {% if page_num == courts_page.number %}
+                    <li class="pagination__item pagination__item--active"><span>{{ page_num }}</span></li>
+                    {% else %}
+                    <li class="pagination__item"><a href="?{% if pagination_query %}{{ pagination_query }}&amp;{% endif %}page={{ page_num }}">{{ page_num }}</a></li>
+                    {% endif %}
+                {% endfor %}
+                {% if courts_page.has_next %}
+                <li class="pagination__item"><a href="?{% if pagination_query %}{{ pagination_query }}&amp;{% endif %}page={{ courts_page.next_page_number }}">Дальше</a></li>
+                {% endif %}
+            </ul>
+        </nav>
+        {% endif %}
         {% else %}
         <div class="courts-empty">
             <h2 class="courts-empty__title">Корты не найдены.</h2>

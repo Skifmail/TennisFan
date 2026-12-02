@@ -1,4 +1,4 @@
-<article class="training-offer{% if training.coach.is_highest_category %} training-offer--highest-category{% endif %}">
+{% load media_tags %}<article class="training-offer{% if training.coach.is_highest_category %} training-offer--highest-category{% endif %}">
     {% if training.coach.is_highest_category %}
     <div class="training-offer__category-row">
         <span class="training-offer__category">Тренер высшей категории</span>
@@ -6,7 +6,7 @@
     {% endif %}
     <div class="training-offer__media">
         {% if training.image %}
-        <img src="{{ training.image.url }}" alt="" class="training-offer__image" loading="lazy" decoding="async">
+        {% media_img training.image "thumb" alt="" css_class="training-offer__image" %}
         {% else %}
         <div class="training-offer__placeholder" aria-hidden="true">
             <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -32,7 +32,7 @@
         <p class="training-offer__coach">
             {% with avatar=training.coach.catalog_avatar %}
             {% if avatar %}
-            <img src="{{ avatar.url }}" alt="" class="training-offer__avatar" width="28" height="28" loading="lazy" decoding="async">
+            {% media_img avatar "avatar" alt="" css_class="training-offer__avatar" width="28" height="28" %}
             {% else %}
             <span class="training-offer__avatar training-offer__avatar--placeholder" aria-hidden="true">{{ training.coach.name|first|upper }}</span>
             {% endif %}

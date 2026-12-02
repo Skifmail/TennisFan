@@ -5,6 +5,7 @@ Courts views.
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
+from django.core.paginator import Paginator
 from django.db.models import Avg, Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 
@@ -17,6 +18,9 @@ from apps.users.models import Player
 from .forms import CourtApplicationForm
 from .models import Court, CourtRating
 from .surfaces import CourtSurface, filter_courts_by_surfaces, format_surface_labels
+
+# Карточек на странице каталога кортов: хватает на экран и не раздувает вес.
+COURTS_PAGE_SIZE = 24
 
 
 def format_courts_count(count: int) -> str:
@@ -83,8 +87,17 @@ def court_list(request):
         else:
             c.average_rating = None
 
+    # Одна страница — это до 129 фото кортов. Даже с уменьшенными копиями
+    # выводим их порциями, чтобы не качать мегабайты на первом экране.
+    page = Paginator(courts, COURTS_PAGE_SIZE).get_page(request.GET.get("page"))
+    pagination_params = request.GET.copy()
+    pagination_params.pop("page", None)
+    pagination_query = pagination_params.urlencode()
+
     context = {
-        "courts": courts,
+        "courts": page.object_list,
+        "courts_page": page,
+        "pagination_query": pagination_query,
         "courts_count": len(courts),
         "courts_count_label": format_courts_count(len(courts)),
         "has_court_filters": bool(query or city or selected_surfaces),

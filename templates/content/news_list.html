@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load media_tags %}
 
 {% block title %}Новости{% endblock %}
 
@@ -13,8 +14,7 @@
         {% for news in news_list %}
         <a href="{% url 'news_detail' slug=news.slug %}" class="card">
             {% if news.image %}
-            <img src="{{ news.image.url }}" alt="" class="card-image">
-            {% else %}
+            {% media_img news.image "card" alt="" css_class="card-image" %}            {% else %}
             <div class="card-image" style="background: var(--color-bg-elevated);"></div>
             {% endif %}
             <div class="card-body">

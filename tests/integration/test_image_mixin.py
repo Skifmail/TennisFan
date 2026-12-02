@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Iterator
 from io import BytesIO
 from pathlib import Path
@@ -116,6 +117,41 @@ def test_replacement_image_is_saved_with_update_fields() -> None:
     with broadcast.image.open("rb") as stored:
         assert stored.read() == replacement
     _assert_variants(broadcast)
+
+
+def test_fieldfile_save_also_creates_variants() -> None:
+    """Сохранение через ``FieldFile.save()`` тоже получает уменьшенные копии.
+
+    Регрессия: ``FieldFile.save()`` выставляет ``_committed = True`` до вызова
+    ``instance.save()``, поэтому раньше такой файл считался уже обработанным.
+    Именно так сохраняются аватары из VK и Яндекса, из-за чего их фото в
+    списках отдавали 403.
+    """
+    broadcast = TelegramBroadcast.objects.create(text="Фото")
+    broadcast.refresh_from_db()
+
+    broadcast.image.save("via-fieldfile.png", ContentFile(_image_bytes()), save=True)
+
+    assert broadcast.image.name is not None
+    _assert_variants(broadcast)
+
+
+def test_from_db_accepts_django_fetch_mode() -> None:
+    """Чтение из базы запоминает имена файлов и не теряет ``fetch_mode``.
+
+    Django 6.1 передаёт в ``from_db()`` ключевой аргумент ``fetch_mode`` и
+    предупреждает, если переопределение его не принимает.
+    """
+    broadcast = TelegramBroadcast.objects.create(
+        text="Фото", image=ContentFile(_image_bytes(), name="db-read.png")
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        loaded = TelegramBroadcast.objects.get(pk=broadcast.pk)
+
+    attname = TelegramBroadcast._meta.get_field("image").attname
+    assert loaded._db_image_names[attname] == loaded.image.name
 
 
 def test_model_without_image_can_be_created_and_updated() -> None:

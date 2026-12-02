@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load media_tags %}
 
 {% block title %}Мои приглашения на спарринг{% endblock %}
 
@@ -37,13 +38,7 @@
                         </time>
                         <div class="sparring-invitations__person">
                             {% if inv.inviter.avatar %}
-                            <img
-                                class="sparring-invitations__avatar"
-                                src="{{ inv.inviter.avatar.url }}"
-                                alt=""
-                                width="32"
-                                height="32"
-                            >
+                            {% media_img inv.inviter.avatar "avatar" css_class="sparring-invitations__avatar" alt="" width="32" height="32" %}
                             {% else %}
                             <div class="sparring-invitations__avatar sparring-invitations__avatar--placeholder" aria-hidden="true"></div>
                             {% endif %}
@@ -105,13 +100,7 @@
                         </time>
                         <div class="sparring-invitations__person">
                             {% if inv.invitee.avatar %}
-                            <img
-                                class="sparring-invitations__avatar"
-                                src="{{ inv.invitee.avatar.url }}"
-                                alt=""
-                                width="32"
-                                height="32"
-                            >
+                            {% media_img inv.invitee.avatar "avatar" css_class="sparring-invitations__avatar" alt="" width="32" height="32" %}
                             {% else %}
                             <div class="sparring-invitations__avatar sparring-invitations__avatar--placeholder" aria-hidden="true"></div>
                             {% endif %}

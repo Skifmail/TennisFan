@@ -12,7 +12,7 @@
             <div class="tournament-card__center-top">
                 {% if tournament.image %}
                 <div class="tournament-card-photos tournament-card__media">
-                    <img src="{{ tournament.image|media_variant:'card' }}" data-full="{{ tournament.image.url }}" alt="{{ tournament.name }}" class="tournament-img" loading="lazy" decoding="async">
+                    {% media_img tournament.image "card" alt=tournament.name css_class="tournament-img" %}
                 </div>
                 {% else %}
                 <div class="tournament-card-photos tournament-card__media">

@@ -87,14 +87,17 @@ def site_meta(request):
     canonical_url = iri_to_uri(f"{base_url}{path}")
     media_url = getattr(settings, "MEDIA_URL", "").strip()
     media_origin = ""
+    media_origin_host = ""
     if media_url.startswith("http://") or media_url.startswith("https://"):
         parsed = urlparse(media_url)
         media_origin = f"{parsed.scheme}://{parsed.netloc}"
+        media_origin_host = parsed.netloc
 
     return {
         "site_base_url": base_url,
         "canonical_url": canonical_url,
         "media_origin": media_origin,
+        "media_origin_host": media_origin_host,
     }
 
 

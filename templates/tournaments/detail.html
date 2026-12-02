@@ -2,6 +2,7 @@
 {% load static %}
 {% load humanize %}
 {% load skill_tags club_tags %}
+{% load media_tags %}
 
 {% block title %}{{ tournament.name }}{% endblock %}
 
@@ -51,10 +52,8 @@
                data-lightbox-src="{{ tournament.image.url }}"
                data-lightbox-caption="{{ tournament.name }}"
                data-lightbox-group="tournament-cover">
-                <div class="tournament-gallery__bg-blur" style="background-image: url('{{ tournament.image.url }}');"></div>
-                <img class="tournament-gallery__main-img"
-                     src="{{ tournament.image.url }}"
-                     alt="{{ tournament.name }}">
+                <div class="tournament-gallery__bg-blur" style="background-image: url('{{ tournament.image|media_variant:'gallery' }}');"></div>
+                {% media_img tournament.image "gallery" css_class="tournament-gallery__main-img" alt=tournament.name loading="eager" fetchpriority="high" %}
             </a>
             {% endif %}
             {% if tournament.photos.all or show_tournament_photo_upload_ui %}
@@ -116,7 +115,7 @@
                            data-lightbox-src="{{ photo.image.url }}"
                            data-lightbox-caption="{{ photo.caption|default:'' }}"
                            data-lightbox-group="tournament-photos">
-                            <img src="{{ photo.image.url }}" alt="{{ photo.caption|default:tournament.name }}" loading="lazy" decoding="async">
+                            {% media_img photo.image "thumb" alt=photo.caption %}
                             {% if photo.caption %}
                             <span class="tournament-photos__caption">{{ photo.caption }}</span>
                             {% endif %}

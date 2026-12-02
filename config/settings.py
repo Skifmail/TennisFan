@@ -338,7 +338,18 @@ if os.environ.get("USE_S3", "False") == "True":
     AWS_S3_SIGNATURE_VERSION = "s3v4"
     AWS_S3_ADDRESSING_STYLE = "path"
 
-    MEDIA_URL = f"{AWS_S3_ENDPOINT_URL}/{AWS_STORAGE_BUCKET_NAME}/"
+    # Публичный домен раздачи медиа: CDN или nginx-прокси перед бакетом.
+    # s3.regru.cloud отдаёт только HTTP/1.1 и стоит в одной точке, поэтому
+    # десятки картинок на странице у пользователей из других регионов грузятся
+    # долго. Через CDN/прокси появляются HTTP/2, кэш у пользователя и один
+    # TLS-хендшейк на весь сайт.
+    # Путь запроса на домене должен повторять ключ объекта: /<ключ> → /<бакет>/<ключ>.
+    S3_CUSTOM_DOMAIN = os.environ.get("S3_CUSTOM_DOMAIN", "").strip()
+    if S3_CUSTOM_DOMAIN:
+        AWS_S3_CUSTOM_DOMAIN = S3_CUSTOM_DOMAIN
+        MEDIA_URL = f"https://{S3_CUSTOM_DOMAIN}/"
+    else:
+        MEDIA_URL = f"{AWS_S3_ENDPOINT_URL}/{AWS_STORAGE_BUCKET_NAME}/"
 
 else:
     STORAGES["default"] = {

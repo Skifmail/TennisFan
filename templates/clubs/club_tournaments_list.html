@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load media_tags %}
 {% block title %}Турниры — {{ club.name }}{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=Unbounded:wght@600;700&display=swap">
@@ -22,7 +23,7 @@
 
                 <div class="club-tournaments-hero__identity">
                     {% if club.logo %}
-                    <img src="{{ club.logo.url }}" alt="{{ club.name }}" class="club-dashboard-page-header__logo" loading="lazy" decoding="async">
+                    <img src="{{ club.logo|media_variant:'avatar' }}" data-fallback="{{ club.logo.url }}" alt="{{ club.name }}" class="club-dashboard-page-header__logo" loading="lazy" decoding="async">
                     {% else %}
                     <div class="club-dashboard-page-header__logo-fallback">
                         {{ club.name|first|upper }}
@@ -188,7 +189,7 @@
                                             title="{{ participant.user.get_full_name|default:participant.user.email }}"
                                             aria-label="{{ participant.user.get_full_name|default:participant.user.email }}">
                                             {% if participant.avatar %}
-                                            <img src="{{ participant.avatar.url }}" alt="{{ participant.user.get_full_name|default:participant.user.email }}" class="club-tournament-card__participant-avatar" loading="lazy" decoding="async">
+                                            <img src="{{ participant.avatar|media_variant:'avatar' }}" data-fallback="{{ participant.avatar.url }}" alt="{{ participant.user.get_full_name|default:participant.user.email }}" class="club-tournament-card__participant-avatar" loading="lazy" decoding="async">
                                             {% else %}
                                             <span class="club-tournament-card__participant-avatar club-tournament-card__participant-avatar--fallback">
                                                 {% if participant.user.first_name %}

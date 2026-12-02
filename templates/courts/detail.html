@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load static %}{% load l10n %}
+{% load static %}{% load l10n %}{% load media_tags %}
 
 {% block title %}{{ court.name }}{% endblock %}
 
@@ -36,16 +36,18 @@
             <button type="button"
                     class="court-gallery__thumb court-gallery__thumb--active"
                     data-court-gallery-thumb
+                    data-preview-url="{{ court.image|media_variant:'gallery' }}"
                     data-full-url="{{ court.image.url }}">
-                <img src="{{ court.image.url }}" alt="{{ court.name }}">
+                {% media_img court.image "thumb" alt=court.name %}
             </button>
             {% endif %}
             {% for photo in court.photos.all %}
             <button type="button"
                     class="court-gallery__thumb{% if not court.image and forloop.first %} court-gallery__thumb--active{% endif %}"
                     data-court-gallery-thumb
+                    data-preview-url="{{ photo.image|media_variant:'gallery' }}"
                     data-full-url="{{ photo.image.url }}">
-                <img src="{{ photo.image.url }}" alt="{{ court.name }}">
+                {% media_img photo.image "thumb" alt=court.name %}
             </button>
             {% endfor %}
         </div>
@@ -543,8 +545,13 @@ document.addEventListener('DOMContentLoaded', function () {
         return;
     }
 
+    // Оригиналы — только для лайтбокса, в галерее показываем уменьшенные копии.
     var photos = Array.prototype.map.call(thumbButtons, function (btn) {
         return btn.getAttribute('data-full-url');
+    }).filter(function (url) { return !!url; });
+
+    var previews = Array.prototype.map.call(thumbButtons, function (btn) {
+        return btn.getAttribute('data-preview-url') || btn.getAttribute('data-full-url');
     }).filter(function (url) { return !!url; });
 
     if (!photos.length) {
@@ -553,8 +560,18 @@ document.addEventListener('DOMContentLoaded', function () {
 
     var currentIndex = 0;
 
+    // Пока копии не собраны, показываем оригинал: у background-подложки
+    // нет собственного фолбэка, поэтому основной снимок страхуем здесь.
+    mainImage.addEventListener('error', function () {
+        var full = photos[currentIndex];
+        if (full && mainImage.src !== full) {
+            mainImage.src = full;
+            bgBlur.style.backgroundImage = 'url(' + full + ')';
+        }
+    });
+
     function applyPhoto(idx, withAnimation) {
-        var url = photos[idx];
+        var url = previews[idx] || photos[idx];
         if (!url) {
             return;
         }

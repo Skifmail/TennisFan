@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load media_tags %}
 
 {% block title %}{{ news.title }}{% endblock %}
 
@@ -11,8 +12,7 @@
     {% if news.image %}
     <a href="{{ news.image.url }}" class="js-lightbox" data-lightbox-src="{{ news.image.url }}" data-lightbox-caption="{{ news.title }}" data-lightbox-group="news-{{ news.slug }}"
         style="display: block; margin-bottom: var(--spacing-xl);">
-        <img src="{{ news.image.url }}" alt=""
-            style="width: 100%; border-radius: var(--radius-lg);">
+        {% media_img news.image "gallery" alt="" loading="eager" style="width: 100%; border-radius: var(--radius-lg);" %}
     </a>
     {% endif %}
 
@@ -32,8 +32,7 @@
             {% for photo in news.photos.all %}
             <a href="{{ photo.image.url }}" class="js-lightbox news-gallery__item card" style="overflow: hidden; text-decoration: none; color: inherit;"
                 data-lightbox-src="{{ photo.image.url }}" data-lightbox-caption="{{ photo.caption|default:'' }}" data-lightbox-group="news-{{ news.slug }}">
-                <img src="{{ photo.image.url }}" alt="{{ photo.caption|default:'' }}"
-                    style="width: 100%; aspect-ratio: 1; object-fit: cover;">
+                {% media_img photo.image "thumb" alt=photo.caption style="width: 100%; aspect-ratio: 1; object-fit: cover;" %}
                 {% if photo.caption %}
                 <div class="card-body" style="padding: var(--spacing-sm);">
                     <p class="text-secondary mb-0" style="font-size: var(--font-size-sm);">{{ photo.caption }}</p>

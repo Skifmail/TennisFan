@@ -18,6 +18,7 @@ from apps.core.city_map_coordinates import (
     load_reference_localities,
     resolve_locality,
 )
+from apps.core.image_variants import avatar_urls
 from apps.core.localities import ST_CITY
 from apps.core.models import City
 from apps.users.models import Player
@@ -328,11 +329,13 @@ def _player_item(player: Player, *, pending: bool) -> dict[str, Any]:
     Returns:
         dict[str, Any]: Данные игрока для фронтенда.
     """
+    avatar_thumb, avatar_full = avatar_urls(player.avatar)
     return {
         "id": player.pk,
         "name": str(player),
         "city": player.city,
-        "avatar_url": player.avatar.url if player.avatar else "",
+        "avatar_url": avatar_full,
+        "avatar_thumb_url": avatar_thumb,
         "level": player.get_skill_level_display(),
         "ntrp": float(player.ntrp_level or 0),
         "points": int(round(float(player.total_points or 0))),

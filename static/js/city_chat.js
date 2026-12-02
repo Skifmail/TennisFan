@@ -424,8 +424,16 @@
             const img = element("img", "");
             img.alt = "";
             img.loading = "lazy";
-            img.addEventListener("error", () => { avatar.textContent = initial; }, { once: true });
-            img.src = message.avatar;
+            img.dataset.fallbackTried = "0";
+            img.addEventListener("error", () => {
+                if (img.dataset.fallbackTried === "0" && message.avatar) {
+                    img.dataset.fallbackTried = "1";
+                    img.src = message.avatar;
+                    return;
+                }
+                avatar.textContent = initial;
+            });
+            img.src = message.avatar_thumb || message.avatar;
             avatar.replaceChildren(img);
         }
         item.append(avatar);

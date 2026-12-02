@@ -42,6 +42,7 @@ from apps.clubs.models import (
     ClubSubscriptionStatus,
 )
 from apps.content.models import News, RulesSection
+from apps.core.image_variants import avatar_urls
 from apps.courts.models import Court
 from apps.payments.models import PaymentRecord
 from apps.subscriptions.models import UserSubscription
@@ -242,12 +243,14 @@ def _build_cities_map_payload() -> list[dict[str, Any]]:
             next_city_id += 1
 
         full_name = str(player).strip()
+        avatar_thumb, avatar_full = avatar_urls(player.avatar)
         grouped[locality_key]["players"].append(
             {
                 "id": player.pk,
                 "name": full_name,
                 "rating": int(round(float(player.total_points))),
-                "avatar_url": player.avatar.url if player.avatar else "",
+                "avatar_url": avatar_full,
+                "avatar_thumb_url": avatar_thumb,
             }
         )
 
@@ -1905,15 +1908,19 @@ def _build_recent_matches(limit: int = 40, days: int = 30):
         n2_before = float(rating_to_ntrp_level(r2_before))
         n1_delta = round(n1_after - n1_before, 2)
         n2_delta = round(n2_after - n2_before, 2)
-        avatar1 = p1.avatar.url if (hasattr(p1, "avatar") and p1.avatar) else None
-        avatar2 = p2.avatar.url if (hasattr(p2, "avatar") and p2.avatar) else None
+        avatar1_thumb, avatar1_full = avatar_urls(getattr(p1, "avatar", None))
+        avatar2_thumb, avatar2_full = avatar_urls(getattr(p2, "avatar", None))
+        avatar1 = avatar1_full or None
+        avatar2 = avatar2_full or None
         result.append(
             {
                 "id": m.pk,
                 "player1": m.get_player1_display(),
                 "player2": m.get_player2_display(),
                 "p1_avatar": avatar1,
+                "p1_avatar_thumb": avatar1_thumb or None,
                 "p2_avatar": avatar2,
+                "p2_avatar_thumb": avatar2_thumb or None,
                 "score": m.score_display,
                 "score_column": (m.score_display or "—").replace(" ", "\n"),
                 "p1_ntrp": n1_after,
@@ -1975,8 +1982,10 @@ def _build_upcoming_matches(limit: int = 40, days: int = 30):
             continue
         if getattr(p1, "is_bye", False) or getattr(p2, "is_bye", False):
             continue
-        avatar1 = p1.avatar.url if (hasattr(p1, "avatar") and p1.avatar) else None
-        avatar2 = p2.avatar.url if (hasattr(p2, "avatar") and p2.avatar) else None
+        avatar1_thumb, avatar1_full = avatar_urls(getattr(p1, "avatar", None))
+        avatar2_thumb, avatar2_full = avatar_urls(getattr(p2, "avatar", None))
+        avatar1 = avatar1_full or None
+        avatar2 = avatar2_full or None
         event_dt = m.event_datetime
         result.append(
             {
@@ -1984,7 +1993,9 @@ def _build_upcoming_matches(limit: int = 40, days: int = 30):
                 "player1": m.get_player1_display(),
                 "player2": m.get_player2_display(),
                 "p1_avatar": avatar1,
+                "p1_avatar_thumb": avatar1_thumb or None,
                 "p2_avatar": avatar2,
+                "p2_avatar_thumb": avatar2_thumb or None,
                 "score": "—",
                 "score_column": "—",
                 "p1_ntrp": float(rating_to_ntrp_level(p1.total_points or 0)),

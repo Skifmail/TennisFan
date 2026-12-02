@@ -148,6 +148,22 @@ def original_url(value: object) -> str:
     return str(url) if url else ""
 
 
+def avatar_urls(value: object) -> tuple[str, str]:
+    """Адреса аватара: лёгкая WebP-копия и оригинал для подстраховки.
+
+    Args:
+        value: FieldFile, строковый URL или None.
+
+    Returns:
+        tuple[str, str]: Пара (копия, оригинал). Для внешнего адреса или пустого
+        значения оба элемента равны исходному URL (либо пустой строке).
+    """
+    if not is_media_value(value):
+        url = original_url(value)
+        return url, url
+    return variant_url(value, "avatar", "webp"), original_url(value)
+
+
 def is_media_value(value: object) -> bool:
     """Проверяет, что значение указывает на файл проекта.
 

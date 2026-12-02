@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from apps.chat.anonymous import ANONYMOUS_EMOJIS
 from apps.chat.models import ChatMembership
+from apps.core.image_variants import variant_key
 from apps.core.models import City
 from apps.users.models import Player, User
 from tests.support.chat_legal import join_city_with_consent
@@ -67,7 +68,11 @@ def test_members_when_profiles_hidden_should_not_disclose_private_fields(
     assert "Секрет" not in html
     assert "Скрытый" not in html
     assert "avatars/hidden-secret.jpg" not in html
-    assert "avatars/visible-photo.jpg" in html
+    assert "avatars/visible-photo.jpg" not in html
+    visible_thumb = variant_key("avatars/visible-photo.jpg", "avatar", "webp")
+    hidden_thumb = variant_key("avatars/hidden-secret.jpg", "avatar", "webp")
+    assert visible_thumb in html
+    assert hidden_thumb not in html
     assert html.count("Аноним") == 2
     assert any(emoji in html for emoji in ANONYMOUS_EMOJIS)
     assert client.get(reverse("chat:members", args=[room.pk])).json()["html"] == html

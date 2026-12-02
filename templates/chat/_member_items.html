@@ -1,7 +1,7 @@
 {% for participant in participants %}
 <li class="chat-member">
     <span class="chat-member-avatar" aria-hidden="true">
-        {% if participant.avatar_url %}<img src="{{ participant.avatar_url }}" alt="" width="42" height="42" loading="lazy">{% elif participant.emoji %}<span class="chat-member-emoji">{{ participant.emoji }}</span>{% else %}{{ participant.initial }}{% endif %}
+        {% if participant.avatar_url %}<img src="{% if participant.avatar_thumb_url %}{{ participant.avatar_thumb_url }}{% else %}{{ participant.avatar_url }}{% endif %}" alt="" width="42" height="42" loading="lazy">{% elif participant.emoji %}<span class="chat-member-emoji">{{ participant.emoji }}</span>{% else %}{{ participant.initial }}{% endif %}
     </span>
     <span class="chat-member-copy">
         <strong>{{ participant.label }}</strong>

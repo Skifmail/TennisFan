@@ -5,6 +5,7 @@ from django.template.loader import render_to_string
 from django.test import TestCase
 from django.urls import reverse
 
+from apps.core.image_variants import variant_key
 from apps.training.catalog_presentation import HIGHEST_CATEGORY_COACH_SLUG
 from apps.training.models import Coach, Training
 from apps.users.models import Player
@@ -60,8 +61,10 @@ class TrainingCatalogPresentationTests(TestCase):
     def test_player_avatar_wins_over_coach_photo(self) -> None:
         """В строке тренера использовать профиль игрока даже при отдельном фото."""
         response = self.client.get(reverse("training_list"), secure=True)
-        self.assertContains(response, self.player.avatar.url, count=2)
-        self.assertNotContains(response, self.coach.photo.url)
+        player_thumb = variant_key(self.player.avatar.name, "avatar", "webp")
+        coach_thumb = variant_key(self.coach.photo.name, "avatar", "webp")
+        self.assertContains(response, player_thumb, count=2)
+        self.assertNotContains(response, coach_thumb)
         self.assertContains(response, "training-offer--highest-category", count=2)
         self.assertContains(response, "Тренер высшей категории", count=2)
 
@@ -70,7 +73,10 @@ class TrainingCatalogPresentationTests(TestCase):
         self.player.avatar = ""
         Player.objects.filter(pk=self.player.pk).update(avatar="")
         response = self.client.get(reverse("training_list"), secure=True)
-        self.assertContains(response, self.coach.photo.url, count=2)
+        coach_thumb = variant_key(self.coach.photo.name, "avatar", "webp")
+        player_thumb = variant_key("avatars/catalog-player.jpg", "avatar", "webp")
+        self.assertContains(response, coach_thumb, count=2)
+        self.assertNotContains(response, player_thumb)
         self.coach.photo = ""
         self.coach.save(update_fields=["photo"])
         response = self.client.get(reverse("training_list"), secure=True)

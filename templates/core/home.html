@@ -696,7 +696,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function renderPlayer(side, m, winnerSide) {
         var isLeft = side === 'player1';
         var name = isLeft ? (m.player1 || '') : (m.player2 || '');
-        var avatar = isLeft ? m.p1_avatar : m.p2_avatar;
+        var avatar = isLeft ? (m.p1_avatar_thumb || m.p1_avatar) : (m.p2_avatar_thumb || m.p2_avatar);
         var isWinner = winnerSide === side;
         var playerClass = 'live-results__player live-results__player--' + (isLeft ? 'left' : 'right') + (isWinner ? ' live-results__player--winner' : '');
         var nameSafe = String(name).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

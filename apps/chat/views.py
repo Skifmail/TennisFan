@@ -19,6 +19,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from apps.core.image_variants import avatar_urls
 from apps.core.models import City
 from apps.users.models import User
 
@@ -348,8 +349,9 @@ def _participant_cards(
         label = full_name if show_name else "Аноним"
         emoji = ""
         initial = ""
+        avatar_thumb_url = ""
         if avatar:
-            avatar_url = avatar.url
+            avatar_thumb_url, avatar_url = avatar_urls(avatar)
         else:
             avatar_url = ""
             if show_name:
@@ -361,6 +363,7 @@ def _participant_cards(
                 "id": member.user_id,
                 "label": label,
                 "avatar_url": avatar_url,
+                "avatar_thumb_url": avatar_thumb_url,
                 "emoji": emoji,
                 "initial": initial,
                 "is_you": member.user_id == viewer.pk,

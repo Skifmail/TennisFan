@@ -153,7 +153,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function buildBalloonHtml(city) {
         var playersHtml = (city.players || []).map(function (player) {
-            var avatar = player.avatar_url || "{% static 'images/avatar_placeholder.png' %}";
+            var avatar = player.avatar_thumb_url || player.avatar_url || "{% static 'images/avatar_placeholder.png' %}";
             return (
                 '<div class="city-balloon__player">' +
                 '<img class="city-balloon__avatar" src="' + avatar + '" alt="">' +

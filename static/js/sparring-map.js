@@ -122,7 +122,7 @@
     }
 
     function playerRow(player, placeholder) {
-        var avatar = player.avatar_url || placeholder;
+        var avatar = player.avatar_thumb_url || player.avatar_url || placeholder;
         var meta = [];
         if (player.level) {
             meta.push(escapeHtml(player.level));
@@ -140,7 +140,7 @@
                 'data-invite-id="' + escapeHtml(player.id) + '" ' +
                 'data-invite-name="' + escapeHtml(player.name) + '" ' +
                 'data-invite-city="' + escapeHtml(player.city || '') + '" ' +
-                'data-invite-avatar="' + escapeHtml(player.avatar_url || '') + '" ' +
+                'data-invite-avatar="' + escapeHtml(player.avatar_thumb_url || player.avatar_url || '') + '" ' +
                 'aria-haspopup="dialog">Пригласить</button>';
         return (
             '<li class="sparring-map-balloon__player">' +

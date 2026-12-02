@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 from loguru import logger
 
+from apps.core.image_variants import avatar_urls
 from apps.core.models import City
 from apps.notifications.services import create_notification
 from apps.users.models import User
@@ -186,15 +187,16 @@ def serialize_message(
     author_member = disclosures.get(message.author_id or 0)
     permitted = _may_publish(author_member)
     player = getattr(message.author, "player", None)
-    avatar = (
-        player.avatar.url
-        if permitted
+    avatar_thumb = ""
+    avatar = ""
+    if (
+        permitted
         and author_member
         and author_member.disclosure_avatar
         and player
         and player.avatar
-        else ""
-    )
+    ):
+        avatar_thumb, avatar = avatar_urls(player.avatar)
     reply_member = disclosures.get(reply.author_id or 0) if reply else None
     reply_permitted = _may_publish(reply_member)
     moderators = (
@@ -214,6 +216,7 @@ def serialize_message(
             and author_member.room.administrator_id == message.author_id
         ),
         "avatar": avatar,
+        "avatar_thumb": avatar_thumb,
         # Ссылка на полный профиль раскрывает больше данных, чем выбрано для чата.
         "profile_url": "",
         "conditions_url": reverse("chat:data_conditions", args=[message.room_id])

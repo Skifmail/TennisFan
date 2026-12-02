@@ -11,6 +11,31 @@ from apps.core.sports import Sport
 from apps.users.models import Player, SkillLevel
 
 
+def split_skill_levels(raw: str | None) -> list[str]:
+    """Разобрать сохранённые желаемые уровни в список кодов.
+
+    Args:
+        raw: Строка с кодами уровней через запятую (или пустое значение).
+
+    Returns:
+        list[str]: Коды уровней без пустых элементов.
+    """
+    return [code for code in (raw or "").split(",") if code]
+
+
+def skill_levels_label(raw: str | None) -> str:
+    """Собрать человекочитаемые названия уровней для карточек и писем.
+
+    Args:
+        raw: Строка с кодами уровней через запятую.
+
+    Returns:
+        str: Названия уровней через запятую.
+    """
+    mapping = dict(SkillLevel.choices)
+    return ", ".join(mapping.get(code, code) for code in split_skill_levels(raw))
+
+
 class SparringMatchType(models.TextChoices):
     """Тип матча: одиночный или парный."""
 
@@ -43,9 +68,9 @@ class SparringRequest(models.Model):
     city = models.CharField("Населённый пункт", max_length=100)
     desired_category = models.CharField(
         "Желаемый уровень силы",
-        max_length=20,
-        choices=SkillLevel.choices,
+        max_length=100,
         blank=True,
+        help_text="Коды уровней через запятую: можно выбрать несколько.",
     )
     description = models.TextField(
         "Описание", help_text="Опишите себя, когда и где хотите играть"
@@ -141,6 +166,16 @@ class SparringRequest(models.Model):
 
     def __str__(self) -> str:
         return f"Спарринг: {self.player} в {self.city}"
+
+    @property
+    def desired_category_list(self) -> list[str]:
+        """Выбранные желаемые уровни силы соперника."""
+        return split_skill_levels(self.desired_category)
+
+    @property
+    def desired_categories_display(self) -> str:
+        """Названия выбранных уровней силы через запятую."""
+        return skill_levels_label(self.desired_category)
 
     def has_responses(self) -> bool:
         """Return True if at least one user has responded to this request."""
@@ -461,9 +496,9 @@ class DoublesMatchRequest(models.Model):
     )
     desired_level = models.CharField(
         "Желаемый уровень партнёров",
-        max_length=20,
-        choices=SkillLevel.choices,
+        max_length=100,
         blank=True,
+        help_text="Коды уровней через запятую: можно выбрать несколько.",
     )
     desired_age_min = models.PositiveIntegerField(
         "Минимальный возраст партнёров",
@@ -505,6 +540,16 @@ class DoublesMatchRequest(models.Model):
 
     def __str__(self) -> str:
         return f"Парный спарринг #{self.pk} ({self.get_status_display()})"
+
+    @property
+    def desired_level_list(self) -> list[str]:
+        """Выбранные желаемые уровни силы партнёров."""
+        return split_skill_levels(self.desired_level)
+
+    @property
+    def desired_levels_display(self) -> str:
+        """Названия выбранных уровней партнёров через запятую."""
+        return skill_levels_label(self.desired_level)
 
     def _team_for_side(self, side: str) -> "DoublesTeam | None":
         """Вернуть команду заявки по стороне без лишнего запроса при prefetch."""

@@ -31,7 +31,7 @@
                             <span class="player-category sparring-card__chip sparring-card__chip--muted" title="Уровень силы (NTRP)">Сила {{ req.player.ntrp_level|floatformat:2 }}</span>
                             <span class="player-category sparring-card__chip sparring-card__chip--muted" title="Рейтинг FAN">Рейтинг {{ req.player.total_points|floatformat:0 }}</span>
                             {% if req.desired_category %}
-                            <span class="sparring-desired-category">Партнёр: {{ req.get_desired_category_display }}</span>
+                            <span class="sparring-desired-category">Партнёр: {{ req.desired_categories_display }}</span>
                             {% endif %}
                             <span class="player-category sparring-card__chip sparring-card__chip--muted">{{ req.city }}</span>
                         </div>

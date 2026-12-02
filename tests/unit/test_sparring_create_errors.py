@@ -68,3 +68,10 @@ class SparringCreateErrorMessageTest(SimpleTestCase):
     def test_doubles_empty_form_is_valid(self) -> None:
         form = DoublesMatchRequestForm(data={})
         self.assertTrue(form.is_valid(), form.errors)
+
+    def test_doubles_accepts_multiple_desired_levels(self) -> None:
+        form = DoublesMatchRequestForm(
+            data={"desired_level": ["amateur", "professional"]}
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["desired_level"], "amateur,professional")

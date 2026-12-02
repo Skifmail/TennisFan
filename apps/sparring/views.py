@@ -13,7 +13,7 @@ from django.contrib.auth.decorators import (
     login_required,
 )
 from django.core.paginator import Paginator
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q, QuerySet
 
 # pyright: ignore[reportMissingImports]
 from django.http import (  # pyright: ignore[reportMissingImports]
@@ -163,6 +163,30 @@ def _nearby_radius(raw: str | None) -> int | None:
     if radius not in NEARBY_RADIUS_CHOICES:
         return None
     return radius
+
+
+def _filter_by_desired_level(
+    queryset: QuerySet, field_name: str, level: str
+) -> QuerySet:
+    """Оставить заявки, где среди желаемых уровней есть выбранный.
+
+    Уровни хранятся строкой через запятую, поэтому сравниваем не только
+    полное значение, но и границы списка.
+
+    Args:
+        queryset: Набор заявок одного формата.
+        field_name: Имя поля с уровнями (``desired_category`` или ``desired_level``).
+        level: Код уровня из фильтра ленты.
+
+    Returns:
+        QuerySet: Отфильтрованные заявки.
+    """
+    return queryset.filter(
+        Q(**{field_name: level})
+        | Q(**{f"{field_name}__startswith": f"{level},"})
+        | Q(**{f"{field_name}__endswith": f",{level}"})
+        | Q(**{f"{field_name}__contains": f",{level},"})
+    )
 
 
 def _padel_entry_redirect(
@@ -407,8 +431,8 @@ def sparring_list(request: HttpRequest) -> HttpResponse:
             juniors, "city", city, annotation="_spr_jr_city_l"
         )
     if selected_level:
-        singles = singles.filter(desired_category=selected_level)
-        doubles = doubles.filter(desired_level=selected_level)
+        singles = _filter_by_desired_level(singles, "desired_category", selected_level)
+        doubles = _filter_by_desired_level(doubles, "desired_level", selected_level)
         # У детских заявок нет взрослого уровня силы: они не подходят под фильтр.
         juniors = juniors.none()
     if preferred_gender:

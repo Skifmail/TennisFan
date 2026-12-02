@@ -67,8 +67,45 @@ def _reject_age_out_of_range(
     return False
 
 
+class SparringLevelsField(forms.MultipleChoiceField):
+    """Множественный выбор уровней силы.
+
+    Принимает как список значений, так и одну строку с кодами через запятую,
+    чтобы старые клиенты и тесты с одиночным значением продолжали работать.
+    """
+
+    def to_python(self, value: object) -> list[str]:
+        """Привести одиночную строку к списку перед валидацией."""
+        if isinstance(value, str):
+            value = [part for part in value.split(",") if part]
+        return list(super().to_python(value))
+
+
+class SparringLevelsWidget(forms.CheckboxSelectMultiple):
+    """Чекбоксы уровней силы с классом формы на каждом поле."""
+
+    option_inherits_attrs = False
+
+    def create_option(
+        self, name, value, label, selected, index, subindex=None, attrs=None
+    ):
+        """Пометить каждый чекбокс классом ``form-checkbox``."""
+        option = super().create_option(
+            name, value, label, selected, index, subindex=subindex, attrs=attrs
+        )
+        option["attrs"]["class"] = "form-checkbox"
+        return option
+
+
 class SparringRequestForm(forms.ModelForm):
     """Форма создания/редактирования заявки на одиночный спарринг (1×1)."""
+
+    desired_category = SparringLevelsField(
+        label="Желаемые уровни партнёра",
+        choices=SkillLevel.choices,
+        required=False,
+        widget=SparringLevelsWidget(),
+    )
 
     class Meta:
         model = SparringRequest
@@ -91,7 +128,6 @@ class SparringRequestForm(forms.ModelForm):
                 attrs={"class": "form-control", "placeholder": "Населённый пункт"}
             ),
             "preferred_gender": forms.Select(attrs={"class": "form-control"}),
-            "desired_category": forms.Select(attrs={"class": "form-control"}),
             "description": forms.Textarea(attrs={"class": "form-control", "rows": 4}),
             "preferred_days": forms.TextInput(attrs={"class": "form-control"}),
             "preferred_time": forms.TextInput(attrs={"class": "form-control"}),
@@ -112,10 +148,8 @@ class SparringRequestForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["desired_category"].required = False
-        self.fields["desired_category"].choices = [("", "Любой уровень")] + [
-            c for c in SkillLevel.choices
-        ]
+        if self.instance is not None:
+            self.initial["desired_category"] = self.instance.desired_category_list
         self.fields["sport"] = forms.CharField(
             required=False,
             widget=forms.HiddenInput(),
@@ -170,6 +204,15 @@ class SparringRequestForm(forms.ModelForm):
         if parsed == "all":
             return "tennis"
         return parsed
+
+    def clean_desired_category(self) -> str:
+        """Сохранить выбранные уровни одной строкой через запятую.
+
+        Returns:
+            str: Коды уровней, разделённые запятыми; пустая строка — любой уровень.
+        """
+        levels = self.cleaned_data.get("desired_category") or []
+        return ",".join(levels)
 
     def clean(self):
         cleaned_data = super().clean()
@@ -244,11 +287,11 @@ class DoublesMatchRequestForm(forms.Form):
             "«Микст» — пары мужчина + женщина."
         ),
     )
-    desired_level = forms.ChoiceField(
-        label="Желаемый уровень партнёров",
-        choices=[("", "Любой уровень")] + list(SkillLevel.choices),
+    desired_level = SparringLevelsField(
+        label="Желаемые уровни партнёров",
+        choices=SkillLevel.choices,
         required=False,
-        widget=forms.Select(attrs={"class": "form-control"}),
+        widget=SparringLevelsWidget(),
     )
     description = forms.CharField(
         required=False,
@@ -320,6 +363,15 @@ class DoublesMatchRequestForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         _enable_court_suggest(self)
+
+    def clean_desired_level(self) -> str:
+        """Сохранить выбранные уровни партнёров одной строкой через запятую.
+
+        Returns:
+            str: Коды уровней, разделённые запятыми; пустая строка — любой уровень.
+        """
+        levels = self.cleaned_data.get("desired_level") or []
+        return ",".join(levels)
 
     def clean(self):
         cleaned_data = super().clean()

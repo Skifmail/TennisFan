@@ -36369,7 +36369,8 @@ summary.sparring-compact__control::after {
 
 .club-dashboard-table__cell--title a,
 .club-dashboard-table__hint {
-    overflow-wrap: anywhere;
+    /* break-word, а не anywhere: иначе колонка схлопывается до одной буквы. */
+    overflow-wrap: break-word;
 }
 
 .club-dashboard-table__cell--actions {
@@ -36391,6 +36392,39 @@ summary.sparring-compact__control::after {
 
 .club-dashboard-table__hint--warn {
     color: #f6d98d;
+}
+
+/* Панель турниров живёт в колонке дашборда, поэтому ширина таблицы зависит
+   от сетки, а не от окна: раскладку ряда переключаем по контейнеру. */
+.club-dashboard-panel--tournaments .club-dashboard-table {
+    container: club-table / inline-size;
+}
+
+@container club-table (max-width: 720px) {
+    .club-dashboard-table__head {
+        display: none;
+    }
+
+    .club-dashboard-table__row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px 12px;
+
+        /* В карточном режиме текст выравниваем по левому краю:
+           наследуемый от .page-header center читается плохо. */
+        text-align: left;
+    }
+
+    .club-dashboard-table__cell--title,
+    .club-dashboard-table__cell--actions {
+        grid-column: 1 / -1;
+    }
+
+    .club-dashboard-table__cell--actions {
+        flex-flow: row wrap;
+        align-items: flex-start;
+        justify-content: flex-start;
+        gap: 12px;
+    }
 }
 
 .club-dashboard-status-badge {
@@ -37080,23 +37114,6 @@ summary.sparring-compact__control::after {
 
     .club-dashboard-chart--finance-month .club-dashboard-chart__bar-wrap {
         height: 96px;
-    }
-
-    .club-dashboard-table__head {
-        display: none;
-    }
-
-    .club-dashboard-table__row {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .club-dashboard-table__cell--title,
-    .club-dashboard-table__cell--actions {
-        grid-column: 1 / -1;
-    }
-
-    .club-dashboard-table__cell--actions {
-        justify-content: flex-start;
     }
 
     .club-tournament-card {

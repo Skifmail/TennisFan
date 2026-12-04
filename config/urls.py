@@ -21,6 +21,7 @@ urlpatterns = [
     ),
     path("robots.txt", robots_txt, name="robots_txt"),
     path("", include("apps.core.urls")),
+    path("my/", include("apps.users.urls_my")),
     path("chats/", include("apps.chat.urls")),
     path("users/", include("apps.users.urls")),
     path("kids/", include("apps.juniors.urls")),

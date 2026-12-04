@@ -1,0 +1,419 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Мои заявки{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/my-applications.css' %}?v=20261204-1">
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title">Мои заявки</h1>
+    <p class="page-subtitle">Турниры, регистрации и спарринги в одном месте</p>
+</div>
+
+<div class="container my-apps">
+    <nav class="my-apps__tabs" aria-label="Разделы заявок">
+        <a href="?tab=tournaments"
+           class="my-apps__tab{% if tab == 'tournaments' %} my-apps__tab--active{% endif %}"
+           {% if tab == 'tournaments' %}aria-current="page"{% endif %}>
+            Турниры
+            <span class="my-apps__tab-count">{{ tournament_active_count }}</span>
+        </a>
+        <a href="?tab=sparring"
+           class="my-apps__tab{% if tab == 'sparring' %} my-apps__tab--active{% endif %}"
+           {% if tab == 'sparring' %}aria-current="page"{% endif %}>
+            Спарринги
+            <span class="my-apps__tab-count">{{ sparring_active_count }}</span>
+        </a>
+    </nav>
+
+    {% if tab == 'tournaments' %}
+    <section class="my-apps__panel" aria-labelledby="my-apps-tournaments-title">
+        <div class="my-apps__panel-head">
+            <h2 id="my-apps-tournaments-title" class="section-title">Мои регистрации</h2>
+            <a href="{% url 'tournament_list' %}" class="btn btn-outline btn-sm">Все турниры</a>
+        </div>
+
+        {% if tournament_rows %}
+        <div class="my-apps__list">
+            {% for row in tournament_rows %}
+            <article class="my-app-card">
+                <div class="my-app-card__head">
+                    <div class="my-app-card__title-block">
+                        <a href="{% url 'tournament_detail' slug=row.tournament.slug %}" class="my-app-card__title">
+                            {{ row.tournament.name }}
+                        </a>
+                        <p class="my-app-card__meta">
+                            {{ row.tournament.city }}
+                            {% if row.tournament.start_date_is_pending %}
+                            · дата уточняется
+                            {% elif row.tournament.start_date %}
+                            · {{ row.tournament.start_date|date:"d.m.Y" }}
+                            {% endif %}
+                            · {{ row.tournament.get_sport_display }}
+                            {% if row.tournament.club %} · {{ row.tournament.club.name }}{% endif %}
+                        </p>
+                    </div>
+                    <span class="my-app-status my-app-status--{{ row.status_tone }}">{{ row.status_label }}</span>
+                </div>
+
+                <dl class="my-app-card__facts">
+                    <div class="my-app-card__fact">
+                        <dt>Формат</dt>
+                        <dd>
+                            {{ row.tournament.get_variant_display }}
+                            {% if row.partner %}
+                            · с {{ row.partner }}
+                            {% elif row.tournament.is_doubles %}
+                            · пара не укомплектована
+                            {% endif %}
+                        </dd>
+                    </div>
+                    <div class="my-app-card__fact">
+                        <dt>Взнос</dt>
+                        <dd>{{ row.payment_label }}</dd>
+                    </div>
+                    {% if row.tournament.registration_deadline %}
+                    <div class="my-app-card__fact">
+                        <dt>Регистрация до</dt>
+                        <dd>{{ row.tournament.registration_deadline|date:"d.m.Y H:i" }}</dd>
+                    </div>
+                    {% endif %}
+                </dl>
+
+                <div class="my-app-card__actions">
+                    <a href="{% url 'tournament_detail' slug=row.tournament.slug %}" class="btn btn-outline btn-sm">
+                        Открыть турнир
+                    </a>
+                    {% if row.can_cancel %}
+                    <form action="{% url 'my_application_cancel_tournament' slug=row.tournament.slug %}"
+                          method="post"
+                          data-cancel-tournament-form
+                          data-tournament-name="{{ row.tournament.name }}"
+                          data-cancel-details="{{ row.cancel_details }}">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-danger btn-sm">Отменить запись</button>
+                    </form>
+                    {% elif row.tournament.status == 'upcoming' and row.cancel_block_reason %}
+                    <span class="my-app-card__hint">{{ row.cancel_block_reason }}</span>
+                    {% endif %}
+                    {% if row.can_withdraw %}
+                    <form action="{% url 'my_application_withdraw_tournament' slug=row.tournament.slug %}"
+                          method="post"
+                          onsubmit="return confirm('Сняться с турнира? Несыгранные матчи будут закрыты технической победой соперников.');">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-danger btn-sm">Сняться с турнира</button>
+                    </form>
+                    {% endif %}
+                </div>
+                {% if row.cancel_refund_summary %}
+                <p class="my-app-card__refund">{{ row.cancel_refund_summary }}</p>
+                {% endif %}
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="my-apps__empty">
+            <p class="my-apps__empty-title">Вы пока не записаны ни на один турнир</p>
+            <p class="my-apps__empty-text">Найдите подходящий турнир и зарегистрируйтесь — здесь появятся все ваши записи.</p>
+            <a href="{% url 'tournament_list' %}" class="btn btn-primary">Найти турнир</a>
+        </div>
+        {% endif %}
+    </section>
+
+    {% else %}
+    <section class="my-apps__panel" aria-labelledby="my-apps-sparring-title">
+        <div class="my-apps__panel-head">
+            <h2 id="my-apps-sparring-title" class="section-title">Мои спарринги</h2>
+            <a href="{% url 'sparring_list' %}" class="btn btn-outline btn-sm">К спаррингам</a>
+        </div>
+
+        {% if singles_active %}
+        <div class="my-apps__group">
+            <h3 class="my-apps__group-title">Мои объявления 1×1 <span class="my-apps__count">{{ singles_active|length }}</span></h3>
+            <div class="my-apps__list">
+                {% for req in singles_active %}
+                <article class="my-app-row">
+                    <div class="my-app-row__main">
+                        <div class="my-app-row__title-line">
+                            <span class="my-app-chip">1×1</span>
+                            <a href="{% url 'sparring_list' %}#sparring-{{ req.pk }}" class="my-app-row__title">
+                                {{ req.description|truncatechars:90 }}
+                            </a>
+                        </div>
+                        <p class="my-app-row__meta">
+                            {{ req.city }}
+                            {% if req.preferred_days %} · {{ req.preferred_days }}{% endif %}
+                            · откликов: {{ req.responses.count }}
+                        </p>
+                    </div>
+                    <div class="my-app-row__actions">
+                        <a href="{% url 'sparring_my_requests' %}?type=singles" class="btn btn-outline btn-sm">Открыть</a>
+                        <form action="{% url 'sparring_cancel' req.pk %}" method="post">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-ghost btn-sm">Отменить</button>
+                        </form>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if doubles_active %}
+        <div class="my-apps__group">
+            <h3 class="my-apps__group-title">Парные и командные заявки <span class="my-apps__count">{{ doubles_active|length }}</span></h3>
+            <div class="my-apps__list">
+                {% for req in doubles_active %}
+                <article class="my-app-row">
+                    <div class="my-app-row__main">
+                        <div class="my-app-row__title-line">
+                            <span class="my-app-chip">{% if req.kind == 'team' %}Команда{% else %}2×2{% endif %}</span>
+                            <a href="{% url 'doubles_detail' pk=req.pk %}" class="my-app-row__title">
+                                {{ req.description|default:"Парный спарринг"|truncatechars:90 }}
+                            </a>
+                        </div>
+                        <p class="my-app-row__meta">
+                            {{ req.city|default:"Город не указан" }}
+                            · {{ req.get_status_display }}
+                            {% if req.preferred_days %} · {{ req.preferred_days }}{% endif %}
+                        </p>
+                    </div>
+                    <div class="my-app-row__actions">
+                        <a href="{% url 'doubles_detail' pk=req.pk %}" class="btn btn-outline btn-sm">Открыть</a>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if received_active %}
+        <div class="my-apps__group">
+            <h3 class="my-apps__group-title">Входящие приглашения <span class="my-apps__count">{{ received_active|length }}</span></h3>
+            <div class="my-apps__list">
+                {% for inv in received_active %}
+                <article class="my-app-row">
+                    <div class="my-app-row__main">
+                        <div class="my-app-row__title-line">
+                            <span class="my-app-chip">Приглашение</span>
+                            <a href="{% url 'profile' pk=inv.inviter.pk %}" class="my-app-row__title">{{ inv.inviter }}</a>
+                        </div>
+                        <p class="my-app-row__meta">
+                            {% if inv.is_friendly %}Дружеский{% else %}Рейтинговый{% endif %}
+                            {% if inv.proposed_date %} · {{ inv.proposed_date|date:"d.m.Y" }}{% endif %}
+                            · {{ inv.created_at|date:"d.m.Y H:i" }}
+                        </p>
+                    </div>
+                    <div class="my-app-row__actions">
+                        {% if has_sparring_access %}
+                        <form action="{% url 'sparring_invitation_accept' pk=inv.pk %}" method="post">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-primary btn-sm">Принять</button>
+                        </form>
+                        <form action="{% url 'sparring_invitation_reject' pk=inv.pk %}" method="post"
+                              onsubmit="return confirm('Отклонить приглашение?');">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-outline btn-sm">Отклонить</button>
+                        </form>
+                        {% else %}
+                        <a href="{% url 'pricing' %}" class="btn btn-outline btn-sm">Нужна подписка</a>
+                        {% endif %}
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if responses_active %}
+        <div class="my-apps__group">
+            <h3 class="my-apps__group-title">Мои отклики <span class="my-apps__count">{{ responses_active|length }}</span></h3>
+            <div class="my-apps__list">
+                {% for response in responses_active %}
+                <article class="my-app-row">
+                    <div class="my-app-row__main">
+                        <div class="my-app-row__title-line">
+                            <span class="my-app-chip">Отклик</span>
+                            <a href="{% url 'sparring_list' %}#sparring-{{ response.sparring_request_id }}" class="my-app-row__title">
+                                Заявка {{ response.sparring_request.player }}
+                            </a>
+                        </div>
+                        <p class="my-app-row__meta">
+                            {{ response.sparring_request.city }} · {{ response.get_status_display }}
+                            · {{ response.created_at|date:"d.m.Y H:i" }}
+                        </p>
+                    </div>
+                    <div class="my-app-row__actions">
+                        <a href="{% url 'sparring_list' %}#sparring-{{ response.sparring_request_id }}" class="btn btn-outline btn-sm">Открыть</a>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if joins_active %}
+        <div class="my-apps__group">
+            <h3 class="my-apps__group-title">Заявки на вступление в пару <span class="my-apps__count">{{ joins_active|length }}</span></h3>
+            <div class="my-apps__list">
+                {% for join in joins_active %}
+                <article class="my-app-row">
+                    <div class="my-app-row__main">
+                        <div class="my-app-row__title-line">
+                            <span class="my-app-chip">2×2</span>
+                            <a href="{% url 'doubles_detail' pk=join.match_request_id %}" class="my-app-row__title">
+                                {{ join.match_request.description|default:"Парный спарринг"|truncatechars:90 }}
+                            </a>
+                        </div>
+                        <p class="my-app-row__meta">
+                            Автор: {{ join.match_request.created_by }} · {{ join.get_status_display }}
+                            · {{ join.created_at|date:"d.m.Y H:i" }}
+                        </p>
+                    </div>
+                    <div class="my-app-row__actions">
+                        <a href="{% url 'doubles_detail' pk=join.match_request_id %}" class="btn btn-outline btn-sm">Открыть</a>
+                        <form action="{% url 'doubles_cancel_join' join_request_id=join.pk %}" method="post">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                            <button type="submit" class="btn btn-ghost btn-sm">Отменить</button>
+                        </form>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if sent_active %}
+        <div class="my-apps__group">
+            <h3 class="my-apps__group-title">Отправленные приглашения <span class="my-apps__count">{{ sent_active|length }}</span></h3>
+            <div class="my-apps__list">
+                {% for inv in sent_active %}
+                <article class="my-app-row">
+                    <div class="my-app-row__main">
+                        <div class="my-app-row__title-line">
+                            <span class="my-app-chip">Приглашение</span>
+                            <a href="{% url 'profile' pk=inv.invitee.pk %}" class="my-app-row__title">{{ inv.invitee }}</a>
+                        </div>
+                        <p class="my-app-row__meta">
+                            Ожидает ответа · {{ inv.created_at|date:"d.m.Y H:i" }}
+                        </p>
+                    </div>
+                    <div class="my-app-row__actions">
+                        <form action="{% url 'sparring_invitation_cancel' pk=inv.pk %}" method="post">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-ghost btn-sm">Отменить</button>
+                        </form>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if not singles_active and not doubles_active and not received_active and not responses_active and not joins_active and not sent_active %}
+        <div class="my-apps__empty">
+            <p class="my-apps__empty-title">Активных заявок на спарринг нет</p>
+            <p class="my-apps__empty-text">Создайте объявление или откликнитесь на чужую заявку — она появится здесь.</p>
+            <a href="{% url 'sparring_list' %}" class="btn btn-primary">Найти спарринг</a>
+        </div>
+        {% endif %}
+
+        {% if singles_history or doubles_history or responses_history or joins_history or received_history or sent_history %}
+        <details class="my-apps__details">
+            <summary>История заявок и приглашений</summary>
+
+            {% if singles_history %}
+            <h3 class="my-apps__group-title">Закрытые объявления 1×1</h3>
+            <div class="my-apps__list">
+                {% for req in singles_history %}
+                <article class="my-app-row my-app-row--muted">
+                    <div class="my-app-row__main">
+                        <a href="{% url 'sparring_list' %}#sparring-{{ req.pk }}" class="my-app-row__title">{{ req.description|truncatechars:90 }}</a>
+                        <p class="my-app-row__meta">{{ req.get_status_display }} · {{ req.created_at|date:"d.m.Y" }}</p>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if doubles_history %}
+            <h3 class="my-apps__group-title">Завершённые парные заявки</h3>
+            <div class="my-apps__list">
+                {% for req in doubles_history %}
+                <article class="my-app-row my-app-row--muted">
+                    <div class="my-app-row__main">
+                        <a href="{% url 'doubles_detail' pk=req.pk %}" class="my-app-row__title">{{ req.description|default:"Парный спарринг"|truncatechars:90 }}</a>
+                        <p class="my-app-row__meta">{{ req.get_status_display }} · {{ req.created_at|date:"d.m.Y" }}</p>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if responses_history %}
+            <h3 class="my-apps__group-title">Мои прошлые отклики</h3>
+            <div class="my-apps__list">
+                {% for response in responses_history %}
+                <article class="my-app-row my-app-row--muted">
+                    <div class="my-app-row__main">
+                        <a href="{% url 'sparring_list' %}#sparring-{{ response.sparring_request_id }}" class="my-app-row__title">Заявка {{ response.sparring_request.player }}</a>
+                        <p class="my-app-row__meta">{{ response.get_status_display }} · {{ response.created_at|date:"d.m.Y" }}</p>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if joins_history %}
+            <h3 class="my-apps__group-title">Прошлые заявки на вступление</h3>
+            <div class="my-apps__list">
+                {% for join in joins_history %}
+                <article class="my-app-row my-app-row--muted">
+                    <div class="my-app-row__main">
+                        <a href="{% url 'doubles_detail' pk=join.match_request_id %}" class="my-app-row__title">{{ join.match_request.description|default:"Парный спарринг"|truncatechars:90 }}</a>
+                        <p class="my-app-row__meta">{{ join.get_status_display }} · {{ join.created_at|date:"d.m.Y" }}</p>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if received_history %}
+            <h3 class="my-apps__group-title">Входящие приглашения</h3>
+            <div class="my-apps__list">
+                {% for inv in received_history %}
+                <article class="my-app-row my-app-row--muted">
+                    <div class="my-app-row__main">
+                        <a href="{% url 'profile' pk=inv.inviter.pk %}" class="my-app-row__title">{{ inv.inviter }}</a>
+                        <p class="my-app-row__meta">{{ inv.get_status_display }} · {{ inv.created_at|date:"d.m.Y" }}</p>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if sent_history %}
+            <h3 class="my-apps__group-title">Отправленные приглашения</h3>
+            <div class="my-apps__list">
+                {% for inv in sent_history %}
+                <article class="my-app-row my-app-row--muted">
+                    <div class="my-app-row__main">
+                        <a href="{% url 'profile' pk=inv.invitee.pk %}" class="my-app-row__title">{{ inv.invitee }}</a>
+                        <p class="my-app-row__meta">{{ inv.get_status_display }} · {{ inv.created_at|date:"d.m.Y" }}</p>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </details>
+        {% endif %}
+    </section>
+    {% endif %}
+</div>
+
+{% include "clubs/_cancel_tournament_modal.html" %}
+{% endblock %}

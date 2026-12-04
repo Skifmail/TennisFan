@@ -5,7 +5,7 @@
         <p id="club-tournament-cancel-text" class="modal-dialog__text club-confirm-modal__text">Вы уверены, что хотите отменить запись на турнир?</p>
         <div class="club-confirm-modal__note">
             <span class="club-confirm-modal__note-icon">!</span>
-            <span>Если турнир ещё не начался и сетка не сформирована, запись будет отменена, место освободится, а использованный лимит или возврат денег обработаются по правилам клуба.</span>
+            <span id="club-tournament-cancel-note-text">Если турнир ещё не начался и сетка не сформирована, запись будет отменена, место освободится, а использованный лимит или возврат денег обработаются по правилам клуба.</span>
         </div>
         <div class="modal-dialog__actions club-confirm-modal__actions">
             <button type="button" class="btn btn-sm club-confirm-modal__btn club-confirm-modal__btn--secondary" data-cancel-modal-close>Остаться</button>
@@ -24,6 +24,8 @@
     modal.dataset.bound = '1';
 
     const textEl = document.getElementById('club-tournament-cancel-text');
+    const noteEl = document.getElementById('club-tournament-cancel-note-text');
+    const defaultNote = noteEl ? noteEl.textContent : '';
     const confirmBtn = modal.querySelector('[data-cancel-modal-confirm]');
     let pendingForm = null;
 
@@ -39,6 +41,9 @@
         textEl.textContent = tournamentName
             ? `Вы уверены, что хотите отменить запись на турнир «${tournamentName}»?`
             : 'Вы уверены, что хотите отменить запись на турнир?';
+        if (noteEl) {
+            noteEl.textContent = form.dataset.cancelDetails || defaultNote;
+        }
         modal.style.display = 'flex';
         modal.setAttribute('aria-hidden', 'false');
         confirmBtn.focus();

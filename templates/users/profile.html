@@ -19,6 +19,7 @@
     </div>
     {% endif %}
     {% if request.user == player.user %}
+    <p><a href="{% url 'my_applications' %}">Мои заявки на турниры и спарринги</a></p>
     <p><a href="{% url 'stringer_application' %}">Мои заявки стрингера</a></p>
     {% endif %}
     <!-- Profile Card: full width, left info + right charts -->

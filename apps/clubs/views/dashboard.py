@@ -1,7 +1,7 @@
 from collections import defaultdict
 from datetime import datetime, time, timedelta
 from decimal import Decimal
-from typing import Any, cast
+from typing import Any
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -16,12 +16,6 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from apps.core.sports import Sport
-from apps.tournaments.entry_payment import (
-    cancel_pending_entry_invoice,
-    close_expected_onsite_payments,
-    create_onsite_refund_request,
-    get_online_entry_payment_amount,
-)
 from apps.tournaments.models import (
     MANUAL_PAIRING_FORMATS_NOTE,
     Match,
@@ -29,21 +23,19 @@ from apps.tournaments.models import (
     Tournament,
     TournamentGender,
     TournamentPostpaymentInvoice,
-    TournamentRegistrationCoverage,
     TournamentStatus,
-    TournamentTeam,
     TournamentVariant,
 )
 from apps.tournaments.platform_home import order_with_cancelled_last
+from apps.tournaments.registration_cancel import cancel_player_registration
 from apps.tournaments.utils import (
     find_blocking_earlier_tournament_match,
     format_tournament_match_order_block_message,
     order_player_matches_for_display,
 )
-from apps.users.models import SkillLevel, User
+from apps.users.models import SkillLevel
 
 from ..court_search import search_tournament_courts
-from ..finance_services import credit_member_balance
 from ..forms import (
     ClubMemberPlanAssignForm,
     ClubPlayerPlanForm,
@@ -57,7 +49,6 @@ from ..models import (
     ClubJoinRequestStatus,
     ClubLegalDocument,
     ClubMember,
-    ClubMemberBalanceTransaction,
     ClubMemberRole,
     ClubMembershipFee,
     ClubMemberStatus,
@@ -69,7 +60,6 @@ from ..plan_services import (
     assign_member_plan,
     get_member_active_plan,
     get_member_plan_limits,
-    restore_member_tournament_limit,
 )
 from ..services import (
     club_can_create_tournament_this_month,
@@ -1241,7 +1231,6 @@ def my_matches(request: HttpRequest) -> HttpResponse:
 
 @login_required
 @require_POST
-@transaction.atomic
 def my_tournament_cancel(request: HttpRequest, tournament_slug: str) -> HttpResponse:
     """Отменяет запись текущего участника клуба на турнир до старта или формирования сетки."""
     member = _get_current_club_member(request)
@@ -1255,114 +1244,23 @@ def my_tournament_cancel(request: HttpRequest, tournament_slug: str) -> HttpResp
         return redirect("clubs:my_tournaments")
 
     tournament = get_object_or_404(
-        Tournament.objects.select_for_update(),
+        Tournament,
         slug=tournament_slug,
         club=member.club,
     )
-    if tournament.status != TournamentStatus.UPCOMING:
-        messages.error(request, "Отменить запись можно только до начала турнира.")
+    result = cancel_player_registration(tournament, player)
+    if not result.ok:
+        messages.error(request, result.message)
         return redirect("clubs:my_tournaments")
-    if getattr(tournament, "bracket_generated", False):
-        messages.error(
-            request,
-            "После формирования групп или сетки отмена записи недоступна.",
-        )
-        return redirect("clubs:my_tournaments")
-    if tournament.postpayment_window_started_at is not None:
-        messages.error(
-            request,
-            "После открытия окна постоплаты состав участников уже зафиксирован.",
-        )
-        return redirect("clubs:my_tournaments")
-    member = cast(ClubMember, ClubMember.objects.select_for_update().get(pk=member.pk))
 
-    registration_removed = False
-    if tournament.is_doubles():
-        team = (
-            TournamentTeam.objects.select_for_update()
-            .filter(tournament=tournament)
-            .filter(Q(player1=player) | Q(player2=player))
-            .select_related("player1__user", "player2__user")
-            .first()
-        )
-        if not team:
-            messages.error(request, "Запись на турнир не найдена.")
-            return redirect("clubs:my_tournaments")
+    paid_ids = request.session.get("tournament_entry_paid") or []
+    if tournament.id in paid_ids:
+        request.session["tournament_entry_paid"] = [
+            item for item in paid_ids if item != tournament.id
+        ]
+        request.session.modified = True
 
-        if team.player1_id == player.id and team.player2_id:
-            team.player1 = team.player2
-            team.player2 = None
-            team.save(update_fields=["player1", "player2"])
-        elif team.player2_id == player.id:
-            team.player2 = None
-            team.save(update_fields=["player2"])
-        else:
-            team.delete()
-        registration_removed = True
-    else:
-        if not tournament.participants.filter(pk=player.pk).exists():
-            messages.error(request, "Запись на турнир не найдена.")
-            return redirect("clubs:my_tournaments")
-        tournament.participants.remove(player)
-        registration_removed = True
-
-    restored_limit = False
-    user = cast(User, request.user)
-    coverage = tournament.registration_coverages.filter(
-        user=user,
-        coverage_type=TournamentRegistrationCoverage.CoverageType.CLUB_PLAN_SLOT,
-    ).first()
-    if registration_removed and coverage is not None:
-        restored_limit = restore_member_tournament_limit(member)
-        if restored_limit:
-            coverage.delete()
-
-    close_expected_onsite_payments(tournament, user=user, reason="registration_removed")
-    cancel_pending_entry_invoice(tournament, user)
-    onsite_refund = create_onsite_refund_request(tournament, user)
-    online_amount = get_online_entry_payment_amount(tournament, user)
-
-    refunded_to_balance = False
-    if registration_removed and online_amount is not None and online_amount > 0:
-        credit_member_balance(
-            member,
-            online_amount,
-            source=ClubMemberBalanceTransaction.Source.TOURNAMENT_REFUND,
-            description=f"Возврат за отмену турнира «{tournament.name}»",
-            reference=f"tournament:{tournament.id}",
-            metadata={"tournament_id": tournament.id},
-        )
-        paid_ids = request.session.get("tournament_entry_paid") or []
-        if tournament.id in paid_ids:
-            request.session["tournament_entry_paid"] = [
-                item for item in paid_ids if item != tournament.id
-            ]
-            request.session.modified = True
-        refunded_to_balance = True
-
-    if onsite_refund is not None:
-        messages.success(
-            request,
-            "Запись на турнир отменена. Для возврата полученного на корте взноса "
-            "создана заявка — обратитесь к организатору. Возврат ещё не выполнен.",
-        )
-    elif refunded_to_balance and restored_limit:
-        messages.success(
-            request,
-            "Запись на турнир отменена. Оплаченная сумма возвращена на баланс, лимит регистраций восстановлен.",
-        )
-    elif refunded_to_balance:
-        messages.success(
-            request,
-            "Запись на турнир отменена. Оплаченная сумма возвращена на баланс клуба.",
-        )
-    elif restored_limit:
-        messages.success(
-            request,
-            "Запись на турнир отменена. Лимит регистраций по вашему тарифу восстановлен.",
-        )
-    else:
-        messages.success(request, "Запись на турнир отменена.")
+    messages.success(request, result.message)
     return redirect("clubs:my_tournaments")
 
 

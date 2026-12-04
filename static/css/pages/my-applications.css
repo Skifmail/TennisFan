@@ -1,0 +1,373 @@
+/* Личный кабинет: «Мои заявки» — турниры и спарринги. */
+
+.my-apps {
+  --my-apps-line: rgb(166 130 74 / 28%);
+  --my-apps-surface: rgb(0 31 20 / 72%);
+  --my-apps-surface-hover: rgb(0 31 20 / 92%);
+
+  padding-top: var(--spacing-xl);
+  padding-bottom: var(--spacing-3xl);
+  min-height: 60vh;
+}
+
+.my-apps *,
+.my-apps *::before,
+.my-apps *::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.my-apps__tabs {
+  display: flex;
+  gap: var(--spacing-xs);
+  border-bottom: 1px solid var(--my-apps-line);
+  margin-bottom: var(--spacing-xl);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.my-apps__tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.my-apps__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-sm) var(--spacing-lg);
+  border-bottom: 2px solid transparent;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: color 160ms ease, border-color 160ms ease;
+}
+
+.my-apps__tab:hover {
+  color: var(--color-text);
+}
+
+.my-apps__tab--active {
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
+}
+
+.my-apps__tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: rgb(166 130 74 / 16%);
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+  line-height: 1;
+}
+
+.my-apps__panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-lg);
+  flex-wrap: wrap;
+}
+
+.my-apps__panel-head .section-title {
+  margin: 0;
+}
+
+.my-apps__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.my-apps__group {
+  margin-bottom: var(--spacing-xl);
+}
+
+.my-apps__group-title {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin: 0 0 var(--spacing-md);
+  font-size: var(--font-size-lg);
+  color: var(--color-text);
+}
+
+.my-apps__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.4rem;
+  height: 1.4rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: rgb(166 130 74 / 14%);
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+}
+
+.my-app-card,
+.my-app-row {
+  background: var(--my-apps-surface);
+  border: 1px solid var(--my-apps-line);
+  border-radius: var(--radius-lg);
+  transition: border-color 160ms ease, background 160ms ease;
+}
+
+.my-app-card:hover,
+.my-app-row:hover {
+  background: var(--my-apps-surface-hover);
+  border-color: rgb(166 130 74 / 48%);
+}
+
+.my-app-card {
+  padding: var(--spacing-lg);
+}
+
+.my-app-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-md);
+}
+
+.my-app-card__title-block {
+  min-width: 0;
+}
+
+.my-app-card__title {
+  display: inline-block;
+  font-size: var(--font-size-lg);
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--color-text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.my-app-card__title:hover {
+  color: var(--color-primary);
+}
+
+.my-app-card__meta {
+  margin: var(--spacing-xs) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.my-app-card__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-md) var(--spacing-xl);
+  margin: 0 0 var(--spacing-md);
+}
+
+.my-app-card__fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 8rem;
+}
+
+.my-app-card__fact dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.my-app-card__fact dd {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.my-app-card__actions,
+.my-app-row__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+}
+
+.my-app-card__hint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+}
+
+.my-app-card__refund {
+  margin: var(--spacing-sm) 0 0;
+  color: var(--color-primary);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.my-app-status,
+.my-app-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.my-app-status {
+  border: 1px solid transparent;
+}
+
+.my-app-status--success {
+  background: rgb(34 197 94 / 12%);
+  border-color: rgb(34 197 94 / 32%);
+  color: #7ee2a8;
+}
+
+.my-app-status--live {
+  background: rgb(166 130 74 / 18%);
+  border-color: rgb(166 130 74 / 42%);
+  color: var(--color-primary);
+}
+
+.my-app-status--muted {
+  background: rgb(192 192 192 / 10%);
+  border-color: rgb(192 192 192 / 22%);
+  color: var(--color-text-muted);
+}
+
+.my-app-status--danger {
+  background: rgb(160 0 0 / 16%);
+  border-color: rgb(160 0 0 / 40%);
+  color: #ff8a8a;
+}
+
+.my-app-chip {
+  background: rgb(166 130 74 / 14%);
+  color: var(--color-primary);
+}
+
+.my-app-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md) var(--spacing-lg);
+}
+
+.my-app-row--muted {
+  opacity: 0.82;
+}
+
+.my-app-row__main {
+  min-width: 0;
+  flex: 1;
+}
+
+.my-app-row__title-line {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+}
+
+.my-app-row__title {
+  color: var(--color-text);
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.my-app-row__title:hover {
+  color: var(--color-primary);
+}
+
+.my-app-row__meta {
+  margin: var(--spacing-xs) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.my-apps__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-xl);
+  border: 1px dashed var(--my-apps-line);
+  border-radius: var(--radius-lg);
+  background: rgb(0 31 20 / 42%);
+}
+
+.my-apps__empty-title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 650;
+  color: var(--color-text);
+}
+
+.my-apps__empty-text {
+  margin: 0 0 var(--spacing-sm);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+}
+
+.my-apps__details {
+  margin-top: var(--spacing-xl);
+  padding-top: var(--spacing-md);
+  border-top: 1px solid var(--my-apps-line);
+}
+
+.my-apps__details summary {
+  cursor: pointer;
+  color: var(--color-primary);
+  font-weight: 600;
+  margin-bottom: var(--spacing-md);
+}
+
+.my-apps__details summary:hover {
+  color: var(--color-text);
+}
+
+@media (width <= 720px) {
+  .my-apps {
+    padding-top: var(--spacing-lg);
+  }
+
+  .my-app-card,
+  .my-app-row {
+    padding: var(--spacing-md);
+  }
+
+  .my-app-card__head,
+  .my-app-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .my-app-row__actions {
+    width: 100%;
+  }
+
+  .my-app-row__actions .btn,
+  .my-app-card__actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}

@@ -265,13 +265,7 @@
                             <li>
                                 <a href="{% url 'my_matches' %}" class="nav-dropdown-link">
                                     <span>Мои матчи</span>
-                                    {% if nav_event_counters.matches > 0 %}<span class="nav-event-badge" data-nav-badge="matches">{{ nav_event_counters.matches }}</span>{% endif %}
-                                </a>
-                            </li>
-                            <li>
-                                <a href="{% url 'my_sparring_matches' %}" class="nav-dropdown-link">
-                                    <span>Личные встречи</span>
-                                    {% if nav_event_counters.sparring_matches > 0 %}<span class="nav-event-badge" data-nav-badge="sparring_matches">{{ nav_event_counters.sparring_matches }}</span>{% endif %}
+                                    {% if nav_event_counters.all_matches > 0 %}<span class="nav-event-badge" data-nav-badge="matches">{{ nav_event_counters.all_matches }}</span>{% endif %}
                                 </a>
                             </li>
                             <li>

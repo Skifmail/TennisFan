@@ -281,11 +281,11 @@ class NonstandardScoreTests(TestCase):
         self.assertTrue(match.is_nonstandard_score)
 
     def test_sparring_form_offers_nonstandard_winner_choices(self) -> None:
-        """На странице личных встреч есть явный выбор победителя при недоигранном счёте."""
+        """На странице спарринговых матчей есть явный выбор победителя при недоигранном счёте."""
         self._make_sparring_match()
         self.client.force_login(self.player1.user)
 
-        response = self.client.get(reverse("my_sparring_matches"))
+        response = self.client.get(reverse("my_sparring_matches"), follow=True)
 
         self.assertContains(response, 'value="nonstandard_win"')
         self.assertContains(response, 'value="nonstandard_loss"')

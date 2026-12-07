@@ -488,6 +488,16 @@ class MyMatchesGroupedDisplayTestCase(TestCase):
         self.assertContains(sparring_legacy, "Дмитрий Соколов")
         self.assertNotContains(sparring_legacy, "Весенний турнир")
 
+        old_sparring_route = self.client.get(
+            reverse("my_sparring_matches"),
+            secure=True,
+        )
+        self.assertRedirects(
+            old_sparring_route,
+            f"{reverse('my_matches')}?kind=sparring",
+            fetch_redirect_response=False,
+        )
+
         active_only = self.client.get(
             reverse("my_matches"),
             {"status": "active"},
@@ -724,7 +734,7 @@ class MatchDetailPlayerActionsTestCase(TestCase):
             reverse("my_matches") + "?sparring=1",
             reverse("my_sparring_matches"),
         ):
-            response = self.client.get(url, secure=True)
+            response = self.client.get(url, secure=True, follow=True)
             self.assertEqual(response.status_code, 200)
             self.assertNotContains(response, propose_url)
             self.assertContains(response, "Матч отменён, внесение счёта недоступно.")

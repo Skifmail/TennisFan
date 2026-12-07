@@ -139,6 +139,10 @@
                     <select id="match-result-{{ match.pk }}" name="result" class="form-control my-match-score-form__select">
                         {% if match.is_sparring %}
                         <option value="win">Сыграли — определить исход по счёту</option>
+                        {% if match.allows_nonstandard_result %}
+                        <option value="nonstandard_win">Нестандартный счёт — я (мы) победил(и)</option>
+                        <option value="nonstandard_loss">Нестандартный счёт — соперник победил</option>
+                        {% endif %}
                         {% else %}
                         <option value="win">Я (мы) победил(и)</option>
                         <option value="loss">Соперник победил</option>
@@ -151,7 +155,7 @@
                     <span class="my-match-score-form__label">Счёт по сетам</span>
                     <p class="my-match-score-form__hint">
                         {% if match.is_sparring %}
-                        Введите фактический счёт по геймам. Для одного сета оставьте остальные поля пустыми. При равенстве по сетам будет ничья без изменения рейтинга.
+                        Введите фактический счёт по геймам. Для одного сета оставьте остальные поля пустыми. При равенстве по сетам будет ничья без изменения рейтинга; если сет не доигран, выберите нестандартный счёт выше.
                         {% else %}
                         Укажите количество геймов в каждом сете (например, 6:4, 6:3). Третий сет — при полном сете или тай-брейке.
                         {% endif %}
@@ -176,7 +180,7 @@
                             <input class="form-control match-score-input__cell" name="p2s3" inputmode="numeric" data-score-order="6" type="number" min="0" placeholder="—" title="Второй игрок, 3-й сет">
                         </div>
                     </div>
-                    {% if match.allows_nonstandard_result %}
+                    {% if match.allows_nonstandard_result and not match.is_sparring %}
                     <label class="my-match-score-form__check" for="match-nonstandard-{{ match.pk }}">
                         <input class="my-match-score-form__checkbox" type="checkbox" name="nonstandard" id="match-nonstandard-{{ match.pk }}" value="on">
                         <span>

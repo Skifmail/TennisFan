@@ -4807,51 +4807,9 @@ def my_matches(request: HttpRequest) -> HttpResponse:
 
 
 @login_required
-def my_sparring_matches(request):
-    """List sparring matches (personal meetings) for current player."""
-
-    player = getattr(request.user, "player", None)
-    if player is None:
-        player = Player.objects.create(user=request.user)
-
-    matches_qs = Match.objects.filter(
-        models.Q(player1=player)
-        | models.Q(player2=player)
-        | models.Q(partner1=player)
-        | models.Q(partner2=player),
-        match_type=Match.MatchType.SPARRING,
-    ).select_related(
-        "player1__user",
-        "player2__user",
-        "partner1__user",
-        "partner2__user",
-        "sparring_response__sparring_request",
-    )
-    matches = list(order_player_matches_for_display(matches_qs))
-
-    proposals = MatchResultProposal.objects.filter(match__in=matches).select_related(
-        "proposer", "match"
-    )
-    # Group all pending proposals by match_id
-    pending_by_match = {}
-    for p in proposals:
-        if p.status == Match.ProposalStatus.PENDING:
-            if p.match_id not in pending_by_match:
-                pending_by_match[p.match_id] = []
-            pending_by_match[p.match_id].append(p)
-
-    for m in matches:
-        m.pending_proposals = pending_by_match.get(m.id, [])
-        m.has_pending = len(m.pending_proposals) > 0
-
-    return render(
-        request,
-        "tournaments/my_sparring_matches.html",
-        {
-            "matches": matches,
-            "player": player,
-        },
-    )
+def my_sparring_matches(request: HttpRequest) -> HttpResponse:
+    """Перенаправляет устаревший адрес личных встреч в раздел «Мои матчи» с фильтром спаррингов."""
+    return redirect(f"{reverse('my_matches')}?kind=sparring")
 
 
 @login_required

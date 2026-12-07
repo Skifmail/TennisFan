@@ -228,11 +228,14 @@
                     <div class="nav-dropdown">
                         <button type="button" class="nav-dropdown-toggle" id="user-menu-toggle">
                             {% if user.player %}
-                            <span class="nav-user-avatar-wrap">
+                            <span class="nav-user-avatar-wrap{% if nav_event_counters.total > 0 %} nav-user-avatar-wrap--has-badge{% endif %}">
                                 {% if user.player.avatar %}
                                 {% media_img user.player.avatar "avatar" css_class="nav-user-avatar" alt=user.player loading="eager" %}
                                 {% else %}
                                 <span class="nav-user-avatar nav-user-avatar--fallback">{{ user.first_name|default:'?'|slice:':1'|upper }}</span>
+                                {% endif %}
+                                {% if nav_event_counters.total > 0 %}
+                                <span class="nav-event-badge nav-event-badge--avatar" data-nav-total-badge aria-label="Активных событий: {{ nav_event_counters.total }}">{{ nav_event_counters.total }}</span>
                                 {% endif %}
                             </span>
                             {% with fn=user.first_name ln=user.last_name %}
@@ -242,6 +245,9 @@
                             {% endwith %}
                             {% else %}
                             <span class="user-name-text">{{ user.email|truncatechars:10 }}</span>
+                            {% if nav_event_counters.total > 0 %}
+                            <span class="nav-event-badge nav-event-badge--inline" data-nav-total-badge aria-label="Активных событий: {{ nav_event_counters.total }}">{{ nav_event_counters.total }}</span>
+                            {% endif %}
                             {% endif %}
                             <span class="nav-dropdown-arrow">▼</span>
                         </button>
@@ -250,17 +256,52 @@
                             <li><a href="{% url 'profile' pk=user.player.pk %}">Профиль</a></li>
                             {% endif %}
                             <li><a href="{% url 'pricing' %}">Купить подписку</a></li>
-                            <li><a href="{% url 'my_applications' %}">Мои заявки</a></li>
-                            <li><a href="{% url 'my_matches' %}">Мои матчи</a></li>
-                            <li><a href="{% url 'my_sparring_matches' %}">Личные встречи</a></li>
-                            <li><a href="{% url 'my_trainings' %}">Мои тренировки</a></li>
-                            <li><a href="{% url 'camps:my' %}">Мои кемпы</a></li>
+                            <li>
+                                <a href="{% url 'my_applications' %}" class="nav-dropdown-link">
+                                    <span>Мои заявки</span>
+                                    {% if nav_event_counters.applications > 0 %}<span class="nav-event-badge" data-nav-badge="applications">{{ nav_event_counters.applications }}</span>{% endif %}
+                                </a>
+                            </li>
+                            <li>
+                                <a href="{% url 'my_matches' %}" class="nav-dropdown-link">
+                                    <span>Мои матчи</span>
+                                    {% if nav_event_counters.matches > 0 %}<span class="nav-event-badge" data-nav-badge="matches">{{ nav_event_counters.matches }}</span>{% endif %}
+                                </a>
+                            </li>
+                            <li>
+                                <a href="{% url 'my_sparring_matches' %}" class="nav-dropdown-link">
+                                    <span>Личные встречи</span>
+                                    {% if nav_event_counters.sparring_matches > 0 %}<span class="nav-event-badge" data-nav-badge="sparring_matches">{{ nav_event_counters.sparring_matches }}</span>{% endif %}
+                                </a>
+                            </li>
+                            <li>
+                                <a href="{% url 'my_trainings' %}" class="nav-dropdown-link">
+                                    <span>Мои тренировки</span>
+                                    {% if nav_event_counters.trainings > 0 %}<span class="nav-event-badge" data-nav-badge="trainings">{{ nav_event_counters.trainings }}</span>{% endif %}
+                                </a>
+                            </li>
+                            <li>
+                                <a href="{% url 'camps:my' %}" class="nav-dropdown-link">
+                                    <span>Мои кемпы</span>
+                                    {% if nav_event_counters.camps > 0 %}<span class="nav-event-badge" data-nav-badge="camps">{{ nav_event_counters.camps }}</span>{% endif %}
+                                </a>
+                            </li>
                             {% if junior_league_visible %}<li><a href="{% url 'juniors:home' %}">Детская лига</a></li><li><a href="{% url 'juniors:family' %}">Мои дети</a></li>{% endif %}
-                            <li><a href="{% url 'clubs:invitations_list' %}">Приглашения в клубы</a></li>
+                            <li>
+                                <a href="{% url 'clubs:invitations_list' %}" class="nav-dropdown-link">
+                                    <span>Приглашения в клубы</span>
+                                    {% if nav_event_counters.club_invitations > 0 %}<span class="nav-event-badge" data-nav-badge="club_invitations">{{ nav_event_counters.club_invitations }}</span>{% endif %}
+                                </a>
+                            </li>
                             {% if user_clubs %}
                             <li><a href="{% url 'clubs:my_clubs' %}">Мои клубы</a></li>
                             {% endif %}
-                            <li><a href="{% url 'notifications' %}" class="nav-notify">Уведомления{% if unread_notifications_count > 0 %}<span class="notify-badge">{{ unread_notifications_count }}</span>{% endif %}</a></li>
+                            <li>
+                                <a href="{% url 'notifications' %}" class="nav-notify nav-dropdown-link">
+                                    <span>Уведомления</span>
+                                    {% if nav_event_counters.notifications > 0 %}<span class="nav-event-badge" data-nav-badge="notifications">{{ nav_event_counters.notifications }}</span>{% endif %}
+                                </a>
+                            </li>
                             {% if user.is_staff or user.is_superuser %}
                             <li class="nav-dropdown-content__admin-group">
                                 <a href="{% url 'platform_dashboard' %}" class="nav-admin-link">

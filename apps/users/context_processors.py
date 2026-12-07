@@ -2,9 +2,12 @@
 Context processors for users app.
 """
 
+from typing import Any
+
 from django.core.cache import cache
 
 from .models import Notification
+from .nav_counters import NavEventCounters, get_nav_event_counters
 
 UNREAD_NOTIFICATIONS_CACHE_KEY_PREFIX = "unread_notifications_count"
 
@@ -18,21 +21,58 @@ def invalidate_unread_notifications_cache(user_id: int) -> None:
     cache.delete(f"{UNREAD_NOTIFICATIONS_CACHE_KEY_PREFIX}:{user_id}")
 
 
-def unread_notifications(request):
-    """Add unread notifications count to context."""
-    if request.user.is_authenticated:
-        cache_key = f"{UNREAD_NOTIFICATIONS_CACHE_KEY_PREFIX}:{request.user.id}"
-        unread_count = cache.get_or_set(
-            cache_key,
-            lambda: Notification.objects.filter(
-                user=request.user,
-                is_read=False,
-                is_visible=True,
-            ).count(),
-            timeout=30,
+def get_unread_notifications_count(user: Any) -> int:
+    """Получить количество непрочитанных видимых уведомлений пользователя.
+
+    Args:
+        user: Текущий пользователь запроса.
+
+    Returns:
+        int: Число непрочитанных уведомлений (0 для анонимного пользователя).
+    """
+    if not user or not getattr(user, "is_authenticated", False):
+        return 0
+    cache_key = f"{UNREAD_NOTIFICATIONS_CACHE_KEY_PREFIX}:{user.id}"
+    count = cache.get_or_set(
+        cache_key,
+        lambda: Notification.objects.filter(
+            user=user,
+            is_read=False,
+            is_visible=True,
+        ).count(),
+        timeout=30,
+    )
+    return int(count or 0)
+
+
+def unread_notifications(request: Any) -> dict[str, int]:
+    """Добавить число непрочитанных уведомлений пользователя в контекст шаблона."""
+    return {
+        "unread_notifications_count": get_unread_notifications_count(
+            getattr(request, "user", None)
         )
-        return {"unread_notifications_count": unread_count}
-    return {"unread_notifications_count": 0}
+    }
+
+
+def nav_event_counters(request: Any) -> dict[str, NavEventCounters]:
+    """Добавить счётчики активных событий и уведомлений для панели навигации.
+
+    Args:
+        request: Текущий HTTP-запрос.
+
+    Returns:
+        dict[str, NavEventCounters]: Контекст со счётчиками по разделам ЛК.
+    """
+    user = getattr(request, "user", None)
+    if not user or not getattr(user, "is_authenticated", False):
+        return {"nav_event_counters": NavEventCounters()}
+    unread_count = get_unread_notifications_count(user)
+    return {
+        "nav_event_counters": get_nav_event_counters(
+            user,
+            unread_notifications_count=unread_count,
+        )
+    }
 
 
 def user_is_coach(request):

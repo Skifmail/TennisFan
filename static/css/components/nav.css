@@ -470,6 +470,48 @@
     box-shadow: 0 0 0 3px rgb(255 42 42 / 35%), 0 8px 18px rgb(255 42 42 / 55%);
 }
 
+.nav-event-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: #e5252a;
+    color: #fff;
+    font-family: var(--font-family);
+    font-size: 0.72rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    flex-shrink: 0;
+    box-shadow: 0 0 0 2px rgb(229 37 42 / 24%), 0 2px 8px rgb(229 37 42 / 42%);
+}
+
+.nav-event-badge--avatar {
+    position: absolute;
+    top: -5px;
+    right: -7px;
+    min-width: 19px;
+    height: 19px;
+    padding: 0 5px;
+    border: 2px solid #0b1611;
+    font-size: 0.66rem;
+    font-weight: 800;
+    box-shadow: 0 2px 8px rgb(229 37 42 / 55%);
+    pointer-events: none;
+    z-index: 2;
+}
+
+.nav-event-badge--inline {
+    min-width: 19px;
+    height: 19px;
+    padding: 0 5px;
+    font-size: 0.68rem;
+    font-weight: 800;
+}
+
 /* Navigation Dropdown: кнопка и меню */
 .nav-dropdown {
     position: relative;
@@ -510,10 +552,16 @@
 
 
 .nav-user-avatar-wrap {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     margin-right: 0.25rem;
+    flex-shrink: 0;
+}
+
+.nav-user-avatar-wrap--has-badge {
+    margin-right: 0.4rem;
 }
 
 .nav-user-avatar {
@@ -621,6 +669,13 @@
     color: var(--color-text);
     border-radius: var(--radius-sm);
     transition: background 0.2s ease, color 0.2s ease;
+}
+
+.nav-dropdown-content li a.nav-dropdown-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
 }
 
 .nav-dropdown-content li form button {
@@ -816,6 +871,7 @@
     text-transform: none;
     color: rgb(240 244 240 / 88%);
     background: rgb(255 255 255 / 6%);
+    overflow: visible;
 }
 
 .header--main .nav-dropdown-toggle:hover {
@@ -1009,6 +1065,7 @@
     .header.header--main .nav-dropdown-toggle {
         padding: 0.3rem 0.75rem 0.3rem 0.3rem;
         font-size: 0.66rem;
+        overflow: visible;
     }
 
     .header.header--main .nav-dropdown.open .nav-dropdown-content {

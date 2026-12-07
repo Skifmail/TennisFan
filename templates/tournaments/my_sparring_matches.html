@@ -98,7 +98,7 @@
                 {% endfor %}
                 {% endif %}
 
-                {% if match.status != 'completed' and match.status != 'walkover' and not match.winner %}
+                {% if match.status != 'completed' and match.status != 'walkover' and match.status != 'cancelled' and not match.winner %}
                 {% if not match.has_pending %}
                 <form method="post" action="{% url 'propose_result' match.pk %}">
                     {% csrf_token %}
@@ -142,7 +142,11 @@
                 </form>
                 {% endif %}
                 {% else %}
+                {% if match.status == 'cancelled' %}
+                <div class="text-secondary" style="font-size: var(--font-size-sm);">Матч отменён, внесение счёта недоступно.</div>
+                {% else %}
                 <div class="text-secondary" style="font-size: var(--font-size-sm);">Матч завершён, изменение счёта недоступно.</div>
+                {% endif %}
                 {% endif %}
             </div>
         </div>

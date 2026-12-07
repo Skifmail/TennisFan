@@ -1,261 +1,221 @@
 {% extends 'base.html' %}
 {% block title %}Мои матчи{% endblock %}
 {% block content %}
-<div class="page-header">
-    <h1 class="page-title">Мои матчи</h1>
-    {% if current_tournament %}
-    <p class="page-subtitle">
-        Матчи турнира «{{ current_tournament.name }}»{% if current_tournament.city %} · {{ current_tournament.city }}{% endif %}.
-        <a href="{% url 'my_matches' %}" class="text-primary">Вернуться к списку турниров и спаррингов</a>
-    </p>
-    {% elif is_sparring_group %}
-    <p class="page-subtitle">
-        Личные встречи (все спарринговые матчи с вашим участием).
-        <a href="{% url 'my_matches' %}" class="text-primary">Вернуться к списку турниров и спаррингов</a>
-    </p>
-    {% else %}
-    <p class="page-subtitle">
-        Выберите турнир или спарринг, чтобы посмотреть свои матчи и внести результат.
-    </p>
-    {% endif %}
-</div>
-<div class="container">
-    {% if not current_tournament and not is_sparring_group %}
-    <form method="get" class="d-flex flex-wrap gap-2 mb-4 my-matches-filters">
-        <div class="form-group" style="flex: 1 1 240px;">
-            <input type="text"
-                   name="q"
-                   class="form-control"
-                   placeholder="Название турнира или населённый пункт"
-                   value="{{ search_query }}">
-        </div>
-        <div class="form-group" style="flex: 0 0 220px;">
-            <select name="kind" class="form-control">
-                <option value="" {% if not kind_filter %}selected{% endif %}>Турниры и спарринги</option>
-                <option value="tournaments" {% if kind_filter == 'tournaments' %}selected{% endif %}>Только турниры</option>
-                <option value="sparring" {% if kind_filter == 'sparring' %}selected{% endif %}>Только спарринги</option>
-            </select>
-        </div>
-        <button type="submit" class="btn btn-outline">Найти</button>
-    </form>
+<section class="my-matches-page">
+    <div class="container my-matches-page__container">
+        <header class="my-matches-masthead">
+            <div class="my-matches-masthead__copy">
+                <p class="my-matches-masthead__eyebrow">Личный кабинет · Матчи</p>
+                {% if current_tournament %}
+                <h1 class="my-matches-masthead__title">{{ current_tournament.name }}</h1>
+                <p class="my-matches-masthead__lede">
+                    Ваши матчи в турнире{% if current_tournament.city %} · {{ current_tournament.city }}{% endif %}.
+                    <a href="{{ reset_url }}" class="my-matches-masthead__back">← Показать все турниры и спарринги</a>
+                </p>
+                {% else %}
+                <h1 class="my-matches-masthead__title">Мои матчи</h1>
+                <p class="my-matches-masthead__lede">
+                    Все ваши турнирные встречи и спарринги в одном месте — ближайшие матчи всегда сверху, счёт можно внести прямо в карточке.
+                </p>
+                {% endif %}
+            </div>
 
-    <div class="my-matches-grid">
-        {% for t in tournaments %}
-        <div class="card match-card-item">
-            <div class="card-body match-card-item__body">
-                <div class="match-meta">
-                    <div class="text-secondary" style="font-size: var(--font-size-sm);">
-                        Турнир · {{ t.name }}{% if t.city %} · {{ t.city }}{% endif %}
-                    </div>
-                    <div style="font-size: var(--font-size-sm);">
-                        {% if t.start_date %}
-                            {{ t.start_date|date:"d.m.Y" }}{% if t.end_date %} – {{ t.end_date|date:"d.m.Y" }}{% endif %}
-                        {% endif %}
-                    </div>
+            <div class="my-matches-stats" aria-label="Сводка по матчам">
+                <div class="my-matches-stat">
+                    <span class="my-matches-stat__value">{{ total_all_matches }}</span>
+                    <span class="my-matches-stat__label">Всего</span>
                 </div>
-                <div class="text-secondary" style="font-size: var(--font-size-sm); margin-top: var(--spacing-sm);">
-                    Матчей с вашим участием: {{ t.match_count }}
-                    {% if t.nearest_deadline %}
-                        · ближайший дедлайн: {{ t.nearest_deadline|date:"d.m.Y" }}
+                <div class="my-matches-stat{% if total_active_matches %} my-matches-stat--accent{% endif %}">
+                    <span class="my-matches-stat__value">{{ total_active_matches }}</span>
+                    <span class="my-matches-stat__label">Предстоит</span>
+                </div>
+                <div class="my-matches-stat">
+                    <span class="my-matches-stat__value">{{ total_tournament_matches }}</span>
+                    <span class="my-matches-stat__label">Турниры</span>
+                </div>
+                <div class="my-matches-stat">
+                    <span class="my-matches-stat__value">{{ total_sparring_matches }}</span>
+                    <span class="my-matches-stat__label">Спарринги</span>
+                </div>
+            </div>
+        </header>
+
+        <div class="my-matches-toolbar">
+            <div class="my-matches-toolbar__row">
+                <nav class="my-matches-segments" aria-label="Тип матчей">
+                    {% for tab in kind_tabs %}
+                    <a href="{{ tab.url }}" class="my-matches-segment{% if tab.active %} is-active{% endif %}"{% if tab.active %} aria-current="page"{% endif %}>
+                        <span>{{ tab.label }}</span>
+                        <span class="my-matches-segment__count">{{ tab.count }}</span>
+                    </a>
+                    {% endfor %}
+                </nav>
+
+                <nav class="my-matches-status-pills" aria-label="Статус матчей">
+                    {% for tab in status_tabs %}
+                    <a href="{{ tab.url }}" class="my-matches-pill{% if tab.active %} is-active{% endif %}"{% if tab.active %} aria-current="page"{% endif %}>
+                        <span>{{ tab.label }}</span>
+                        <span class="my-matches-pill__count">{{ tab.count }}</span>
+                    </a>
+                    {% endfor %}
+                </nav>
+            </div>
+
+            <form method="get" action="{% url 'my_matches' %}" class="my-matches-search" role="search">
+                {% if tournament_slug %}
+                <input type="hidden" name="tournament" value="{{ tournament_slug }}">
+                {% endif %}
+                {% if kind_filter %}
+                <input type="hidden" name="kind" value="{{ kind_filter }}">
+                {% endif %}
+                {% if status_filter %}
+                <input type="hidden" name="status" value="{{ status_filter }}">
+                {% endif %}
+                <div class="my-matches-search__field">
+                    <svg class="my-matches-search__icon" width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                        <circle cx="9" cy="9" r="6.25" stroke="currentColor" stroke-width="1.6"/>
+                        <path d="M13.8 13.8L17.5 17.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                    </svg>
+                    <input
+                        type="search"
+                        name="q"
+                        class="my-matches-search__input"
+                        placeholder="Поиск по турниру, сопернику или городу"
+                        value="{{ search_query }}"
+                        aria-label="Поиск по турниру, сопернику или городу"
+                    >
+                </div>
+                <div class="my-matches-search__actions">
+                    <button type="submit" class="my-matches-search__submit">Найти</button>
+                    {% if has_active_filters %}
+                    <a href="{{ reset_url }}" class="my-matches-search__reset">Сбросить</a>
                     {% endif %}
                 </div>
-                <div class="match-card-item__actions" style="margin-top: var(--spacing-md);">
-                    <a href="{% url 'my_matches' %}?tournament={{ t.slug }}" class="btn btn-primary match-card-item__btn">Открыть матчи турнира</a>
-                </div>
-            </div>
+            </form>
         </div>
-        {% empty %}
-        <p class="text-secondary" style="grid-column: 1 / -1;">
-            Турниров с вашими матчами не найдено.
-        </p>
-        {% endfor %}
 
-        {% if show_sparring_group and sparring_match_count %}
-        <div class="card match-card-item">
-            <div class="card-body match-card-item__body">
-                <div class="match-meta">
-                    <div class="text-secondary" style="font-size: var(--font-size-sm);">
-                        Спарринги · Личные встречи
+        {% if has_any_visible_matches %}
+        <div class="my-matches-sections">
+            {% for group in tournament_groups %}
+            <section class="my-matches-group" aria-label="Турнир {{ group.tournament.name }}">
+                <header class="my-matches-group__header">
+                    <div class="my-matches-group__lead">
+                        <div class="my-matches-group__badges">
+                            <span class="my-matches-group__tag my-matches-group__tag--tournament">Турнир</span>
+                            {% if group.pending_count %}
+                            <span class="my-matches-group__tag my-matches-group__tag--attention">Подтвердите счёт · {{ group.pending_count }}</span>
+                            {% endif %}
+                        </div>
+                        <h2 class="my-matches-group__title">
+                            <a href="{% url 'tournament_detail' slug=group.tournament.slug %}" class="my-matches-group__title-link">
+                                {{ group.tournament.name }}
+                            </a>
+                        </h2>
+                        <div class="my-matches-group__meta">
+                            {% if group.tournament.city %}
+                            <span>{{ group.tournament.city }}</span>
+                            {% endif %}
+                            {% if group.tournament.start_date %}
+                            <span>
+                                {{ group.tournament.start_date|date:"d.m.Y" }}{% if group.tournament.end_date %} – {{ group.tournament.end_date|date:"d.m.Y" }}{% endif %}
+                            </span>
+                            {% endif %}
+                            {% if group.nearest_deadline %}
+                            <span class="my-matches-group__deadline">Ближайший дедлайн: {{ group.nearest_deadline|date:"d.m.Y" }}</span>
+                            {% endif %}
+                        </div>
                     </div>
+                    <div class="my-matches-group__aside">
+                        <span class="my-matches-group__counter">Матчей: {{ group.total_count }}</span>
+                        <a href="{% url 'tournament_detail' slug=group.tournament.slug %}" class="my-matches-group__link">
+                            К турниру →
+                        </a>
+                    </div>
+                </header>
+
+                <div class="my-matches-cards">
+                    {% for match in group.matches %}
+                        {% include 'tournaments/_my_match_card.html' with match=match player=player %}
+                    {% endfor %}
                 </div>
-                <div class="text-secondary" style="font-size: var(--font-size-sm); margin-top: var(--spacing-sm);">
-                    Матчей спарринга с вашим участием: {{ sparring_match_count }}
+            </section>
+            {% endfor %}
+
+            {% if sparring_section.matches %}
+            <section class="my-matches-group my-matches-group--sparring" aria-label="Спарринги и личные встречи">
+                <header class="my-matches-group__header">
+                    <div class="my-matches-group__lead">
+                        <div class="my-matches-group__badges">
+                            <span class="my-matches-group__tag my-matches-group__tag--sparring">Спарринг</span>
+                            {% if sparring_section.pending_count %}
+                            <span class="my-matches-group__tag my-matches-group__tag--attention">Подтвердите счёт · {{ sparring_section.pending_count }}</span>
+                            {% endif %}
+                        </div>
+                        <h2 class="my-matches-group__title">Спарринги и личные встречи</h2>
+                        <div class="my-matches-group__meta">
+                            <span>Влияют на рейтинг FAN и личную статистику</span>
+                        </div>
+                    </div>
+                    <div class="my-matches-group__aside">
+                        <span class="my-matches-group__counter">Матчей: {{ sparring_section.total_count }}</span>
+                        <a href="{% url 'sparring_list' %}" class="my-matches-group__link">
+                            Найти спарринг →
+                        </a>
+                    </div>
+                </header>
+
+                <div class="my-matches-cards">
+                    {% for match in sparring_section.matches %}
+                        {% include 'tournaments/_my_match_card.html' with match=match player=player %}
+                    {% endfor %}
                 </div>
-                <div class="match-card-item__actions" style="margin-top: var(--spacing-md);">
-                    <a href="{% url 'my_matches' %}?sparring=1" class="btn btn-outline match-card-item__btn">Показать спарринги</a>
-                </div>
+            </section>
+            {% endif %}
+        </div>
+        {% else %}
+        <div class="my-matches-empty">
+            {% if search_query or status_filter or tournament_slug %}
+            <h2 class="my-matches-empty__title">По заданным фильтрам матчи не найдены</h2>
+            <p class="my-matches-empty__text">
+                Попробуйте изменить поисковый запрос или сбросить активные фильтры.
+            </p>
+            <div class="my-matches-empty__actions">
+                <a href="{{ reset_url }}" class="btn btn-primary my-match-btn">Показать все матчи</a>
             </div>
+            {% elif kind_filter == 'tournaments' %}
+            <h2 class="my-matches-empty__title">Турнирных матчей пока нет</h2>
+            <p class="my-matches-empty__text">
+                Запишитесь на подходящий турнир, чтобы матчи появились в этом разделе.
+            </p>
+            <div class="my-matches-empty__actions">
+                <a href="{% url 'tournament_list' %}" class="btn btn-primary my-match-btn">Выбрать турнир</a>
+                {% if total_sparring_matches %}
+                <a href="{{ reset_url }}" class="btn btn-outline my-match-btn">Показать все матчи ({{ total_all_matches }})</a>
+                {% endif %}
+            </div>
+            {% elif kind_filter == 'sparring' %}
+            <h2 class="my-matches-empty__title">Спарринговых матчей пока нет</h2>
+            <p class="my-matches-empty__text">
+                Создайте заявку или откликнитесь на приглашение, чтобы сыграть личную встречу.
+            </p>
+            <div class="my-matches-empty__actions">
+                <a href="{% url 'sparring_list' %}" class="btn btn-primary my-match-btn">Найти спарринг</a>
+                {% if total_tournament_matches %}
+                <a href="{{ reset_url }}" class="btn btn-outline my-match-btn">Показать все матчи ({{ total_all_matches }})</a>
+                {% endif %}
+            </div>
+            {% else %}
+            <h2 class="my-matches-empty__title">У вас пока нет матчей</h2>
+            <p class="my-matches-empty__text">
+                Как только вы запишетесь на турнир или договоритесь о спарринге, все встречи сразу появятся здесь.
+            </p>
+            <div class="my-matches-empty__actions">
+                <a href="{% url 'tournament_list' %}" class="btn btn-primary my-match-btn">Смотреть турниры</a>
+                <a href="{% url 'sparring_list' %}" class="btn btn-outline my-match-btn">Найти спарринг</a>
+            </div>
+            {% endif %}
         </div>
         {% endif %}
     </div>
-
-    {% elif matches %}
-    <div class="my-matches-grid">
-        {% for match in matches %}
-        <div class="card match-card-item">
-            <div class="card-body match-card-item__body">
-                <div class="match-meta">
-                    <div class="text-secondary" style="font-size: var(--font-size-sm);">
-                        {% if match.tournament %}
-                            {{ match.tournament.name }}{% if match.round_name %} · {{ match.round_name }}{% endif %}
-                        {% elif match.is_sparring %}
-                            Спарринг{% if match.is_doubles_sparring %} · Парный{% endif %}
-                        {% else %}
-                            Матч
-                        {% endif %}
-                    </div>
-                    <div style="font-size: var(--font-size-sm);">
-                        {% if match.deadline %}
-                            Дедлайн: {{ match.deadline|date:"d.m.Y" }}
-                        {% elif match.scheduled_datetime %}
-                            {{ match.scheduled_datetime|date:"d.m.Y H:i" }}
-                        {% else %}
-                            Дата не установлена
-                        {% endif %}
-                    </div>
-                </div>
-                <div class="match-players">
-                    <div class="match-player {% if match.team1 and match.winner_team == match.team1 or match.player1 and match.winner == match.player1 %}winner{% endif %}">
-                        <div style="display: flex; align-items: center; gap: var(--spacing-xs); flex-wrap: wrap;">
-                            <span class="player-name">{{ match.get_player1_display }}</span>
-                            {% include 'includes/match_fan_delta.html' with match=match is_side1=True %}
-                        </div>
-                        {% if match.team1 and match.winner_team == match.team1 or match.player1 and match.winner == match.player1 %}
-                            {% if match.status == 'completed' or match.status == 'walkover' %}
-                            <span class="win-badge">WIN</span>
-                            {% endif %}
-                        {% elif match.is_walkover_loss %}
-                            {% if match.team2 and match.winner_team == match.team2 or match.player2 and match.winner == match.player2 %}
-                            <span class="retired-badge">Rt.</span>
-                            {% endif %}
-                        {% endif %}
-                    </div>
-                    <div class="match-player {% if match.team2 and match.winner_team == match.team2 or match.player2 and match.winner == match.player2 %}winner{% endif %}">
-                        <div style="display: flex; align-items: center; gap: var(--spacing-xs); flex-wrap: wrap;">
-                            <span class="player-name">{{ match.get_player2_display }}</span>
-                            {% include 'includes/match_fan_delta.html' with match=match is_side1=False %}
-                        </div>
-                        {% if match.team2 and match.winner_team == match.team2 or match.player2 and match.winner == match.player2 %}
-                            {% if match.status == 'completed' or match.status == 'walkover' %}
-                            <span class="win-badge">WIN</span>
-                            {% endif %}
-                        {% elif match.is_walkover_loss %}
-                            {% if match.team1 and match.winner_team == match.team1 or match.player1 and match.winner == match.player1 %}
-                            <span class="retired-badge">Rt.</span>
-                            {% endif %}
-                        {% endif %}
-                    </div>
-                </div>
-
-                <div class="text-secondary" style="font-size: var(--font-size-sm);">
-                    {% if match.is_sparring_draw %}Ничья · {% else %}Текущий счёт: {% endif %}{{ match.score_display }}
-                </div>
-
-                <div class="match-card-item__actions">
-                    <span class="badge match-card-item__badge">{{ match.get_status_display }}</span>
-                    <a href="{% url 'match_detail' pk=match.pk %}" class="btn btn-outline match-card-item__btn">Подробнее</a>
-                </div>
-
-                {% if match.pending_proposals %}
-                {% for proposal in match.pending_proposals %}
-                <div class="match-proposal-card">
-                    <div class="match-proposal-card__body">
-                        <div class="match-proposal-card__text">
-                            <div><strong>{{ proposal.proposer }}</strong> предложил: {{ proposal.get_result_display }}</div>
-                            <div class="text-secondary match-proposal-card__score">
-                                Счёт по сетам:
-                                {% if proposal.player1_set1 is not None %} 1‑й сет {{ proposal.player1_set1 }}:{{ proposal.player2_set1 }}{% endif %}
-                                {% if proposal.player1_set2 is not None %} · 2‑й сет {{ proposal.player1_set2 }}:{{ proposal.player2_set2 }}{% endif %}
-                                {% if proposal.player1_set3 is not None %} · 3‑й сет {{ proposal.player1_set3 }}:{{ proposal.player2_set3 }}{% endif %}
-                            </div>
-                        </div>
-                        {% if proposal.proposer != player %}
-                        <div class="text-secondary" style="font-size: var(--font-size-sm); margin-bottom: var(--spacing-sm);">
-                            ⏰ У вас есть 3 часа на подтверждение. Если не ответите, результат будет подтверждён автоматически.
-                        </div>
-                        <form method="post" action="{% url 'confirm_proposal' proposal.pk %}" class="match-proposal-card__form">
-                            {% csrf_token %}
-                            <div class="match-proposal-card__form-row">
-                                <a href="{% url 'match_detail' pk=match.pk %}" class="btn btn-outline match-proposal-card__btn">Подробнее</a>
-                                <button type="submit" name="action" value="accept" class="btn btn-primary match-proposal-card__btn">Подтвердить</button>
-                                <button type="submit" name="action" value="reject" class="btn btn-ghost match-proposal-card__btn">Отклонить</button>
-                            </div>
-                        </form>
-                        {% else %}
-                        <span class="text-secondary match-proposal-card__waiting">Ожидание подтверждения (3 часа)</span>
-                        {% endif %}
-                    </div>
-                </div>
-                {% endfor %}
-                {% endif %}
-
-                {% if match.status != 'completed' and match.status != 'walkover' and not match.winner %}
-                {% if match.result_order_block_message %}
-                <p class="text-secondary" style="font-size: var(--font-size-sm); margin-top: var(--spacing-sm);">
-                    {{ match.result_order_block_message }}
-                </p>
-                {% elif not match.has_pending %}
-                <form method="post" action="{% url 'propose_result' match.pk %}">
-                    {% csrf_token %}
-                    <div class="form-group">
-                        <label class="form-label">{% if match.is_sparring %}Результат{% else %}Кто победил?{% endif %}</label>
-                        <select name="result" class="form-control">
-                            {% if match.is_sparring %}<option value="win">Сыграли — определить исход по счёту</option>{% else %}<option value="win">Я (мы) победил(и)</option>
-                            <option value="loss">Соперник победил</option>{% endif %}
-                            <option value="walkover_win">Техническая победа (соперник не вышел)</option>
-                            <option value="walkover_loss">Техническое поражение (мы не вышли)</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">Счёт по сетам</label>
-                        <p class="text-secondary" style="font-size: var(--font-size-sm); margin-bottom: var(--spacing-sm);">{% if match.is_sparring %}Введите фактический счёт, даже если время закончилось в середине сета. Для одного сета, например 6:4, оставьте остальные поля пустыми. При равенстве по сетам будет ничья без изменения рейтинга.{% else %}Укажите, сколько геймов выиграла каждая сторона в каждом сете. Например: 6:4, 6:3 — значит первый игрок выиграл первый сет 6–4 и второй 6–3. Третий сет заполняйте, если играли полный сет, супертай-брейк до 10 или тай-брейк до 7. Счёт 0:0 не принимается: если матч не состоялся, выберите неявку выше.{% endif %}</p>
-                        <div class="match-score-input">
-                            <div class="match-score-input__row match-score-input__header">
-                                <span class="match-score-input__label"></span>
-                                <span class="match-score-input__cell">1‑й сет (геймы)</span>
-                                <span class="match-score-input__cell">2‑й сет (геймы)</span>
-                                <span class="match-score-input__cell">3‑й сет (геймы)</span>
-                            </div>
-                            <div class="match-score-input__row">
-                                <span class="match-score-input__label">{{ match.get_player1_display }} — геймы</span>
-                                <input class="form-control match-score-input__cell" name="p1s1" inputmode="numeric" data-score-order="1" type="number" min="0" placeholder="0" title="Первый игрок (слева выше), 1-й сет">
-                                <input class="form-control match-score-input__cell" name="p1s2" inputmode="numeric" data-score-order="3" type="number" min="0" placeholder="0" title="Первый игрок, 2-й сет">
-                                <input class="form-control match-score-input__cell" name="p1s3" inputmode="numeric" data-score-order="5" type="number" min="0" placeholder="—" title="Первый игрок, 3-й сет (если был)">
-                            </div>
-                            <div class="match-score-input__row">
-                                <span class="match-score-input__label">{{ match.get_player2_display }} — геймы</span>
-                                <input class="form-control match-score-input__cell" name="p2s1" inputmode="numeric" data-score-order="2" type="number" min="0" placeholder="0" title="Второй игрок (справа выше), 1-й сет">
-                                <input class="form-control match-score-input__cell" name="p2s2" inputmode="numeric" data-score-order="4" type="number" min="0" placeholder="0" title="Второй игрок, 2-й сет">
-                                <input class="form-control match-score-input__cell" name="p2s3" inputmode="numeric" data-score-order="6" type="number" min="0" placeholder="—" title="Второй игрок, 3-й сет (если был)">
-                            </div>
-                        </div>
-                        {% if match.allows_nonstandard_result %}
-                        <div class="form-check" style="margin-top: var(--spacing-sm);">
-                            <input class="form-check-input" type="checkbox" name="nonstandard" id="match-nonstandard-{{ match.pk }}" value="on">
-                            <label class="form-check-label" for="match-nonstandard-{{ match.pk }}" style="font-size: var(--font-size-sm);">
-                                Нестандартный результат по договорённости: время истекло, счёт не доигран
-                            </label>
-                            <p class="text-secondary" style="font-size: var(--font-size-sm); margin: var(--spacing-xs) 0 0;">
-                                Отметьте, если матч остановлен по времени и сет не доигран (например, 6:1 3:1). Победитель берётся из поля «Кто победил?».
-                            </p>
-                        </div>
-                        {% endif %}
-                    </div>
-                    <button type="submit" class="btn btn-primary" style="margin-top: var(--spacing-md); width: 100%;">Отправить на подтверждение</button>
-                </form>
-                {% endif %}
-                {% else %}
-                <div class="text-secondary" style="font-size: var(--font-size-sm);">Матч завершён, изменение счёта недоступно.</div>
-                {% if match.rating_status and match.rating_status.can_rate and not match.rating_status.already_rated %}
-                <a href="{{ match.rating_status.rate_url }}" class="btn btn-ghost match-card-item__btn" style="margin-top: var(--spacing-sm); width: 100%;">Оценить соперника</a>
-                {% endif %}
-                {% endif %}
-            </div>
-        </div>
-        {% endfor %}
-    </div>
-    {% else %}
-    <p class="text-secondary">Матчи не найдены.</p>
-    {% endif %}
-</div>
+</section>
 {% endblock %}

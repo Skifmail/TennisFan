@@ -340,6 +340,182 @@ class MyMatchesOrderingTestCase(TestCase):
         self.assertLess(content.index(near), content.index(far))
 
 
+class MyMatchesGroupedDisplayTestCase(TestCase):
+    """Единый сгруппированный вывод турнирных матчей и спаррингов на /tournaments/my/."""
+
+    def setUp(self) -> None:
+        self.client = Client()
+        self.user = User.objects.create_user(
+            email="grouped-viewer@test.local",
+            password="testpass123",
+            first_name="Алексей",
+            last_name="Смирнов",
+        )
+        self.player = Player.objects.create(user=self.user)
+        self.tournament_opponent = Player.objects.create(
+            user=User.objects.create_user(
+                email="grouped-tour-op@test.local",
+                password="testpass123",
+                first_name="Иван",
+                last_name="Петров",
+            )
+        )
+        self.sparring_opponent = Player.objects.create(
+            user=User.objects.create_user(
+                email="grouped-spar-op@test.local",
+                password="testpass123",
+                first_name="Дмитрий",
+                last_name="Соколов",
+            )
+        )
+        self.client.force_login(self.user)
+
+    def test_sparring_only_user_sees_sparring_matches_immediately(self) -> None:
+        Match.objects.create(
+            match_type=Match.MatchType.SPARRING,
+            tournament=None,
+            player1=self.player,
+            player2=self.sparring_opponent,
+            status=Match.MatchStatus.SCHEDULED,
+        )
+
+        response = self.client.get(reverse("my_matches"), secure=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Спарринги и личные встречи")
+        self.assertContains(response, "Дмитрий Соколов")
+        self.assertNotContains(response, "Турниров с вашими матчами не найдено")
+
+    def test_mixed_matches_grouped_with_active_tournament_first(self) -> None:
+        completed_tournament = Tournament.objects.create(
+            name="Прошедший кубок",
+            slug="grouped-completed-cup",
+            city="Москва",
+            start_date=date.today() - timedelta(days=10),
+            format="round_robin",
+            status=TournamentStatus.COMPLETED,
+        )
+        active_tournament = Tournament.objects.create(
+            name="Активный кубок",
+            slug="grouped-active-cup",
+            city="Химки",
+            start_date=date.today(),
+            format="round_robin",
+            status=TournamentStatus.ACTIVE,
+        )
+        Match.objects.create(
+            tournament=completed_tournament,
+            player1=self.player,
+            player2=self.tournament_opponent,
+            status=Match.MatchStatus.COMPLETED,
+            winner=self.player,
+            player1_set1=6,
+            player2_set1=4,
+            player1_set2=6,
+            player2_set2=2,
+        )
+        Match.objects.create(
+            tournament=active_tournament,
+            player1=self.player,
+            player2=self.tournament_opponent,
+            status=Match.MatchStatus.SCHEDULED,
+            deadline=timezone.now() + timedelta(days=5),
+        )
+        Match.objects.create(
+            match_type=Match.MatchType.SPARRING,
+            tournament=None,
+            player1=self.player,
+            player2=self.sparring_opponent,
+            status=Match.MatchStatus.SCHEDULED,
+        )
+
+        response = self.client.get(reverse("my_matches"), secure=True)
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertContains(response, "Активный кубок")
+        self.assertContains(response, "Прошедший кубок")
+        self.assertContains(response, "Спарринги и личные встречи")
+        self.assertContains(response, "Дмитрий Соколов")
+        self.assertLess(
+            content.index("Активный кубок"),
+            content.index("Прошедший кубок"),
+        )
+
+    def test_filters_by_kind_status_search_and_legacy_sparring_param(self) -> None:
+        tournament = Tournament.objects.create(
+            name="Весенний турнир",
+            slug="grouped-spring-cup",
+            city="Одинцово",
+            start_date=date.today(),
+            format="round_robin",
+            status=TournamentStatus.ACTIVE,
+        )
+        Match.objects.create(
+            tournament=tournament,
+            player1=self.player,
+            player2=self.tournament_opponent,
+            status=Match.MatchStatus.COMPLETED,
+            winner=self.player,
+            player1_set1=6,
+            player2_set1=3,
+            player1_set2=6,
+            player2_set2=4,
+        )
+        Match.objects.create(
+            match_type=Match.MatchType.SPARRING,
+            tournament=None,
+            player1=self.player,
+            player2=self.sparring_opponent,
+            status=Match.MatchStatus.SCHEDULED,
+        )
+
+        tournaments_only = self.client.get(
+            reverse("my_matches"),
+            {"kind": "tournaments"},
+            secure=True,
+        )
+        self.assertEqual(tournaments_only.status_code, 200)
+        self.assertContains(tournaments_only, "Весенний турнир")
+        self.assertNotContains(tournaments_only, "Дмитрий Соколов")
+
+        sparring_legacy = self.client.get(
+            reverse("my_matches"),
+            {"sparring": "1"},
+            secure=True,
+        )
+        self.assertEqual(sparring_legacy.status_code, 200)
+        self.assertContains(sparring_legacy, "Дмитрий Соколов")
+        self.assertNotContains(sparring_legacy, "Весенний турнир")
+
+        active_only = self.client.get(
+            reverse("my_matches"),
+            {"status": "active"},
+            secure=True,
+        )
+        self.assertEqual(active_only.status_code, 200)
+        self.assertContains(active_only, "Дмитрий Соколов")
+        self.assertNotContains(active_only, "Весенний турнир")
+
+        completed_only = self.client.get(
+            reverse("my_matches"),
+            {"status": "completed"},
+            secure=True,
+        )
+        self.assertEqual(completed_only.status_code, 200)
+        self.assertContains(completed_only, "Весенний турнир")
+        self.assertNotContains(completed_only, "Дмитрий Соколов")
+
+        search_by_opponent = self.client.get(
+            reverse("my_matches"),
+            {"q": "соколов"},
+            secure=True,
+        )
+        self.assertEqual(search_by_opponent.status_code, 200)
+        self.assertContains(search_by_opponent, "Дмитрий Соколов")
+        self.assertNotContains(search_by_opponent, "Весенний турнир")
+
+
 class TournamentPublicListOrderingTestCase(TestCase):
     """Активные турниры выше предстоящих на главной и в /tournaments/."""
 
@@ -530,6 +706,47 @@ class MatchDetailPlayerActionsTestCase(TestCase):
         self.assertContains(response, "Сохранить результат")
         self.assertContains(response, "Неявка соперника")
         self.assertContains(response, "Моя неявка")
+
+    def test_cancelled_match_hides_result_form_and_blocks_submission(self) -> None:
+        """Для отменённого матча форма счёта скрыта, а отправка результата отклоняется."""
+        cancelled_sparring = Match.objects.create(
+            tournament=None,
+            match_type=Match.MatchType.SPARRING,
+            player1=self.player,
+            player2=self.opponent,
+            status=Match.MatchStatus.CANCELLED,
+            deadline=timezone.now() - timedelta(days=5),
+        )
+        propose_url = reverse("propose_result", kwargs={"pk": cancelled_sparring.pk})
+
+        for url in (
+            reverse("match_detail", kwargs={"pk": cancelled_sparring.pk}),
+            reverse("my_matches") + "?sparring=1",
+            reverse("my_sparring_matches"),
+        ):
+            response = self.client.get(url, secure=True)
+            self.assertEqual(response.status_code, 200)
+            self.assertNotContains(response, propose_url)
+            self.assertContains(response, "Матч отменён, внесение счёта недоступно.")
+
+        detail_response = self.client.get(
+            reverse("match_detail", kwargs={"pk": cancelled_sparring.pk}),
+            secure=True,
+        )
+        self.assertFalse(detail_response.context["can_submit_result"])
+        self.assertNotContains(detail_response, "обоим будет проставлен Walkover")
+
+        post_response = self.client.post(
+            propose_url,
+            {"result": "win", "p1s1": "6", "p2s1": "4"},
+            secure=True,
+            follow=True,
+        )
+        self.assertEqual(post_response.status_code, 200)
+        cancelled_sparring.refresh_from_db()
+        self.assertEqual(cancelled_sparring.status, Match.MatchStatus.CANCELLED)
+        self.assertIsNone(cancelled_sparring.winner)
+        self.assertContains(post_response, "Матч отменён, внесение счёта недоступно.")
 
 
 @override_settings(

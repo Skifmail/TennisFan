@@ -11899,6 +11899,1112 @@ a.match-details-value__lead:hover {
     }
 }
 
+/* ==========================================================================
+   Страница «Мои матчи» (/tournaments/my/) — современный макет
+   ========================================================================== */
+.my-matches-page {
+    --mm-ease: cubic-bezier(0.23, 1, 0.32, 1);
+    --mm-line: rgb(166 130 74 / 22%);
+    --mm-line-strong: rgb(166 130 74 / 46%);
+    --mm-glass: linear-gradient(155deg, rgb(16 42 32 / 80%) 0%, rgb(6 24 17 / 90%) 100%);
+    --mm-card-bg: linear-gradient(155deg, rgb(13 36 27 / 86%) 0%, rgb(5 20 14 / 94%) 100%);
+    --mm-glass-edge: inset 0 1px 0 rgb(255 255 255 / 6%);
+
+    padding: clamp(1.5rem, 3vw, 2.75rem) 0 clamp(2.5rem, 5vw, 4rem);
+}
+
+.my-matches-page__container {
+    max-width: 1240px;
+}
+
+/* Шапка страницы и компактные метрики */
+.my-matches-masthead {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1.5rem 2.5rem;
+    margin-bottom: clamp(1.5rem, 2.6vw, 2rem);
+}
+
+.my-matches-masthead__copy {
+    flex: 1 1 24rem;
+    max-width: 40rem;
+    min-width: 0;
+}
+
+.my-matches-masthead__eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin: 0 0 0.75rem;
+    color: rgb(224 232 226 / 70%);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+}
+
+.my-matches-masthead__eyebrow::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--color-primary);
+    box-shadow: 0 0 10px rgb(166 130 74 / 70%);
+}
+
+.my-matches-masthead__title {
+    margin: 0 0 0.65rem;
+    color: var(--color-primary);
+    font-family: var(--font-heading);
+    font-size: clamp(1.85rem, 3.4vw, 2.75rem);
+    font-weight: 600;
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+    text-transform: none;
+    text-wrap: balance;
+}
+
+.my-matches-masthead__lede {
+    margin: 0;
+    color: rgb(232 238 232 / 80%);
+    font-size: clamp(0.9375rem, 1.1vw, 1.02rem);
+    line-height: 1.55;
+    text-wrap: pretty;
+}
+
+.my-matches-masthead__back {
+    display: inline-block;
+    margin-left: 0.45rem;
+    color: var(--color-primary);
+    font-weight: 600;
+    text-decoration: none;
+    transition: color 160ms var(--mm-ease);
+}
+
+.my-matches-masthead__back:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 3px;
+    border-radius: 4px;
+}
+
+.my-matches-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(4.75rem, 1fr));
+    gap: 0.6rem;
+    flex: 0 1 auto;
+}
+
+.my-matches-stat {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2rem;
+    min-width: 5.25rem;
+    padding: 0.75rem 0.9rem;
+    background: var(--mm-glass);
+    border: 1px solid var(--mm-line);
+    border-radius: 16px;
+    box-shadow: var(--mm-glass-edge), 0 10px 24px rgb(0 0 0 / 16%);
+    backdrop-filter: blur(14px);
+}
+
+.my-matches-stat--accent {
+    border-color: var(--mm-line-strong);
+    background: linear-gradient(155deg, rgb(42 48 26 / 65%) 0%, rgb(12 28 20 / 90%) 100%);
+}
+
+.my-matches-stat__value {
+    color: #f3f6f4;
+    font-family: var(--font-heading);
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+
+.my-matches-stat--accent .my-matches-stat__value {
+    color: #e3c284;
+}
+
+.my-matches-stat__label {
+    color: rgb(224 232 226 / 64%);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+/* Панель фильтров и поиска: строгое выравнивание по одной линии */
+.my-matches-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    margin-bottom: clamp(1.75rem, 3vw, 2.25rem);
+    padding: clamp(0.9rem, 1.8vw, 1.2rem);
+    background: var(--mm-glass);
+    border: 1px solid var(--mm-line);
+    border-radius: 20px;
+    box-shadow: var(--mm-glass-edge), 0 16px 38px rgb(0 0 0 / 18%);
+    backdrop-filter: blur(16px) saturate(130%);
+}
+
+.my-matches-toolbar__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+}
+
+.my-matches-segments {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    background: rgb(2 17 11 / 62%);
+    border: 1px solid rgb(255 255 255 / 8%);
+    border-radius: 13px;
+}
+
+.my-matches-segment {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 36px;
+    padding: 0 0.9rem;
+    border-radius: 9px;
+    color: rgb(232 238 232 / 76%);
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    transition:
+        background-color 160ms var(--mm-ease),
+        color 160ms var(--mm-ease),
+        transform 140ms var(--mm-ease);
+}
+
+.my-matches-segment:active {
+    transform: scale(0.97);
+}
+
+.my-matches-segment.is-active {
+    background: var(--color-primary);
+    color: #061811;
+    box-shadow: 0 2px 10px rgb(166 130 74 / 28%);
+}
+
+.my-matches-segment__count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.35rem;
+    height: 1.25rem;
+    padding: 0 0.35rem;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 10%);
+    color: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.my-matches-segment.is-active .my-matches-segment__count {
+    background: rgb(6 24 17 / 18%);
+    color: #061811;
+}
+
+.my-matches-status-pills {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.my-matches-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 36px;
+    padding: 0 0.85rem;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 4%);
+    border: 1px solid rgb(255 255 255 / 10%);
+    color: rgb(232 238 232 / 74%);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    transition:
+        background-color 160ms var(--mm-ease),
+        border-color 160ms var(--mm-ease),
+        color 160ms var(--mm-ease),
+        transform 140ms var(--mm-ease);
+}
+
+.my-matches-pill:active {
+    transform: scale(0.97);
+}
+
+.my-matches-pill.is-active {
+    background: rgb(166 130 74 / 16%);
+    border-color: var(--mm-line-strong);
+    color: #e6c688;
+}
+
+.my-matches-pill__count {
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.78;
+}
+
+.my-matches-search {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    margin: 0;
+}
+
+.my-matches-search__field {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.my-matches-search__icon {
+    position: absolute;
+    left: 0.9rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: rgb(224 232 226 / 52%);
+    pointer-events: none;
+}
+
+.my-matches-search__input {
+    display: block;
+    width: 100%;
+    height: 44px;
+    padding: 0 1rem 0 2.6rem;
+    background: rgb(3 22 15 / 62%);
+    border: 1px solid rgb(255 255 255 / 12%);
+    border-radius: 12px;
+    color: #f1f5f2;
+    font-size: 0.9375rem;
+    line-height: 1.25;
+    box-sizing: border-box;
+    transition:
+        border-color 160ms var(--mm-ease),
+        background-color 160ms var(--mm-ease),
+        box-shadow 160ms var(--mm-ease);
+}
+
+.my-matches-search__input::placeholder {
+    color: rgb(224 232 226 / 48%);
+}
+
+.my-matches-search__input:focus {
+    outline: none;
+    border-color: var(--mm-line-strong);
+    background: rgb(4 26 18 / 80%);
+    box-shadow: 0 0 0 3px rgb(166 130 74 / 16%);
+}
+
+.my-matches-search__actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+}
+
+.my-matches-search__submit,
+.my-matches-search__reset {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 44px;
+    padding: 0 1.2rem;
+    border-radius: 12px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+    box-sizing: border-box;
+    transition:
+        background-color 160ms var(--mm-ease),
+        border-color 160ms var(--mm-ease),
+        color 160ms var(--mm-ease),
+        transform 140ms var(--mm-ease);
+}
+
+.my-matches-search__submit {
+    background: rgb(166 130 74 / 18%);
+    border: 1px solid var(--mm-line-strong);
+    color: #e6c688;
+}
+
+.my-matches-search__reset {
+    background: transparent;
+    border: 1px solid rgb(255 255 255 / 12%);
+    color: rgb(232 238 232 / 78%);
+}
+
+.my-matches-search__submit:active,
+.my-matches-search__reset:active {
+    transform: scale(0.97);
+}
+
+/* Секции турниров и спаррингов */
+.my-matches-sections {
+    display: flex;
+    flex-direction: column;
+    gap: clamp(1.75rem, 3.2vw, 2.5rem);
+}
+
+.my-matches-group {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.my-matches-group__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.75rem 1.25rem;
+    padding-bottom: 0.85rem;
+    border-bottom: 1px solid rgb(255 255 255 / 10%);
+}
+
+.my-matches-group__lead {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.my-matches-group__badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.my-matches-group__tag {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 0.6rem;
+    border-radius: 999px;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.my-matches-group__tag--tournament {
+    background: rgb(166 130 74 / 16%);
+    border: 1px solid rgb(166 130 74 / 36%);
+    color: #e4c180;
+}
+
+.my-matches-group__tag--sparring {
+    background: rgb(34 197 94 / 12%);
+    border: 1px solid rgb(34 197 94 / 32%);
+    color: #6ee7b7;
+}
+
+.my-matches-group__tag--attention {
+    background: rgb(245 158 11 / 16%);
+    border: 1px solid rgb(245 158 11 / 42%);
+    color: #fbbf24;
+}
+
+.my-matches-group__title {
+    margin: 0;
+    color: #f3f6f4;
+    font-family: var(--font-heading);
+    font-size: clamp(1.1rem, 1.65vw, 1.4rem);
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+}
+
+.my-matches-group__title-link {
+    color: inherit;
+    text-decoration: none;
+    transition: color 160ms var(--mm-ease);
+}
+
+.my-matches-group__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.9rem;
+    color: rgb(224 232 226 / 68%);
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.my-matches-group__deadline {
+    color: #e0bd7b;
+    font-weight: 500;
+}
+
+.my-matches-group__aside {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    flex-shrink: 0;
+}
+
+.my-matches-group__counter {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 5%);
+    border: 1px solid rgb(255 255 255 / 10%);
+    color: rgb(232 238 232 / 84%);
+    font-size: 0.78rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.my-matches-group__link {
+    color: var(--color-primary);
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color 160ms var(--mm-ease);
+}
+
+/* Сетка карточек матчей: 2 просторные колонки на десктопе */
+.my-matches-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: start;
+}
+
+/* Карточка матча */
+.my-match-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    padding: 1.15rem 1.25rem;
+    background: var(--mm-card-bg);
+    border: 1px solid var(--mm-line);
+    border-radius: 18px;
+    box-shadow: var(--mm-glass-edge), 0 12px 28px rgb(0 0 0 / 16%);
+    transition:
+        transform 180ms var(--mm-ease),
+        border-color 180ms var(--mm-ease),
+        box-shadow 180ms var(--mm-ease);
+}
+
+.my-match-card--attention {
+    border-color: rgb(245 158 11 / 52%);
+    box-shadow: var(--mm-glass-edge), 0 12px 28px rgb(245 158 11 / 10%);
+}
+
+.my-match-card__top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+}
+
+.my-match-card__context {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    min-width: 0;
+}
+
+.my-match-card__kind {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.18rem 0.55rem;
+    border-radius: 7px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.my-match-card__kind--tournament {
+    background: rgb(166 130 74 / 12%);
+    color: #dfc084;
+}
+
+.my-match-card__kind--sparring {
+    background: rgb(34 197 94 / 12%);
+    color: #7ee8b9;
+}
+
+.my-match-card__meta-text {
+    color: rgb(224 232 226 / 62%);
+    font-size: 0.8rem;
+}
+
+.my-match-card__top-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.my-match-card__date {
+    color: rgb(224 232 226 / 72%);
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.my-match-status {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+    background: rgb(255 255 255 / 7%);
+    border: 1px solid rgb(255 255 255 / 12%);
+    color: rgb(232 238 232 / 86%);
+}
+
+.my-match-status--scheduled {
+    background: rgb(59 130 246 / 14%);
+    border-color: rgb(59 130 246 / 32%);
+    color: #93c5fd;
+}
+
+.my-match-status--in_progress {
+    background: rgb(245 158 11 / 14%);
+    border-color: rgb(245 158 11 / 36%);
+    color: #fbbf24;
+}
+
+.my-match-status--completed {
+    background: rgb(34 197 94 / 14%);
+    border-color: rgb(34 197 94 / 32%);
+    color: #4ade80;
+}
+
+.my-match-status--walkover {
+    background: rgb(148 163 184 / 14%);
+    border-color: rgb(148 163 184 / 30%);
+    color: #cbd5e1;
+}
+
+.my-match-status--cancelled {
+    background: rgb(239 68 68 / 14%);
+    border-color: rgb(239 68 68 / 32%);
+    color: #fca5a5;
+}
+
+/* Табло игроков */
+.my-match-card__scoreboard {
+    display: flex;
+    flex-direction: column;
+    background: rgb(2 16 11 / 52%);
+    border: 1px solid rgb(255 255 255 / 7%);
+    border-radius: 13px;
+    overflow: hidden;
+}
+
+.my-match-card__player-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.68rem 0.9rem;
+    color: rgb(236 241 236 / 90%);
+}
+
+.my-match-card__player-row + .my-match-card__player-row {
+    border-top: 1px solid rgb(255 255 255 / 7%);
+}
+
+.my-match-card__player-row.is-me {
+    background: rgb(166 130 74 / 7%);
+}
+
+.my-match-card__player-row.is-winner .my-match-card__player-name {
+    color: #e6c688;
+    font-weight: 700;
+}
+
+.my-match-card__player-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    min-width: 0;
+}
+
+.my-match-card__player-name {
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+.my-match-card__you-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.08rem 0.42rem;
+    border-radius: 6px;
+    background: rgb(166 130 74 / 20%);
+    border: 1px solid rgb(166 130 74 / 36%);
+    color: #e4c180;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.my-match-card__player-badges {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+}
+
+/* Полоса счёта */
+.my-match-card__score-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.55rem 0.85rem;
+    border-radius: 10px;
+    background: rgb(255 255 255 / 3%);
+    border: 1px solid rgb(255 255 255 / 6%);
+    font-size: 0.85rem;
+}
+
+.my-match-card__score-label {
+    color: rgb(224 232 226 / 62%);
+    font-weight: 500;
+}
+
+.my-match-card__score-value {
+    color: #f3f6f4;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+/* Блок предложения результата */
+.my-match-proposal {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.85rem 0.95rem;
+    border-radius: 13px;
+    background: rgb(245 158 11 / 8%);
+    border: 1px solid rgb(245 158 11 / 32%);
+    font-size: 0.85rem;
+}
+
+.my-match-proposal__head {
+    color: #f5f7f5;
+    line-height: 1.35;
+}
+
+.my-match-proposal__sets {
+    color: #e6c688;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.my-match-proposal__hint,
+.my-match-proposal__waiting {
+    margin: 0;
+    color: rgb(232 238 232 / 72%);
+    font-size: 0.8rem;
+    line-height: 1.45;
+}
+
+.my-match-proposal__form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.2rem 0 0;
+}
+
+.my-match-card__notice {
+    padding: 0.7rem 0.85rem;
+    border-radius: 11px;
+    background: rgb(166 130 74 / 10%);
+    border: 1px solid rgb(166 130 74 / 26%);
+    color: rgb(232 238 232 / 80%);
+    font-size: 0.82rem;
+    line-height: 1.45;
+}
+
+/* Раскрывающаяся форма ввода результата */
+.my-match-score-disclosure {
+    border-radius: 13px;
+    background: rgb(2 17 11 / 48%);
+    border: 1px solid rgb(166 130 74 / 24%);
+    overflow: hidden;
+}
+
+.my-match-score-disclosure__trigger {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.7rem 0.95rem;
+    color: #e6c688;
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    transition:
+        background-color 160ms var(--mm-ease),
+        color 160ms var(--mm-ease),
+        transform 140ms var(--mm-ease);
+}
+
+.my-match-score-disclosure__trigger::-webkit-details-marker {
+    display: none;
+}
+
+.my-match-score-disclosure__trigger:active {
+    transform: scale(0.99);
+}
+
+.my-match-score-disclosure__chevron {
+    flex-shrink: 0;
+    transition: transform 200ms var(--mm-ease);
+}
+
+.my-match-score-disclosure[open] .my-match-score-disclosure__trigger {
+    border-bottom: 1px solid rgb(255 255 255 / 8%);
+    background: rgb(166 130 74 / 10%);
+}
+
+.my-match-score-disclosure[open] .my-match-score-disclosure__chevron {
+    transform: rotate(180deg);
+}
+
+.my-match-score-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 0.95rem;
+}
+
+.my-match-score-form__field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.my-match-score-form__label {
+    color: rgb(232 238 232 / 86%);
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.my-match-score-form__select.form-control {
+    height: 42px;
+    padding: 0 2.25rem 0 0.8rem;
+    font-size: 0.875rem;
+    background-color: rgb(4 26 18 / 88%);
+    border-color: rgb(255 255 255 / 14%);
+    border-radius: 10px;
+}
+
+.my-match-score-form__hint {
+    margin: 0 0 0.25rem;
+    color: rgb(224 232 226 / 64%);
+    font-size: 0.78rem;
+    line-height: 1.45;
+}
+
+.my-match-score-form__check {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    margin-top: 0.35rem;
+    cursor: pointer;
+    color: rgb(232 238 232 / 86%);
+    font-size: 0.8rem;
+    line-height: 1.4;
+}
+
+.my-match-score-form__check small {
+    display: block;
+    margin-top: 0.15rem;
+    color: rgb(224 232 226 / 60%);
+    font-size: 0.75rem;
+}
+
+.my-match-score-form__checkbox {
+    width: 1rem;
+    height: 1rem;
+    margin-top: 0.15rem;
+    flex-shrink: 0;
+    accent-color: var(--color-primary);
+    cursor: pointer;
+}
+
+.my-match-score-form__submit {
+    width: 100%;
+    height: 42px;
+    border-radius: 10px;
+    color: #061811;
+    transition:
+        background-color 160ms var(--mm-ease),
+        box-shadow 160ms var(--mm-ease),
+        transform 140ms var(--mm-ease);
+}
+
+.my-match-score-form__submit:active {
+    transform: scale(0.97);
+}
+
+/* Подвал карточки */
+.my-match-card__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid rgb(255 255 255 / 7%);
+}
+
+.my-match-card__footer-left {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.my-match-card__footer-note {
+    color: rgb(224 232 226 / 54%);
+    font-size: 0.78rem;
+}
+
+.my-match-card__detail-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    color: var(--color-primary);
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    transition:
+        color 160ms var(--mm-ease),
+        transform 140ms var(--mm-ease);
+}
+
+.my-match-card__detail-link:active {
+    transform: scale(0.97);
+}
+
+.my-match-btn {
+    border-radius: 10px;
+    transition:
+        background-color 160ms var(--mm-ease),
+        border-color 160ms var(--mm-ease),
+        color 160ms var(--mm-ease),
+        transform 140ms var(--mm-ease);
+}
+
+.my-match-btn:active {
+    transform: scale(0.97);
+}
+
+.my-match-btn.btn-primary {
+    color: #061811;
+}
+
+.my-match-btn--sm {
+    min-height: 32px;
+    padding: 0.3rem 0.75rem;
+    font-size: 0.8rem;
+}
+
+/* Пустое состояние */
+.my-matches-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
+    padding: clamp(2.25rem, 5vw, 3.75rem) 1.5rem;
+    text-align: center;
+    background: var(--mm-glass);
+    border: 1px dashed var(--mm-line-strong);
+    border-radius: 22px;
+    box-shadow: var(--mm-glass-edge);
+}
+
+.my-matches-empty__title {
+    margin: 0;
+    color: #f3f6f4;
+    font-family: var(--font-heading);
+    font-size: clamp(1.1rem, 1.8vw, 1.35rem);
+    font-weight: 600;
+}
+
+.my-matches-empty__text {
+    margin: 0;
+    max-width: 34rem;
+    color: rgb(224 232 226 / 72%);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+}
+
+.my-matches-empty__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.65rem;
+    margin-top: 0.5rem;
+}
+
+/* Ховер-эффекты только на устройствах с точным курсором */
+@media (hover: hover) and (pointer: fine) {
+    .my-matches-masthead__back:hover,
+    .my-matches-group__title-link:hover,
+    .my-matches-group__link:hover,
+    .my-match-card__detail-link:hover {
+        color: #ebd097;
+    }
+
+    .my-matches-segment:not(.is-active):hover {
+        background: rgb(255 255 255 / 7%);
+        color: #f3f6f4;
+    }
+
+    .my-matches-pill:not(.is-active):hover {
+        border-color: rgb(255 255 255 / 22%);
+        color: #f3f6f4;
+    }
+
+    .my-matches-search__input:hover {
+        border-color: rgb(255 255 255 / 22%);
+    }
+
+    .my-matches-search__submit:hover {
+        background: var(--color-primary);
+        border-color: var(--color-primary);
+        color: #061811;
+    }
+
+    .my-matches-search__reset:hover {
+        border-color: rgb(255 255 255 / 28%);
+        color: #f3f6f4;
+    }
+
+    .my-match-card:hover {
+        transform: translateY(-2px);
+        border-color: var(--mm-line-strong);
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%), 0 18px 36px rgb(0 0 0 / 26%);
+    }
+
+    .my-match-score-disclosure__trigger:hover {
+        background: rgb(166 130 74 / 12%);
+        color: #f2d79c;
+    }
+}
+
+/* Адаптив */
+@media (width <= 900px) {
+    .my-matches-cards {
+        grid-template-columns: 1fr;
+    }
+
+    .my-matches-stats {
+        width: 100%;
+    }
+}
+
+@media (width <= 640px) {
+    .my-matches-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .my-matches-segments,
+    .my-matches-status-pills {
+        width: 100%;
+    }
+
+    .my-matches-segment {
+        flex: 1 1 auto;
+        justify-content: center;
+        padding: 0 0.65rem;
+        font-size: 0.8125rem;
+    }
+
+    .my-matches-search {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .my-matches-search__actions {
+        width: 100%;
+    }
+
+    .my-matches-search__submit,
+    .my-matches-search__reset {
+        flex: 1 1 auto;
+    }
+
+    .my-match-card {
+        padding: 1rem;
+    }
+
+    .my-match-proposal__form .my-match-btn {
+        flex: 1 1 auto;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .my-matches-segment,
+    .my-matches-pill,
+    .my-matches-search__input,
+    .my-matches-search__submit,
+    .my-matches-search__reset,
+    .my-match-card,
+    .my-match-score-disclosure__trigger,
+    .my-match-score-disclosure__chevron,
+    .my-match-score-form__submit,
+    .my-match-card__detail-link,
+    .my-match-btn {
+        transition-duration: 0.01ms;
+    }
+
+    .my-match-card:hover,
+    .my-matches-segment:active,
+    .my-matches-pill:active,
+    .my-matches-search__submit:active,
+    .my-matches-search__reset:active,
+    .my-match-score-form__submit:active,
+    .my-match-card__detail-link:active,
+    .my-match-btn:active {
+        transform: none;
+    }
+}
+
 /* END matches.css */
 
 /* BEGIN contacts.css */

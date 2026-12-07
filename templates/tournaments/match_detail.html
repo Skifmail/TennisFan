@@ -22,7 +22,7 @@
                 <p class="text-muted mt-2">
                     {% if match.deadline %}Дедлайн: {{ match.deadline|date:"d.m.Y" }}{% elif match.scheduled_datetime %}{{ match.scheduled_datetime|date:"d.m.Y H:i" }}{% else %}—{% endif %}
                 </p>
-                {% if match.deadline and match.status != 'completed' and match.status != 'walkover' %}
+                {% if match.deadline and match.status != 'completed' and match.status != 'walkover' and match.status != 'cancelled' %}
                 <p class="text-muted mt-1" style="font-size: var(--font-size-sm);">
                     Если матч не сыгран до дедлайна, обоим будет проставлен Walkover (неявка: −40 очков каждому). Администратор сможет изменить стороны и штраф.
                 </p>
@@ -216,6 +216,8 @@
                         </div>
                         <button type="submit" class="btn btn-primary">Сохранить результат</button>
                     </form>
+                    {% elif match.status == 'cancelled' %}
+                    <p class="text-secondary mb-0">Матч отменён, внесение счёта недоступно.</p>
                     {% else %}
                     <p class="text-secondary mb-0">Сейчас действие игрока недоступно.</p>
                     {% endif %}

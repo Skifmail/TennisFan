@@ -29,6 +29,7 @@ from django.http import (
 )
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST, require_safe
 from loguru import logger as log
@@ -50,7 +51,15 @@ from apps.clubs.plan_services import (
 from apps.clubs.services import get_fee_status_for_member, user_can_manage_club
 from apps.core.decorators import require_filled_profile
 from apps.core.geo import region_to_slug, should_show_moscow_geo_fields
-from apps.core.home_city_counters import TOURNAMENTS_SEEN_COOKIE, mark_list_seen
+from apps.core.home_city_counters import (
+    ACTIVE_TOURNAMENT_STATUSES,
+    NEW_FILTER_PARAM,
+    TOURNAMENTS_SEEN_COOKIE,
+    is_new_filter_enabled,
+    is_new_item,
+    mark_list_seen,
+    new_items_cutoff,
+)
 from apps.core.metrika import (
     TOURNAMENT_PAYMENT_STARTED,
     TOURNAMENT_REGISTRATION_SUCCESS,
@@ -458,10 +467,18 @@ def tournament_list(
         status = str(TournamentStatus.COMPLETED)
     else:
         status = request.GET.get("status") or ""
+    new_only = (not archive) and is_new_filter_enabled(
+        request.GET.get(NEW_FILTER_PARAM)
+    )
     club_filter = (request.GET.get("club") or "").strip()
     from apps.core.sports import Sport, parse_sport_filter
 
-    sport_filter = parse_sport_filter(request.GET.get("sport"))
+    sport_filter = parse_sport_filter(
+        request.GET.get("sport"),
+        default="all" if new_only else "tennis",
+    )
+    now = timezone.now()
+    new_cutoff = new_items_cutoff(now=now)
 
     # Турниры платформы и клубов (клубные — с отдельным CTA «Вступить в клуб»).
     tournaments = (
@@ -500,6 +517,10 @@ def tournament_list(
         ).distinct()
     if status:
         tournaments = tournaments.filter(status=status)
+    elif new_only:
+        tournaments = tournaments.filter(status__in=ACTIVE_TOURNAMENT_STATUSES)
+    if new_only:
+        tournaments = tournaments.filter(created_at__gte=new_cutoff)
     if sport_filter != "all":
         tournaments = tournaments.filter(sport=sport_filter)
     if club_filter == CLUB_FILTER_PLATFORM:
@@ -573,11 +594,17 @@ def tournament_list(
         is_archive=archive,
         club_filter=club_filter,
         club_choices=club_choices,
+        is_new_only=new_only,
     )
 
     from apps.tournaments.platform_home import get_tournament_public_status_label
 
     for tournament in tournaments_page_list:
+        tournament.is_new = bool(
+            not archive
+            and tournament.status in ACTIVE_TOURNAMENT_STATUSES
+            and is_new_item(tournament.created_at, now=now)
+        )
         tournament.card_action_label = "Записаться"
         tournament.card_action_url = None
         tournament.card_action_is_primary = False
@@ -757,6 +784,8 @@ def tournament_list(
         "sport_choices": Sport.choices,
         "filter_chips": filter_chips,
         "is_archive": archive,
+        "is_new_only": new_only,
+        "all_tournaments_url": reverse("tournament_list"),
         "yandex_maps_api_key": getattr(settings, "YANDEX_MAPS_API_KEY", "") or "",
         "tournament_map_url": (f"{reverse('tournament_map')}?{urlencode(map_query)}"),
         "sparring_map_url": reverse("sparring_map"),

@@ -1,11 +1,12 @@
 """Общая лента спаррингов: свой город, расстояние и выбор формата."""
 
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 from pytest_mock import MockerFixture
 
 from apps.core.home_city_counters import build_home_city_counters
@@ -442,3 +443,65 @@ def test_feed_when_radius_selected_should_filter_juniors_too(
     response = client.get(reverse("sparring_list"), {"nearby": 25}, secure=True)
 
     assert [row.request for row in response.context["feed_page"]] == [local]
+
+
+def test_feed_new_filter_shows_only_last_seven_days_in_proximity_order(
+    client: Client,
+    viewer: Player,
+) -> None:
+    """Режим ?new=1 показывает только новые заявки за 7 дней в порядке близости."""
+    old_cutoff = timezone.now() - timedelta(days=10)
+    old_single = _single(viewer, viewer.city, description="старая одиночная")
+    SparringRequest.objects.filter(pk=old_single.pk).update(created_at=old_cutoff)
+    old_double = _double(viewer, viewer.city)
+    DoublesMatchRequest.objects.filter(pk=old_double.pk).update(created_at=old_cutoff)
+    old_junior = _junior(viewer.user, viewer.city)
+    JuniorSparringRequest.objects.filter(pk=old_junior.pk).update(created_at=old_cutoff)
+
+    new_far = _single(viewer, "Дальний город", description="новая дальняя")
+    new_near_padel = _double(viewer, "Ближний город")
+    DoublesMatchRequest.objects.filter(pk=new_near_padel.pk).update(sport="padel")
+    new_local = _single(viewer, viewer.city, description="новая рядом")
+
+    response = client.get(reverse("sparring_list"), {"new": "1"}, secure=True)
+
+    assert response.status_code == 200
+    assert response.context["is_new_only"] is True
+    entries = list(response.context["feed_page"])
+    assert [row.request for row in entries] == [new_local, new_near_padel, new_far]
+    assert all(row.is_new for row in entries)
+    html = response.content.decode()
+    assert "Все спарринги" in html
+    assert f'href="{reverse("sparring_list")}"' in html
+    assert "sparring-card--new" in html
+    assert "sparring-flag--new" in html
+    assert "старая одиночная" not in html
+    assert (
+        html.index("Рядом с вами")
+        < html.index("новая рядом")
+        < html.index("В других городах")
+        < html.index("новая дальняя")
+    )
+
+
+def test_feed_full_list_highlights_only_recent_entries(
+    client: Client,
+    viewer: Player,
+) -> None:
+    """В общем списке новые заявки за 7 дней выделены, а более старые — нет."""
+    old_single = _single(viewer, viewer.city, description="старая заявка")
+    SparringRequest.objects.filter(pk=old_single.pk).update(
+        created_at=timezone.now() - timedelta(days=10)
+    )
+    new_single = _single(viewer, viewer.city, description="свежая заявка")
+
+    response = client.get(reverse("sparring_list"), secure=True)
+
+    assert response.status_code == 200
+    assert response.context["is_new_only"] is False
+    by_pk = {row.request.pk: row for row in response.context["feed_page"]}
+    assert by_pk[new_single.pk].is_new is True
+    assert by_pk[old_single.pk].is_new is False
+    html = response.content.decode()
+    assert "catalog-new-banner" not in html
+    assert html.count("sparring-flag--new") == 1

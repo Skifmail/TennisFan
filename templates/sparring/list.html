@@ -1,13 +1,13 @@
 {% extends 'base.html' %}
 {% load static skill_tags %}
 
-{% block title %}Спарринг{% endblock %}
+{% block title %}{% if is_new_only %}Новые спарринги{% else %}Спарринг{% endif %}{% endblock %}
 
 {% block content %}
 <div class="container">
     <div class="page-header sparring-page-header">
         <div class="sparring-page-header__title-row">
-            <h1 class="page-title">Спарринг</h1>
+            <h1 class="page-title">{% if is_new_only %}Новые спарринги{% else %}Спарринг{% endif %}</h1>
             <button
                 type="button"
                 class="sparring-help__trigger" data-help-trigger
@@ -16,8 +16,17 @@
                 aria-label="Справка по спаррингам"
             ><span aria-hidden="true">?</span></button>
         </div>
-        <p class="page-subtitle">Найдите партнёра для игры</p>
+        <p class="page-subtitle">{% if is_new_only %}Заявки на спарринг, добавленные за последние 7 дней{% else %}Найдите партнёра для игры{% endif %}</p>
     </div>
+    {% if is_new_only %}
+    <div class="catalog-new-banner" role="region" aria-label="Режим новых спаррингов">
+        <div class="catalog-new-banner__info">
+            <span class="catalog-new-banner__badge">НОВЫЕ · 7 ДНЕЙ</span>
+            <p class="catalog-new-banner__text">Показаны спарринги, добавленные за последние 7 дней.</p>
+        </div>
+        <a href="{{ all_sparrings_url }}" class="btn btn-primary catalog-new-banner__btn">Все спарринги</a>
+    </div>
+    {% endif %}
     <section class="sparring-compact" aria-label="Поиск и действия спарринга">
         <nav class="sparring-compact__row" aria-label="Вид спорта и форматы">
             {% for option in sport_navigation %}
@@ -27,6 +36,7 @@
                 <summary class="sparring-compact__control" aria-label="Выбрать форматы">{{ format_summary }}</summary>
                 <form method="get" class="sparring-compact__popover sparring-compact__format-form" aria-label="Форматы спарринга">
                     <input type="hidden" name="sport" value="{{ current_sport }}">
+                    {% if is_new_only %}<input type="hidden" name="new" value="1">{% endif %}
                     {% if current_city %}<input type="hidden" name="city" value="{{ current_city }}">{% endif %}
                     {% if selected_level %}<input type="hidden" name="level" value="{{ selected_level }}">{% endif %}
                     {% if current_preferred_gender %}<input type="hidden" name="preferred_gender" value="{{ current_preferred_gender }}">{% endif %}
@@ -45,6 +55,7 @@
                 <summary class="sparring-compact__control">Фильтры{% if active_filter_count %}<span class="sparring-compact__badge" aria-label="Активных фильтров: {{ active_filter_count }}">{{ active_filter_count }}</span>{% endif %}</summary>
                 <form method="get" class="sparring-compact__popover sparring-compact__filter-form" aria-label="Фильтры спарринга">
                     <input type="hidden" name="sport" value="{{ current_sport }}">
+                    {% if is_new_only %}<input type="hidden" name="new" value="1">{% endif %}
                     {% for code in selected_formats %}<input type="hidden" name="type" value="{{ code }}">{% empty %}<input type="hidden" name="type" value="all">{% endfor %}
                     {% if nearby_list == 'players' %}<input type="hidden" name="nearby_list" value="players">{% endif %}
                     <label class="sparring-compact__wide">Населённый пункт<input name="city" class="form-control" placeholder="Любой населённый пункт" value="{{ current_city }}"></label>
@@ -82,7 +93,7 @@
             <a class="sparring-compact__control" href="{% url 'login' %}?next={% url 'sparring_list' %}">Войти</a>
             {% endif %}
             {% if has_sparring_access %}
-            <a class="sparring-compact__primary" href="{% url 'sparring_create' %}?sport={{ current_sport }}{% if selected_formats|length == 1 %}&amp;type={{ sparring_type }}{% endif %}">Создать заявку</a>
+            <a class="sparring-compact__primary" href="{% url 'sparring_create' %}?sport={% if current_sport != 'all' %}{{ current_sport }}{% else %}tennis{% endif %}{% if selected_formats|length == 1 %}&amp;type={{ sparring_type }}{% endif %}">Создать заявку</a>
             {% else %}
             <a class="sparring-compact__primary" href="{% url 'pricing' %}" title="Оформить подписку для создания заявок и откликов">Подписка</a>
             {% endif %}
@@ -160,20 +171,20 @@
     <h2 class="section-title mb-3">Заявки рядом</h2>
     {% endif %}
     <div id="sparring-feed" class="sparring-feed">
-        {% if viewer_city and feed_page.number == 1 and not feed_page.0.is_local %}
+        {% if viewer_city and feed_page and feed_page.number == 1 and not feed_page.0.is_local %}
         <section class="sparring-feed__section" aria-labelledby="sparring-feed-local-empty">
             <div class="sparring-feed__heading">
                 <h2 id="sparring-feed-local-empty">Рядом с вами</h2>
                 <span>{{ viewer_city }}</span>
             </div>
-            <p class="text-secondary">В вашем населённом пункте подходящих заявок пока нет.</p>
+            <p class="text-secondary">{% if is_new_only %}В вашем населённом пункте новых заявок за последние 7 дней пока нет.{% else %}В вашем населённом пункте подходящих заявок пока нет.{% endif %}</p>
         </section>
         {% endif %}
         {% regroup feed_page by is_local as feed_sections %}
         {% for section in feed_sections %}
         <section class="sparring-feed__section{% if not section.grouper and viewer_city %} sparring-feed__section--other{% endif %}" aria-labelledby="sparring-feed-title-{{ forloop.counter }}">
             <div class="sparring-feed__heading">
-                <h2 id="sparring-feed-title-{{ forloop.counter }}">{% if section.grouper %}Рядом с вами{% elif viewer_city %}В других городах{% else %}Все спарринги{% endif %}</h2>
+                <h2 id="sparring-feed-title-{{ forloop.counter }}">{% if section.grouper %}Рядом с вами{% elif viewer_city %}В других городах{% elif is_new_only %}Новые спарринги{% else %}Все спарринги{% endif %}</h2>
                 {% if section.grouper %}<span>{{ viewer_city }}</span>{% endif %}
             </div>
             <div class="grid grid-2">
@@ -189,7 +200,12 @@
             </div>
         </section>
         {% empty %}
-        <p class="text-secondary">Подходящих заявок на спарринг пока нет. Попробуйте изменить фильтры.</p>
+        <div class="sparring-feed__empty">
+            <p class="text-secondary">{% if is_new_only %}Новых заявок на спарринг за последние 7 дней пока нет.{% else %}Подходящих заявок на спарринг пока нет. Попробуйте изменить фильтры.{% endif %}</p>
+            {% if is_new_only %}
+            <a href="{{ all_sparrings_url }}" class="btn btn-primary catalog-new-banner__empty-btn">Все спарринги</a>
+            {% endif %}
+        </div>
         {% endfor %}
         {% if feed_page.paginator.num_pages > 1 %}
         <nav class="pagination pagination--center" aria-label="Страницы спаррингов">

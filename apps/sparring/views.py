@@ -39,7 +39,13 @@ from django.views.decorators.http import (
 )
 
 from apps.core.decorators import require_filled_profile, require_verified_player
-from apps.core.home_city_counters import SPARRINGS_SEEN_COOKIE, mark_list_seen
+from apps.core.home_city_counters import (
+    NEW_FILTER_PARAM,
+    SPARRINGS_SEEN_COOKIE,
+    is_new_filter_enabled,
+    mark_list_seen,
+    new_items_cutoff,
+)
 from apps.core.sports import parse_sport_filter, sport_code
 from apps.core.text_search import filter_field_contains_ci
 from apps.juniors.models import JuniorSparringRequest, JuniorSparringResponse
@@ -124,6 +130,7 @@ def _sparring_filter_query(
     level: str,
     preferred_gender: str,
     selected_formats: tuple[str, ...] = (),
+    new_only: bool = False,
 ) -> str:
     """Собрать query string фильтров списка без радиуса «рядом».
 
@@ -135,6 +142,7 @@ def _sparring_filter_query(
         level: Уровень силы для парного и командного спарринга.
         preferred_gender: Предпочитаемый пол соперника.
         selected_formats: Выбранные форматы; пустой набор означает все.
+        new_only: Включён ли режим «только новые за 7 дней».
 
     Returns:
         str: Параметры запроса без ``nearby``.
@@ -143,6 +151,8 @@ def _sparring_filter_query(
         ("sport", sport),
     ]
     params.extend(("type", code) for code in (selected_formats or (sparring_type,)))
+    if new_only:
+        params.append((NEW_FILTER_PARAM, "1"))
     if city:
         params.append(("city", city))
     if sparring_type == "singles" and category:
@@ -260,7 +270,12 @@ def sparring_list(request: HttpRequest) -> HttpResponse:
     """
     from apps.core.sports import Sport, parse_sport_filter
 
-    sport_filter = parse_sport_filter(request.GET.get("sport"))
+    new_only = is_new_filter_enabled(request.GET.get(NEW_FILTER_PARAM))
+    sport_filter = parse_sport_filter(
+        request.GET.get("sport"),
+        default="all" if new_only else "tennis",
+    )
+    new_cutoff = new_items_cutoff()
     selected_formats = parse_sparring_formats(request.GET.getlist("type"))
     sparring_type = selected_formats[0] if len(selected_formats) == 1 else "all"
 
@@ -323,7 +338,10 @@ def sparring_list(request: HttpRequest) -> HttpResponse:
             level=level,
             preferred_gender=preferred_gender,
             selected_formats=selected_formats,
+            new_only=new_only,
         ),
+        "is_new_only": new_only,
+        "all_sparrings_url": reverse("sparring_list"),
         "yandex_maps_api_key": getattr(settings, "YANDEX_MAPS_API_KEY", "") or "",
         "sparring_map_mode": "requests",
         "sparring_map_url": reverse("sparring_map")
@@ -439,6 +457,10 @@ def sparring_list(request: HttpRequest) -> HttpResponse:
         singles = singles.filter(preferred_gender=preferred_gender)
         doubles = doubles.filter(preferred_gender=preferred_gender)
         juniors = juniors.filter(gender_preference=preferred_gender)
+    if new_only:
+        singles = singles.filter(created_at__gte=new_cutoff)
+        doubles = doubles.filter(created_at__gte=new_cutoff)
+        juniors = juniors.filter(created_at__gte=new_cutoff)
     if sport_filter != "all":
         singles = singles.filter(sport=sport_filter)
         doubles = doubles.filter(sport=sport_filter)
@@ -451,6 +473,7 @@ def sparring_list(request: HttpRequest) -> HttpResponse:
         viewer_city=viewer.city if viewer is not None else "",
         viewer_id=viewer.pk if viewer is not None else None,
         viewer_user_id=request.user.pk if request.user.is_authenticated else None,
+        new_cutoff=new_cutoff,
     )
     context["feed_page"] = Paginator(feed, FEED_PAGE_SIZE).get_page(
         request.GET.get("page")

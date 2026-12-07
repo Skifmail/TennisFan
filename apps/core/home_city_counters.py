@@ -39,6 +39,7 @@ TOURNAMENTS_SEEN_COOKIE = "home_tournaments_seen"
 SPARRINGS_SEEN_COOKIE = "home_sparrings_seen"
 SEEN_COOKIE_MAX_AGE = 60 * 60 * 24 * 365
 NEW_ITEMS_FALLBACK_DAYS = 7
+NEW_FILTER_PARAM = "new"
 
 ACTIVE_TOURNAMENT_STATUSES: tuple[str, ...] = cast(
     tuple[str, ...],
@@ -68,7 +69,7 @@ class CityCounter:
     Attributes:
         total: Количество активных записей в городе.
         new: Сколько из них появилось после последнего просмотра списка.
-        url: Ссылка на список, отфильтрованный по городу.
+        url: Ссылка на список: с ``?new=1``, если есть новые, иначе на весь список.
     """
 
     total: int
@@ -147,19 +148,67 @@ def parse_seen_at(raw: str | None) -> datetime | None:
         return None
 
 
+def new_items_cutoff(*, now: datetime | None = None) -> datetime:
+    """Нижняя граница даты создания для новых турниров и спаррингов.
+
+    Новыми считаются записи, добавленные не ранее :data:`NEW_ITEMS_FALLBACK_DAYS`
+    дней назад.
+
+    Args:
+        now: Текущее время (для тестов).
+
+    Returns:
+        datetime: Момент ``now`` минус :data:`NEW_ITEMS_FALLBACK_DAYS` дней.
+    """
+    current = now or timezone.now()
+    return current - timedelta(days=NEW_ITEMS_FALLBACK_DAYS)
+
+
+def is_new_item(created_at: datetime | None, *, now: datetime | None = None) -> bool:
+    """Проверить, относится ли запись к новым (добавлена до 7 дней назад).
+
+    Args:
+        created_at: Дата создания записи.
+        now: Текущее время (для тестов).
+
+    Returns:
+        bool: ``True``, если запись добавлена не ранее 7 дней назад.
+    """
+    if created_at is None:
+        return False
+    return created_at >= new_items_cutoff(now=now)
+
+
+def is_new_filter_enabled(raw: str | None) -> bool:
+    """Проверить, включён ли режим «только новые» в query-параметре.
+
+    Args:
+        raw: Значение query-параметра ``new``.
+
+    Returns:
+        bool: ``True`` для ``1``, ``true`` или ``yes``.
+    """
+    return (raw or "").strip().lower() in ("1", "true", "yes")
+
+
 def new_items_threshold(seen_at: datetime | None, *, now: datetime) -> datetime:
     """Граница, после которой запись считается новой.
+
+    Записи старше :data:`NEW_ITEMS_FALLBACK_DAYS` дней никогда не попадают в
+    новые, даже если cookie последнего просмотра старше этого окна.
 
     Args:
         seen_at: Момент последнего просмотра списка или ``None``.
         now: Текущее время.
 
     Returns:
-        datetime: ``seen_at`` (не позже ``now``) либо ``now`` минус окно по умолчанию.
+        datetime: ``seen_at`` (в пределах последних 7 дней и не позже ``now``)
+            либо ``now`` минус окно по умолчанию.
     """
+    cutoff = new_items_cutoff(now=now)
     if seen_at is None:
-        return now - timedelta(days=NEW_ITEMS_FALLBACK_DAYS)
-    return min(seen_at, now)
+        return cutoff
+    return max(min(seen_at, now), cutoff)
 
 
 def _filter_city(
@@ -288,17 +337,25 @@ def build_home_city_counters(
         since=new_items_threshold(sparrings_seen_at, now=current),
         exclude_player_id=exclude_player_id,
     )
+    sparrings_total = sum(total for total, _ in by_type.values())
+    sparrings_new = sum(new for _, new in by_type.values())
+    tournaments_url = reverse("tournament_list")
+    if tournaments_new > 0:
+        tournaments_url = f"{tournaments_url}?{NEW_FILTER_PARAM}=1"
+    sparrings_url = reverse("sparring_list")
+    if sparrings_new > 0:
+        sparrings_url = f"{sparrings_url}?{NEW_FILTER_PARAM}=1"
     return HomeCityCounters(
         city=city,
         tournaments=CityCounter(
             total=tournaments_total,
             new=tournaments_new,
-            url=reverse("tournament_list"),
+            url=tournaments_url,
         ),
         sparrings=CityCounter(
-            total=sum(total for total, _ in by_type.values()),
-            new=sum(new for _, new in by_type.values()),
-            url=reverse("sparring_list"),
+            total=sparrings_total,
+            new=sparrings_new,
+            url=sparrings_url,
         ),
     )
 

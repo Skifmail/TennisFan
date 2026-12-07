@@ -133,10 +133,13 @@ class HomeCityCountersTests(TestCase):
         self.assertEqual(counters.tournaments.new, 1)
         self.assertEqual(counters.sparrings.total, 3)
         self.assertEqual(counters.sparrings.new, 1)
-        self.assertEqual(counters.tournaments.url, reverse("tournament_list"))
+        self.assertEqual(
+            counters.tournaments.url,
+            f"{reverse('tournament_list')}?new=1",
+        )
         self.assertEqual(
             counters.sparrings.url,
-            reverse("sparring_list"),
+            f"{reverse('sparring_list')}?new=1",
         )
 
     def test_seen_cookie_resets_new_count(self) -> None:
@@ -151,6 +154,21 @@ class HomeCityCountersTests(TestCase):
         self.assertEqual(counters.tournaments.new, 0)
         self.assertEqual(counters.sparrings.new, 0)
         self.assertEqual(counters.tournaments.total, 2)
+        self.assertEqual(counters.tournaments.url, reverse("tournament_list"))
+        self.assertEqual(counters.sparrings.url, reverse("sparring_list"))
+
+    def test_old_seen_cookie_clamps_new_window_to_seven_days(self) -> None:
+        """Давний cookie не делает записями «новыми» события старше 7 дней."""
+        ancient_seen = self.now - timedelta(days=45)
+        counters = build_home_city_counters(
+            city="Раменское",
+            tournaments_seen_at=ancient_seen,
+            sparrings_seen_at=ancient_seen,
+            exclude_player_id=self.viewer.pk,
+            now=self.now,
+        )
+        self.assertEqual(counters.tournaments.new, 1)
+        self.assertEqual(counters.sparrings.new, 1)
 
     def test_without_city_counts_whole_platform(self) -> None:
         """Без города счётчики считаются по всей платформе."""
@@ -161,11 +179,18 @@ class HomeCityCountersTests(TestCase):
             now=self.now,
         )
         self.assertEqual(counters.tournaments.total, 3)
-        self.assertEqual(counters.tournaments.url, reverse("tournament_list"))
+        self.assertEqual(
+            counters.tournaments.url,
+            f"{reverse('tournament_list')}?new=1",
+        )
         self.assertEqual(counters.sparrings.total, 4)
+        self.assertEqual(
+            counters.sparrings.url,
+            f"{reverse('sparring_list')}?new=1",
+        )
 
     def test_home_renders_city_counters_with_badges(self) -> None:
-        """Главная показывает оба счётчика, бейджи и ссылки на город игрока."""
+        """Главная показывает оба счётчика, бейджи и ссылки на новые события."""
         self.client.force_login(self.viewer.user)
         response = self.client.get(reverse("home"), secure=True)
 
@@ -176,10 +201,11 @@ class HomeCityCountersTests(TestCase):
         self.assertIn("активных спарринга", content)
         self.assertIn('aria-label="1 новый турнир"', content)
         self.assertIn('aria-label="1 новый спарринг"', content)
-        self.assertIn(f'href="{reverse("tournament_list")}"', content)
+        self.assertIn(f'href="{reverse("tournament_list")}?new=1"', content)
+        self.assertIn(f'href="{reverse("sparring_list")}?new=1"', content)
 
     def test_list_pages_set_seen_cookies_and_hide_badges(self) -> None:
-        """Открытие списков ставит cookie, и бейджи на главной гаснут."""
+        """Открытие списков ставит cookie, бейджи гаснут, а ссылки ведут ко всем."""
         tournaments = self.client.get(reverse("tournament_list"), secure=True)
         sparrings = self.client.get(reverse("sparring_list"), secure=True)
 
@@ -191,11 +217,20 @@ class HomeCityCountersTests(TestCase):
         self.client.cookies[SPARRINGS_SEEN_COOKIE] = future
         home = self.client.get(reverse("home"), secure=True)
         self.assertNotContains(home, "hero-metric__badge")
+        self.assertContains(
+            home, f'href="{reverse("tournament_list")}" class="hero-metric'
+        )
+        self.assertContains(
+            home, f'href="{reverse("sparring_list")}" class="hero-metric'
+        )
 
     def test_anonymous_home_links_to_unfiltered_lists(self) -> None:
-        """Гость видит общие ссылки без фильтра города."""
+        """Гость видит ссылки без фильтра города и с ?new=1 при наличии новых."""
         response = self.client.get(reverse("home"), secure=True)
         self.assertEqual(response.status_code, 200)
         self.assertContains(
-            response, f'href="{reverse("tournament_list")}" class="hero-metric'
+            response, f'href="{reverse("tournament_list")}?new=1" class="hero-metric'
+        )
+        self.assertContains(
+            response, f'href="{reverse("sparring_list")}?new=1" class="hero-metric'
         )

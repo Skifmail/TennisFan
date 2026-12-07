@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Final, Literal
 
+from apps.core.home_city_counters import new_items_cutoff
 from apps.core.locality_proximity import LocalityProximityIndex
 from apps.juniors.models import JuniorSparringRequest, JuniorSparringResponse
 from apps.sparring.models import (
@@ -30,6 +32,7 @@ class SparringFeedEntry:
         distance_km: Расстояние до города зрителя либо отсутствие координат.
         viewer_response: Собственный отклик зрителя на одиночную заявку, если есть.
         junior_viewer_response: Отклик зрителя на детскую заявку, если есть.
+        is_new: Добавлена ли заявка не ранее 7 дней назад.
     """
 
     request: SparringRequest | DoublesMatchRequest | JuniorSparringRequest
@@ -38,6 +41,7 @@ class SparringFeedEntry:
     distance_km: float | None
     viewer_response: SparringResponse | None = None
     junior_viewer_response: JuniorSparringResponse | None = None
+    is_new: bool = False
 
     @property
     def can_view_author_contacts(self) -> bool:
@@ -80,6 +84,7 @@ def rank_sparring_feed(
     viewer_id: int | None = None,
     juniors: Iterable[JuniorSparringRequest] = (),
     viewer_user_id: int | None = None,
+    new_cutoff: datetime | None = None,
 ) -> list[SparringFeedEntry]:
     """Объединяет форматы: свой город, близкие города, дальние, неизвестные.
 
@@ -95,10 +100,12 @@ def rank_sparring_feed(
             Отклики одиночных заявок должны быть предварительно загружены.
         juniors: Отфильтрованные заявки детей.
         viewer_user_id: Аккаунт зрителя для проверки отклика на детскую заявку.
+        new_cutoff: Граница новизны по ``created_at``; по умолчанию 7 дней назад.
 
     Returns:
         Общая упорядоченная лента для последующей пагинации.
     """
+    cutoff = new_cutoff if new_cutoff is not None else new_items_cutoff()
     index = LocalityProximityIndex(viewer_city)
     entries: list[SparringFeedEntry] = []
 
@@ -152,6 +159,7 @@ def rank_sparring_feed(
                 proximity.distance_km,
                 viewer_response,
                 junior_viewer_response,
+                is_new=bool(item.created_at and item.created_at >= cutoff),
             )
         )
 

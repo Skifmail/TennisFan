@@ -1,13 +1,13 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% block title %}{% if is_archive %}Архив турниров{% else %}{{ landing_heading|default:"Турниры" }}{% endif %}{% endblock %}
+{% block title %}{% if is_archive %}Архив турниров{% elif is_new_only %}Новые турниры{% else %}{{ landing_heading|default:"Турниры" }}{% endif %}{% endblock %}
 
 {% block meta_description %}{% if is_archive %}Архив завершённых любительских турниров по теннису и паделу на TennisFan.{% else %}{{ landing_meta_description|default:"Любительские турниры по теннису и паделу по всему миру." }}{% endif %}{% endblock %}
 
 {% block meta_og %}
     <meta property="og:type" content="website">
-    <meta property="og:title" content="{% if is_archive %}Архив турниров{% else %}{{ landing_heading|default:"Турниры" }}{% endif %} — TennisFan">
+    <meta property="og:title" content="{% if is_archive %}Архив турниров{% elif is_new_only %}Новые турниры{% else %}{{ landing_heading|default:"Турниры" }}{% endif %} — TennisFan">
     <meta property="og:description" content="{% if is_archive %}Архив завершённых любительских турниров по теннису и паделу.{% else %}{{ landing_meta_description|default:"" }}{% endif %}">
     <meta property="og:url" content="{{ canonical_url }}">
 {% endblock %}
@@ -17,9 +17,9 @@
     <header class="tournaments-masthead">
         <div class="container tournaments-masthead__inner{% if is_archive %} tournaments-masthead__inner--solo{% endif %}">
             <div class="tournaments-masthead__copy">
-                <p class="tournaments-masthead__eyebrow">{% if is_archive %}История{% else %}Каталог{% endif %}</p>
-                <h1 class="tournaments-masthead__title">{% if is_archive %}Архив турниров{% else %}{{ landing_heading|default:"Турниры" }}{% endif %}</h1>
-                <p class="tournaments-masthead__lede">{% if is_archive %}Завершённые турниры.{% else %}Играйте с соперниками своего уровня. Точное место проведения сообщим, когда завершится набор.{% endif %}</p>
+                <p class="tournaments-masthead__eyebrow">{% if is_archive %}История{% elif is_new_only %}За последние 7 дней{% else %}Каталог{% endif %}</p>
+                <h1 class="tournaments-masthead__title">{% if is_archive %}Архив турниров{% elif is_new_only %}Новые турниры{% else %}{{ landing_heading|default:"Турниры" }}{% endif %}</h1>
+                <p class="tournaments-masthead__lede">{% if is_archive %}Завершённые турниры.{% elif is_new_only %}Турниры, добавленные за последние 7 дней. Сначала показаны турниры рядом с вами, затем — в других городах.{% else %}Играйте с соперниками своего уровня. Точное место проведения сообщим, когда завершится набор.{% endif %}</p>
             </div>
             {% if not is_archive %}
             {% include 'tournaments/_intro.html' %}
@@ -28,7 +28,17 @@
     </header>
 
     <div class="container">
+        {% if is_new_only %}
+        <div class="catalog-new-banner" role="region" aria-label="Режим новых турниров">
+            <div class="catalog-new-banner__info">
+                <span class="catalog-new-banner__badge">НОВЫЕ · 7 ДНЕЙ</span>
+                <p class="catalog-new-banner__text">Показаны турниры, добавленные за последние 7 дней.</p>
+            </div>
+            <a href="{{ all_tournaments_url }}" class="btn btn-primary catalog-new-banner__btn">Все турниры</a>
+        </div>
+        {% endif %}
         <form method="get" class="filter-bar tournaments-filters{% if filter_chips %} tournaments-filters--has-active{% endif %}" action="{% if is_archive %}{% url 'tournament_archive' %}{% else %}{% url 'tournament_list' %}{% endif %}">
+            {% if is_new_only %}<input type="hidden" name="new" value="1">{% endif %}
             <input
                 type="checkbox"
                 id="tournaments-filters-drawer"
@@ -134,10 +144,10 @@
         {% include 'sparring/_map_panel.html' with map_mode='tournaments' tournament_map_url=tournament_map_url sparring_map_url=sparring_map_url sparring_invite_map_url=sparring_invite_map_url map_hint='Турниры по городам на карте' map_aria='Карта турниров по городам' %}
 
         {% if group_by_proximity %}
-            {% if tournaments_page.number == 1 and not tournaments.0.is_local %}
+            {% if tournaments and tournaments_page.number == 1 and not tournaments.0.is_local %}
             <section class="tournaments-local-section">
                 <header class="tournaments-local-section__heading"><h2>Рядом с вами</h2><span>{{ viewer_city }}</span></header>
-                <p class="tournaments-empty">В вашем населённом пункте подходящих турниров пока нет.</p>
+                <p class="tournaments-empty">{% if is_new_only %}В вашем населённом пункте новых турниров за последние 7 дней пока нет.{% else %}В вашем населённом пункте подходящих турниров пока нет.{% endif %}</p>
             </section>
             {% endif %}
             {% regroup tournaments by is_local as tournament_sections %}
@@ -151,13 +161,25 @@
                 </div>
             </section>
             {% endfor %}
-            {% if not tournaments %}<p class="tournaments-empty">Турниры не найдены.</p>{% endif %}
+            {% if not tournaments %}
+            <div class="tournaments-empty">
+                <p>{% if is_new_only %}Новых турниров за последние 7 дней пока нет.{% else %}Турниры не найдены.{% endif %}</p>
+                {% if is_new_only %}
+                <a href="{{ all_tournaments_url }}" class="btn btn-primary catalog-new-banner__empty-btn">Все турниры</a>
+                {% endif %}
+            </div>
+            {% endif %}
         {% else %}
         <div class="tournament-list">
             {% for tournament in tournaments %}
                 {% include 'includes/tournament_card.html' with tournament=tournament %}
             {% empty %}
-            <p class="tournaments-empty">{% if is_archive %}Завершённые турниры не найдены.{% else %}Турниры не найдены.{% endif %}</p>
+            <div class="tournaments-empty">
+                <p>{% if is_archive %}Завершённые турниры не найдены.{% elif is_new_only %}Новых турниров за последние 7 дней пока нет.{% else %}Турниры не найдены.{% endif %}</p>
+                {% if is_new_only %}
+                <a href="{{ all_tournaments_url }}" class="btn btn-primary catalog-new-banner__empty-btn">Все турниры</a>
+                {% endif %}
+            </div>
             {% endfor %}
         </div>
         {% endif %}
@@ -169,7 +191,7 @@
                     <li class="pagination__item pagination__item--active"><span>{{ page_num }}</span></li>
                     {% else %}
                     <li class="pagination__item">
-                        <a href="?page={{ page_num }}{% if current_region %}&region={{ current_region }}{% endif %}{% if current_area %}&area={{ current_area }}{% endif %}{% if current_variant %}&variant={{ current_variant }}{% endif %}{% if current_city %}&city={{ current_city|urlencode }}{% endif %}{% if current_category %}&category={{ current_category }}{% endif %}{% if current_sport %}&sport={{ current_sport }}{% endif %}{% if current_status and not is_archive %}&status={{ current_status }}{% endif %}{% if list_club_filter %}&club={{ list_club_filter }}{% endif %}">{{ page_num }}</a>
+                        <a href="?page={{ page_num }}{% if is_new_only %}&new=1{% endif %}{% if current_region %}&region={{ current_region }}{% endif %}{% if current_area %}&area={{ current_area }}{% endif %}{% if current_variant %}&variant={{ current_variant }}{% endif %}{% if current_city %}&city={{ current_city|urlencode }}{% endif %}{% if current_category %}&category={{ current_category }}{% endif %}{% if current_sport %}&sport={{ current_sport }}{% endif %}{% if current_status and not is_archive %}&status={{ current_status }}{% endif %}{% if list_club_filter %}&club={{ list_club_filter }}{% endif %}">{{ page_num }}</a>
                     </li>
                     {% endif %}
                 {% endfor %}

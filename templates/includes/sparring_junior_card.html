@@ -1,7 +1,10 @@
 {% load skill_tags %}
-<article class="card sparring-card sparring-card--junior" id="sparring-junior-{{ req.pk }}">
+<article class="card sparring-card sparring-card--junior{% if entry.is_new %} sparring-card--new{% endif %}" id="sparring-junior-{{ req.pk }}">
     <div class="card-body sparring-card__inner">
         <div class="sparring-card__flags">
+            {% if entry.is_new %}
+            <span class="sparring-flag sparring-flag--new">НОВЫЙ</span>
+            {% endif %}
             <span class="sparring-flag sparring-flag--junior">Детский спарринг</span>
             <span class="sparring-flag sparring-flag--type">Одиночный 1×1</span>
             <span class="sparring-flag sparring-flag--recruiting">Идёт набор</span>

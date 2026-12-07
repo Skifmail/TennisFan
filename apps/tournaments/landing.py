@@ -186,6 +186,7 @@ def build_tournament_filter_chips(
     is_archive: bool,
     club_filter: str,
     club_choices: Iterable[tuple[str, str]],
+    is_new_only: bool = False,
 ) -> list[str]:
     """Собрать короткие подписи активных фильтров для мобильной панели.
 
@@ -205,11 +206,14 @@ def build_tournament_filter_chips(
         is_archive: Архив всегда завершённые, чип статуса там не нужен.
         club_filter: Слаг клуба или пресет ``__platform__`` / ``__club_only__``.
         club_choices: Пары ``(slug, name)`` клубов.
+        is_new_only: Включён ли режим «только новые за 7 дней».
 
     Returns:
         list[str]: Подписи в порядке полей формы.
     """
     chips: list[str] = []
+    if is_new_only and not is_archive:
+        chips.append("Новые (за 7 дней)")
     if current_region:
         chips.append(_option_label(current_region, region_opts))
     if current_area_name:

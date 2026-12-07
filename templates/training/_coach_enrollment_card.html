@@ -6,10 +6,15 @@
      data-enrollment-status="{{ e.status }}"
      data-enrollment-group="{{ e.status_filter_group }}">
     <div class="my-trainings-enrollment__info">
-        <div class="my-trainings-enrollment__header">
-            <a href="{% url 'enrollment_detail' pk=e.pk %}" class="my-trainings-enrollment__name">{{ e.get_display_name }}</a>
-            <span class="my-trainings-enrollment__num">№{{ e.pk }}</span>
+        <div class="my-trainings-enrollment__top">
+            <div class="my-trainings-enrollment__identity">
+                <a href="{% url 'enrollment_detail' pk=e.pk %}" class="my-trainings-enrollment__name">{{ e.get_display_name }}</a>
+                <span class="my-trainings-enrollment__num">№{{ e.pk }}</span>
+            </div>
             <span class="my-trainings-enrollment__status my-trainings-enrollment__status--{{ e.status }}" data-enrollment-status-badge>{{ e.get_status_display }}</span>
+        </div>
+
+        <div class="my-trainings-enrollment__badges">
             {% if e.player %}
                 {% for badge in e.player_summary_badges %}
                 <span class="my-trainings-enrollment__tag">{{ badge }}</span>
@@ -50,13 +55,13 @@
             </div>
             {% endif %}
             {% if e.desired_court %}
-            <div class="my-trainings-enrollment__fact">
+            <div class="my-trainings-enrollment__fact{% if not e.preferred_datetime %} my-trainings-enrollment__fact--full{% endif %}">
                 <dt>Желаемый корт</dt>
                 <dd>{{ e.desired_court.name }}{% if e.desired_court.city %} ({{ e.desired_court.city }}){% endif %}</dd>
             </div>
             {% endif %}
             {% if e.contact_summary_items %}
-            <div class="my-trainings-enrollment__fact my-trainings-enrollment__fact--contacts">
+            <div class="my-trainings-enrollment__fact my-trainings-enrollment__fact--full">
                 <dt>Контакты</dt>
                 <dd class="my-trainings-enrollment__raw-contacts">
                     {% for label, value in e.contact_summary_items %}
@@ -73,27 +78,37 @@
     </div>
 
     <div class="my-trainings-enrollment__contacts">
-        <a href="{% url 'enrollment_detail' pk=e.pk %}" class="btn btn-primary my-trainings__btn">Открыть заявку</a>
-        {% if e.telegram_url %}
-        <a href="{% url 'enrollment_contact' pk=e.pk method='telegram' %}" class="btn btn-outline my-trainings__btn messenger-btn" target="_blank" rel="noopener">
-            <img src="{% static 'images/Telegram_logo.svg' %}" alt="" class="messenger-btn__icon" width="16" height="16">
-            Telegram
-        </a>
-        {% endif %}
-        {% if e.whatsapp_url %}
-        <a href="{% url 'enrollment_contact' pk=e.pk method='whatsapp' %}" class="btn btn-outline my-trainings__btn messenger-btn" target="_blank" rel="noopener">
-            <img src="{% static 'images/WhatsApp.svg' %}" alt="" class="messenger-btn__icon" width="16" height="16">
-            WhatsApp
-        </a>
-        {% endif %}
-        {% if e.phone_url %}
-        <a href="{{ e.phone_url }}" class="btn btn-outline my-trainings__btn" data-no-page-spinner>Позвонить</a>
-        {% endif %}
-        {% if e.email %}
-        <a href="{% url 'enrollment_contact' pk=e.pk method='email' %}" class="btn btn-outline my-trainings__btn">
-            Email
-        </a>
-        {% endif %}
+        <div class="my-trainings-enrollment__primary-actions">
+            <a href="{% url 'enrollment_detail' pk=e.pk %}" class="btn btn-primary my-trainings__btn">Открыть заявку</a>
+
+            <details class="my-trainings-status-menu" data-status-menu>
+                <summary class="btn btn-outline my-trainings__btn my-trainings-status-menu__trigger" aria-label="Изменить статус заявки №{{ e.pk }}">
+                    <span>Статус</span>
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                        <path d="M4 6.5 8 10.5 12 6.5" stroke-linecap="round" stroke-linejoin="round"></path>
+                    </svg>
+                </summary>
+                <div class="my-trainings-status-menu__backdrop" data-status-menu-close aria-hidden="true"></div>
+                <div class="my-trainings-status-menu__popover" role="group" aria-label="Выбор статуса заявки">
+                    <div class="my-trainings-status-menu__sheet-head">
+                        <span class="my-trainings-status-menu__sheet-title">Статус заявки №{{ e.pk }}</span>
+                        <button type="button" class="my-trainings-status-menu__close" data-status-menu-close aria-label="Закрыть выбор статуса">✕</button>
+                    </div>
+                    {% for status_code, status_label in enrollment_statuses %}
+                    <form action="{% url 'enrollment_update_status' pk=e.pk %}" method="post" data-status-form>
+                        {% csrf_token %}
+                        <input type="hidden" name="status" value="{{ status_code }}">
+                        <button type="submit"
+                                class="my-trainings-status-menu__option{% if e.status == status_code %} is-current{% endif %}"
+                                data-status-option="{{ status_code }}">
+                            <span>{{ status_label }}</span>
+                            <span class="my-trainings-status-menu__check" aria-hidden="true">✓</span>
+                        </button>
+                    </form>
+                    {% endfor %}
+                </div>
+            </details>
+        </div>
 
         <form action="{% url 'enrollment_update_status' pk=e.pk %}"
               method="post"
@@ -105,27 +120,27 @@
             <button type="submit" class="btn btn-outline my-trainings__btn my-trainings__btn--subtle">Отметить: связались</button>
         </form>
 
-        <details class="my-trainings-status-menu" data-status-menu>
-            <summary class="btn btn-ghost my-trainings__btn my-trainings-status-menu__trigger" aria-label="Изменить статус заявки №{{ e.pk }}">
-                Статус
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
-                    <path d="M4 6.5 8 10.5 12 6.5" stroke-linecap="round" stroke-linejoin="round"></path>
-                </svg>
-            </summary>
-            <div class="my-trainings-status-menu__popover" role="group" aria-label="Выбор статуса заявки">
-                {% for status_code, status_label in enrollment_statuses %}
-                <form action="{% url 'enrollment_update_status' pk=e.pk %}" method="post" data-status-form>
-                    {% csrf_token %}
-                    <input type="hidden" name="status" value="{{ status_code }}">
-                    <button type="submit"
-                            class="my-trainings-status-menu__option{% if e.status == status_code %} is-current{% endif %}"
-                            data-status-option="{{ status_code }}">
-                        <span>{{ status_label }}</span>
-                        <span class="my-trainings-status-menu__check" aria-hidden="true">✓</span>
-                    </button>
-                </form>
-                {% endfor %}
-            </div>
-        </details>
+        {% if e.telegram_url or e.whatsapp_url or e.phone_url or e.email %}
+        <div class="my-trainings-enrollment__channels">
+            {% if e.telegram_url %}
+            <a href="{% url 'enrollment_contact' pk=e.pk method='telegram' %}" class="btn btn-outline my-trainings__btn messenger-btn" target="_blank" rel="noopener">
+                <img src="{% static 'images/Telegram_logo.svg' %}" alt="" class="messenger-btn__icon" width="16" height="16">
+                Telegram
+            </a>
+            {% endif %}
+            {% if e.whatsapp_url %}
+            <a href="{% url 'enrollment_contact' pk=e.pk method='whatsapp' %}" class="btn btn-outline my-trainings__btn messenger-btn" target="_blank" rel="noopener">
+                <img src="{% static 'images/WhatsApp.svg' %}" alt="" class="messenger-btn__icon" width="16" height="16">
+                WhatsApp
+            </a>
+            {% endif %}
+            {% if e.phone_url %}
+            <a href="{{ e.phone_url }}" class="btn btn-outline my-trainings__btn" data-no-page-spinner>Позвонить</a>
+            {% endif %}
+            {% if e.email %}
+            <a href="{% url 'enrollment_contact' pk=e.pk method='email' %}" class="btn btn-outline my-trainings__btn">Email</a>
+            {% endif %}
+        </div>
+        {% endif %}
     </div>
 </div>

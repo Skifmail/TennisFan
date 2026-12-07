@@ -26189,15 +26189,20 @@ a.home-activity__actor:hover {
    -------------------------------------------------------------------------- */
 .my-trainings {
     --mt-ease: cubic-bezier(0.23, 1, 0.32, 1);
+    --mt-ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
     --mt-line: color-mix(in srgb, var(--color-primary) 28%, transparent);
     --mt-line-strong: color-mix(in srgb, var(--color-primary) 58%, transparent);
     --mt-surface-inset: color-mix(in srgb, var(--color-bg) 52%, var(--color-bg-card));
     --mt-surface-elevated: color-mix(in srgb, var(--color-bg) 78%, var(--color-bg-card));
     --mt-text-soft: color-mix(in srgb, var(--color-text) 74%, var(--color-bg-card));
 
-    padding-top: clamp(1.75rem, 3.5vw, 3rem);
+    padding-top: clamp(1.5rem, 3.5vw, 3rem);
     padding-bottom: var(--spacing-3xl);
     color: var(--color-text);
+}
+
+.my-trainings :is(a, button, summary) {
+    -webkit-tap-highlight-color: transparent;
 }
 
 .my-trainings :is(a, button, summary):focus-visible {
@@ -26232,7 +26237,7 @@ a.home-activity__actor:hover {
     margin: 0;
     color: var(--color-text);
     font-family: var(--font-heading);
-    font-size: clamp(1.75rem, 3.2vw, 2.5rem);
+    font-size: clamp(1.65rem, 3.2vw, 2.5rem);
     font-weight: 600;
     line-height: 1.15;
     letter-spacing: -0.03em;
@@ -26260,6 +26265,7 @@ a.home-activity__actor:hover {
 .my-trainings__kpis {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: stretch;
     gap: 0.85rem;
     margin-bottom: var(--spacing-lg);
 }
@@ -26267,9 +26273,11 @@ a.home-activity__actor:hover {
 .my-trainings-kpi {
     display: flex;
     flex-direction: column;
+    justify-content: space-between;
     gap: 0.25rem;
     min-width: 0;
-    padding: 1rem 1.15rem;
+    height: 100%;
+    padding: 0.95rem 1.1rem;
     border: 1px solid var(--mt-line);
     border-radius: var(--radius-lg);
     background: var(--color-bg-card);
@@ -26285,12 +26293,13 @@ a.home-activity__actor:hover {
     font-size: var(--font-size-xs);
     font-weight: 600;
     letter-spacing: 0.02em;
+    line-height: 1.3;
 }
 
 .my-trainings-kpi__value {
     color: var(--color-text);
     font-family: var(--font-heading);
-    font-size: clamp(1.35rem, 2.2vw, 1.75rem);
+    font-size: clamp(1.3rem, 2.2vw, 1.75rem);
     font-weight: 600;
     line-height: 1.2;
     letter-spacing: -0.02em;
@@ -26310,7 +26319,7 @@ a.home-activity__actor:hover {
 .my-trainings-kpi__note {
     color: var(--mt-text-soft);
     font-size: var(--font-size-xs);
-    line-height: 1.4;
+    line-height: 1.35;
 }
 
 /* Плавающая панель фильтрации статусов (translucent material) */
@@ -26329,6 +26338,7 @@ a.home-activity__actor:hover {
     border-radius: var(--radius-lg);
     background: color-mix(in srgb, var(--color-bg-card) 84%, transparent);
     backdrop-filter: blur(16px) saturate(140%);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
 }
 
 .my-trainings__toolbar[hidden] {
@@ -26345,12 +26355,13 @@ a.home-activity__actor:hover {
 .my-trainings__segment {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 0.45rem;
     min-height: 36px;
     padding: 0.35rem 0.8rem;
-    border: 1px solid transparent;
+    border: 1px solid color-mix(in srgb, var(--color-primary) 18%, transparent);
     border-radius: var(--radius-md);
-    background: transparent;
+    background: color-mix(in srgb, var(--color-bg) 40%, var(--color-bg-card));
     color: var(--mt-text-soft);
     font-family: var(--font-family);
     font-size: var(--font-size-sm);
@@ -26358,6 +26369,8 @@ a.home-activity__actor:hover {
     line-height: 1;
     cursor: pointer;
     touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
     transition:
         transform 140ms var(--mt-ease),
         background-color 150ms ease,
@@ -26370,8 +26383,8 @@ a.home-activity__actor:hover {
 }
 
 .my-trainings__segment.is-active {
-    border-color: var(--mt-line-strong);
-    background: color-mix(in srgb, var(--color-primary) 18%, var(--color-bg-card));
+    border-color: var(--color-primary);
+    background: color-mix(in srgb, var(--color-primary) 20%, var(--color-bg-card));
     color: var(--color-text);
 }
 
@@ -26379,7 +26392,7 @@ a.home-activity__actor:hover {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 1.35rem;
+    min-width: 1.4rem;
     height: 1.25rem;
     padding: 0 0.35rem;
     border-radius: var(--radius-sm);
@@ -26396,17 +26409,22 @@ a.home-activity__actor:hover {
     font-weight: 600;
 }
 
+.my-trainings__live-status:empty {
+    display: none;
+}
+
 /* Секции */
 .my-trainings__section + .my-trainings__section {
     margin-top: var(--spacing-2xl);
 }
 
-.my-trainings__section-head {
+.section-header.my-trainings__section-head {
     display: flex;
+    flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem 1rem;
+    gap: 0.65rem 1rem;
     margin-bottom: var(--spacing-md);
 }
 
@@ -26414,7 +26432,7 @@ a.home-activity__actor:hover {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 0.5rem 0.85rem;
+    gap: 0.45rem 0.85rem;
     min-width: 0;
 }
 
@@ -26449,7 +26467,7 @@ a.home-activity__actor:hover {
     height: 40px;
     min-height: 40px;
     margin: 0;
-    padding: 0 0.9rem;
+    padding: 0 0.85rem;
     border-width: 1px;
     border-style: solid;
     border-radius: var(--radius-md);
@@ -26459,6 +26477,9 @@ a.home-activity__actor:hover {
     white-space: nowrap;
     flex: 0 0 auto;
     touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
     transition:
         transform 140ms var(--mt-ease),
         background-color 160ms ease,
@@ -26483,12 +26504,18 @@ a.home-activity__actor:hover {
 }
 
 .my-trainings__btn--subtle.btn-outline {
-    border-color: var(--mt-line);
+    border-color: var(--mt-line-strong);
+    background: color-mix(in srgb, var(--color-primary) 12%, var(--color-bg-card));
     color: var(--color-primary);
 }
 
+.my-trainings__btn--danger.btn-outline {
+    border-color: color-mix(in srgb, var(--color-error) 42%, transparent);
+    color: color-mix(in srgb, var(--color-error) 36%, var(--color-text));
+}
+
 .my-trainings__btn.btn-ghost {
-    border-color: transparent;
+    border-color: var(--mt-line);
     background: transparent;
     color: var(--mt-text-soft);
 }
@@ -26498,6 +26525,7 @@ a.home-activity__actor:hover {
     height: 16px;
     max-width: 16px;
     max-height: 16px;
+    flex: 0 0 16px;
 }
 
 .my-trainings__hint {
@@ -26520,13 +26548,21 @@ a.home-activity__actor:hover {
     background: var(--color-bg-card);
 }
 
-/* Высокие карточки заявок показываем сразу и без вертикального сдвига:
-   иначе низ карточки перекрывает заголовок следующей секции. */
+/* Убираем transform/opacity на карточках (.card-in-view / :hover), чтобы
+   не создавать ложные stacking contexts и не ломать позиционирование меню статуса. */
 .main .my-trainings .card {
     opacity: 1;
     transform: none;
+    will-change: auto !important;
     overflow: visible;
     border-color: var(--mt-line);
+}
+
+.main .my-trainings .card.card-in-view,
+.main .my-trainings .card.card-in-view:hover,
+.main .my-trainings .card:hover {
+    opacity: 1;
+    transform: none;
 }
 
 .my-trainings-offer {
@@ -26544,7 +26580,7 @@ a.home-activity__actor:hover {
 .my-trainings-offer__body {
     display: flex;
     flex-direction: column;
-    gap: 1.25rem;
+    gap: 1.15rem;
 }
 
 .my-trainings-offer__head {
@@ -26562,7 +26598,7 @@ a.home-activity__actor:hover {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.35rem;
     margin-bottom: 0.55rem;
 }
 
@@ -26620,32 +26656,32 @@ a.home-activity__actor:hover {
 }
 
 .my-trainings-offer__details {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem 1.25rem;
-    margin: 0.7rem 0 0;
-    padding-top: 0.7rem;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    gap: 0.5rem 1rem;
+    margin: 0.75rem 0 0;
+    padding-top: 0.75rem;
     border-top: 1px solid color-mix(in srgb, var(--color-primary) 16%, transparent);
 }
 
 .my-trainings-offer__details > div {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.35rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
     min-width: 0;
     font-size: var(--font-size-xs);
-    line-height: 1.45;
+    line-height: 1.4;
 }
 
 .my-trainings-offer__details dt {
-    color: var(--color-primary);
+    color: var(--mt-text-soft);
     font-weight: 600;
 }
 
 .my-trainings-offer__details dd {
     margin: 0;
     color: var(--color-text);
+    font-weight: 500;
     overflow-wrap: anywhere;
 }
 
@@ -26658,7 +26694,7 @@ a.home-activity__actor:hover {
 }
 
 .my-trainings-offer__actions form {
-    display: inline-flex;
+    display: flex;
     margin: 0;
 }
 
@@ -26666,13 +26702,15 @@ a.home-activity__actor:hover {
 .my-trainings-profile__identity {
     display: flex;
     align-items: flex-start;
-    gap: 1rem;
+    gap: 0.9rem;
     min-width: 0;
 }
 
 .my-trainings-profile__avatar {
     width: 56px;
     height: 56px;
+    max-width: 56px;
+    max-height: 56px;
     flex: 0 0 56px;
     border: 1px solid var(--mt-line-strong);
     border-radius: var(--radius-full);
@@ -26694,9 +26732,14 @@ a.home-activity__actor:hover {
 .my-trainings-offer__enrollments {
     display: flex;
     flex-direction: column;
-    gap: 0.7rem;
+    gap: 0.75rem;
     padding-top: 1rem;
     border-top: 1px solid var(--mt-line);
+}
+
+.my-trainings-offer__enrollments--standalone {
+    padding-top: 0;
+    border-top: 0;
 }
 
 .my-trainings-offer__enrollments-bar {
@@ -26743,13 +26786,13 @@ a.home-activity__actor:hover {
     color: var(--color-primary);
 }
 
-/* Карточка отдельной заявки клиента */
+/* Карточка отдельной заявки клиента: единая сетка и предсказуемые кнопки */
 .my-trainings-enrollment {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 0.9rem 1.25rem;
     align-items: start;
-    padding: 0.95rem 1.1rem;
+    padding: 1rem 1.1rem;
     border: 1px solid var(--mt-line);
     border-radius: var(--radius-md);
     background: var(--mt-surface-inset);
@@ -26764,26 +26807,36 @@ a.home-activity__actor:hover {
 
 .my-trainings-enrollment--pending {
     border-color: var(--mt-line-strong);
-    border-left: 3px solid var(--color-primary);
+    box-shadow: inset 3px 0 0 var(--color-primary);
     background: color-mix(in srgb, var(--color-primary) 8%, var(--mt-surface-inset));
 }
 
+/* Не используем opacity < 1, чтобы не создавать изолированный stacking context */
 .my-trainings-enrollment--cancelled {
-    opacity: 0.82;
+    border-style: dashed;
+    background: color-mix(in srgb, var(--color-bg) 70%, var(--color-bg-card));
 }
 
 .my-trainings-enrollment__info {
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
+    gap: 0.6rem;
     min-width: 0;
 }
 
-.my-trainings-enrollment__header {
+.my-trainings-enrollment__top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.65rem;
+    min-width: 0;
+}
+
+.my-trainings-enrollment__identity {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem 0.6rem;
+    align-items: baseline;
+    gap: 0.35rem 0.5rem;
     min-width: 0;
 }
 
@@ -26805,11 +26858,19 @@ a.home-activity__actor:hover {
     font-variant-numeric: tabular-nums;
 }
 
+.my-trainings-enrollment__badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.45rem;
+    min-width: 0;
+}
+
 .my-trainings-enrollment__tag {
     display: inline-flex;
     align-items: center;
     min-height: 1.4rem;
-    padding: 0 0.5rem;
+    padding: 0.1rem 0.5rem;
     border: 1px solid color-mix(in srgb, var(--color-primary) 22%, transparent);
     border-radius: var(--radius-sm);
     background: var(--color-bg-card);
@@ -26824,6 +26885,9 @@ a.home-activity__actor:hover {
 }
 
 .my-trainings-enrollment__player-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
     color: var(--color-primary);
     font-size: var(--font-size-xs);
     font-weight: 600;
@@ -26844,23 +26908,32 @@ a.home-activity__actor:hover {
     color: var(--color-text);
 }
 
-/* Таблица ключевых фактов и дат заявки */
+/* Двухколоночная сетка дат и фактов заявки (одинаковая структура на всех карточках) */
 .my-trainings-enrollment__facts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.45rem 1.25rem;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem 0.85rem;
     margin: 0;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid color-mix(in srgb, var(--color-primary) 18%, transparent);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--color-bg-card) 65%, var(--color-bg));
     font-variant-numeric: tabular-nums;
 }
 
 .my-trainings-enrollment__fact {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.35rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
     min-width: 0;
     font-size: var(--font-size-xs);
-    line-height: 1.45;
+    line-height: 1.35;
+}
+
+.my-trainings-enrollment__fact--full {
+    grid-column: 1 / -1;
+    padding-top: 0.45rem;
+    border-top: 1px solid color-mix(in srgb, var(--color-primary) 14%, transparent);
 }
 
 .my-trainings-enrollment__fact dt {
@@ -26881,13 +26954,13 @@ a.home-activity__actor:hover {
 
 .my-trainings-enrollment__fact-muted {
     color: var(--mt-text-soft);
-    font-weight: 400;
+    font-weight: 500;
 }
 
 .my-trainings-enrollment__raw-contacts {
-    display: inline-flex;
+    display: flex;
     flex-wrap: wrap;
-    gap: 0.3rem 0.75rem;
+    gap: 0.25rem 0.75rem;
 }
 
 .my-trainings-enrollment__raw-label {
@@ -26896,7 +26969,7 @@ a.home-activity__actor:hover {
 }
 
 .my-trainings-enrollment__note {
-    margin: 0.1rem 0 0;
+    margin: 0;
     padding: 0.5rem 0.75rem;
     border-left: 2px solid var(--mt-line-strong);
     border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
@@ -26915,8 +26988,9 @@ a.home-activity__actor:hover {
 .my-trainings-enrollment__status {
     display: inline-flex;
     align-items: center;
+    flex-shrink: 0;
     gap: 0.35rem;
-    min-height: 1.5rem;
+    min-height: 1.55rem;
     padding: 0 0.55rem;
     border: 1px solid var(--mt-line);
     border-radius: var(--radius-sm);
@@ -26962,17 +27036,32 @@ a.home-activity__actor:hover {
     color: color-mix(in srgb, var(--color-error) 45%, var(--color-text));
 }
 
-/* Правая колонка действий заявки + origin-aware меню статуса */
+/* Правая колонка действий заявки: фиксированная геометрия и равные кнопки */
 .my-trainings-enrollment__contacts {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
+    flex-direction: column;
     gap: 0.45rem;
+    width: 17.5rem;
+    min-width: 0;
+}
+
+.my-trainings-enrollment__primary-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    gap: 0.45rem;
+    width: 100%;
+}
+
+.my-trainings-enrollment__primary-actions > .my-trainings__btn,
+.my-trainings-enrollment__primary-actions > .my-trainings-status-menu,
+.my-trainings-status-menu > .my-trainings-status-menu__trigger {
+    width: 100%;
+    min-width: 0;
 }
 
 .my-trainings-status-quick {
-    display: inline-flex;
+    display: flex;
+    width: 100%;
     margin: 0;
 }
 
@@ -26980,6 +27069,28 @@ a.home-activity__actor:hover {
     display: none;
 }
 
+.my-trainings-status-quick > .my-trainings__btn {
+    width: 100%;
+    min-width: 0;
+}
+
+.my-trainings-enrollment__channels {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+    width: 100%;
+}
+
+.my-trainings-enrollment__channels > .my-trainings__btn {
+    width: 100%;
+    min-width: 0;
+}
+
+.my-trainings-enrollment__channels > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+}
+
+/* Меню статуса: десктопный origin-aware поповер + мобильный bottom-sheet */
 .my-trainings-status-menu {
     position: relative;
 }
@@ -26993,23 +27104,37 @@ a.home-activity__actor:hover {
     display: none;
 }
 
+.my-trainings-status-menu__trigger svg {
+    flex-shrink: 0;
+    transition: transform 150ms var(--mt-ease);
+}
+
 .my-trainings-status-menu[open] .my-trainings-status-menu__trigger {
-    border-color: var(--mt-line-strong);
-    background: var(--color-bg-card);
+    border-color: var(--color-primary);
+    background: color-mix(in srgb, var(--color-primary) 16%, var(--color-bg-card));
     color: var(--color-text);
+}
+
+.my-trainings-status-menu[open] .my-trainings-status-menu__trigger svg {
+    transform: rotate(180deg);
+}
+
+.my-trainings-status-menu__backdrop,
+.my-trainings-status-menu__sheet-head {
+    display: none;
 }
 
 .my-trainings-status-menu__popover {
     position: absolute;
     top: calc(100% + 0.35rem);
     right: 0;
-    z-index: 30;
+    z-index: 80;
     display: flex;
     flex-direction: column;
-    gap: 0.15rem;
-    min-width: 11.5rem;
-    padding: 0.35rem;
-    border: 1px solid var(--mt-line-strong);
+    gap: 0.2rem;
+    min-width: 12.5rem;
+    padding: 0.4rem;
+    border: 1px solid var(--color-primary);
     border-radius: var(--radius-md);
     background: var(--color-bg-card);
     box-shadow: var(--shadow-lg);
@@ -27021,10 +27146,32 @@ a.home-activity__actor:hover {
         transform 140ms var(--mt-ease);
 }
 
+.my-trainings-status-menu[data-align="left"] .my-trainings-status-menu__popover {
+    right: auto;
+    left: 0;
+    transform-origin: top left;
+}
+
+.my-trainings-status-menu[data-placement="top"] .my-trainings-status-menu__popover {
+    top: auto;
+    bottom: calc(100% + 0.35rem);
+    transform-origin: bottom right;
+}
+
 @starting-style {
     .my-trainings-status-menu[open] .my-trainings-status-menu__popover {
         opacity: 0;
         transform: scale(0.96) translateY(-4px);
+    }
+}
+
+/* На десктопе поднимаем открытую карточку над соседями и секциями ниже */
+@media (width > 768px) {
+    .my-trainings__section:has(.my-trainings-status-menu[open]),
+    .my-trainings-offer:has(.my-trainings-status-menu[open]),
+    .my-trainings-enrollment:has(.my-trainings-status-menu[open]) {
+        position: relative;
+        z-index: 60;
     }
 }
 
@@ -27038,9 +27185,9 @@ a.home-activity__actor:hover {
     justify-content: space-between;
     gap: 0.5rem;
     width: 100%;
-    min-height: 36px;
+    min-height: 38px;
     padding: 0.45rem 0.65rem;
-    border: 0;
+    border: 1px solid transparent;
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--color-text);
@@ -27050,9 +27197,12 @@ a.home-activity__actor:hover {
     text-align: left;
     cursor: pointer;
     touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
     transition:
         transform 120ms var(--mt-ease),
         background-color 140ms ease,
+        border-color 140ms ease,
         color 140ms ease;
 }
 
@@ -27067,6 +27217,7 @@ a.home-activity__actor:hover {
 }
 
 .my-trainings-status-menu__option.is-current {
+    border-color: var(--mt-line);
     background: color-mix(in srgb, var(--color-primary) 16%, var(--color-bg));
     color: var(--color-primary);
     font-weight: 600;
@@ -27122,22 +27273,26 @@ a.home-activity__actor:hover {
 .my-trainings-request__dates {
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
+    gap: 0.35rem;
     margin: 0.85rem 0 0;
-    padding-top: 0.75rem;
-    border-top: 1px solid color-mix(in srgb, var(--color-primary) 18%, transparent);
+    padding: 0.65rem 0.75rem;
+    border: 1px solid color-mix(in srgb, var(--color-primary) 18%, transparent);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--color-bg) 52%, var(--color-bg-card));
     font-variant-numeric: tabular-nums;
 }
 
 .my-trainings-request__dates > div {
     display: flex;
     justify-content: space-between;
+    align-items: baseline;
     gap: 0.75rem;
     font-size: var(--font-size-xs);
 }
 
 .my-trainings-request__dates dt {
     color: var(--mt-text-soft);
+    flex-shrink: 0;
 }
 
 .my-trainings-request__dates dd {
@@ -27145,19 +27300,24 @@ a.home-activity__actor:hover {
     color: var(--color-text);
     font-weight: 600;
     text-align: right;
+    overflow-wrap: anywhere;
 }
 
 .my-trainings-request__actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.5rem;
+    width: 100%;
     margin-top: auto;
     padding-top: var(--spacing-md);
 }
 
-.my-trainings-request__actions form {
+.my-trainings-request__actions > .my-trainings__btn,
+.my-trainings-request__actions > form,
+.my-trainings-request__actions > form > .my-trainings__btn {
     display: inline-flex;
+    width: 100%;
+    min-width: 0;
     margin: 0;
 }
 
@@ -27202,75 +27362,220 @@ a.home-activity__actor:hover {
     .my-trainings__kpis {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+
+    .my-trainings-requests {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
 @media (width <= 768px) {
+    .my-trainings__desktop-only {
+        display: none;
+    }
+
     .my-trainings__hero {
         grid-template-columns: minmax(0, 1fr);
         align-items: stretch;
+        gap: 1rem;
+        margin-bottom: var(--spacing-lg);
+        padding-bottom: var(--spacing-md);
     }
 
     .my-trainings__hero-actions {
-        justify-content: stretch;
-    }
-
-    .my-trainings__hero-actions .my-trainings__btn {
-        flex: 1 1 10rem;
-        height: 44px;
-        min-height: 44px;
-    }
-
-    .my-trainings__kpis {
+        display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0.65rem;
-    }
-
-    .my-trainings__toolbar {
-        position: static;
-    }
-
-    .my-trainings__segment {
-        min-height: 44px;
-    }
-
-    .my-trainings__section-head {
-        align-items: stretch;
-    }
-
-    .my-trainings__section-head .my-trainings__btn {
+        gap: 0.5rem;
         width: 100%;
-        height: 44px;
-        min-height: 44px;
     }
 
-    .my-trainings-offer__actions .my-trainings__btn,
-    .my-trainings-enrollment__contacts .my-trainings__btn,
-    .my-trainings-request__actions .my-trainings__btn {
-        flex: 1 1 8.5rem;
+    .my-trainings__hero-actions > .my-trainings__btn {
+        width: 100%;
         min-width: 0;
         height: 44px;
         min-height: 44px;
     }
 
-    .my-trainings-status-menu__option {
-        min-height: 44px;
+    .my-trainings__hero-actions > :only-child {
+        grid-column: 1 / -1;
     }
 
+    /* 2x2 равные карточки KPI на всех телефонах */
+    .my-trainings__kpis {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.6rem;
+        margin-bottom: var(--spacing-md);
+    }
+
+    .my-trainings-kpi {
+        padding: 0.8rem 0.85rem;
+    }
+
+    /* 2x2 симметричный сегментированный фильтр без сиротских переносов */
+    .my-trainings__toolbar {
+        position: static;
+        padding: 0.55rem;
+        margin-bottom: var(--spacing-lg);
+    }
+
+    .my-trainings__segmented {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.45rem;
+        width: 100%;
+    }
+
+    .my-trainings__segment {
+        justify-content: space-between;
+        width: 100%;
+        min-height: 44px;
+        padding: 0.45rem 0.75rem;
+    }
+
+    .my-trainings__offer-head,
     .my-trainings-offer__head,
     .my-trainings-enrollment {
         grid-template-columns: minmax(0, 1fr);
     }
 
-    .my-trainings-offer__actions,
-    .my-trainings-enrollment__contacts,
-    .my-trainings-request__actions {
-        justify-content: stretch;
+    .my-trainings-enrollment {
+        gap: 0.75rem;
+        padding: 0.9rem;
+    }
+
+    .my-trainings-offer__details {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.45rem;
+    }
+
+    /* Равномерная 2-колоночная сетка кнопок программ и профиля тренера */
+    .my-trainings-offer__actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.5rem;
         width: 100%;
+    }
+
+    .my-trainings-offer__actions > .my-trainings__btn,
+    .my-trainings-offer__actions > form,
+    .my-trainings-offer__actions > form > .my-trainings__btn {
+        width: 100%;
+        min-width: 0;
+        height: 44px;
+        min-height: 44px;
+    }
+
+    .my-trainings-offer__actions > :last-child:nth-child(odd) {
+        grid-column: 1 / -1;
+    }
+
+    /* Равномерные кнопки в карточке заявки на мобильном */
+    .my-trainings-enrollment__contacts {
+        width: 100%;
+        padding-top: 0.75rem;
+        border-top: 1px solid color-mix(in srgb, var(--color-primary) 16%, transparent);
+        gap: 0.5rem;
+    }
+
+    .my-trainings-enrollment__contacts .my-trainings__btn,
+    .my-trainings-request__actions .my-trainings__btn {
+        height: 44px;
+        min-height: 44px;
+        padding: 0 0.7rem;
+    }
+
+    .my-trainings-requests {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    /* На мобильных статус выбирается через фиксированный bottom-sheet поверх всей страницы */
+    .my-trainings-status-menu[open] .my-trainings-status-menu__backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 2490;
+        background: color-mix(in srgb, var(--color-bg) 74%, transparent);
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+    }
+
+    .my-trainings-status-menu[open] .my-trainings-status-menu__popover {
+        position: fixed;
+        top: auto;
+        right: 0.75rem;
+        bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+        left: 0.75rem;
+        z-index: 2500;
+        min-width: 0;
+        max-width: 26rem;
+        margin-inline: auto;
+        padding: 0.65rem;
+        border-radius: var(--radius-lg);
+        transform-origin: bottom center;
+        transition:
+            opacity 180ms var(--mt-ease-sheet),
+            transform 220ms var(--mt-ease-sheet);
+    }
+
+    @starting-style {
+        .my-trainings-status-menu[open] .my-trainings-status-menu__popover {
+            opacity: 0;
+            transform: translateY(14px) scale(0.98);
+        }
+    }
+
+    .my-trainings-status-menu__sheet-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin-bottom: 0.35rem;
+        padding: 0.25rem 0.35rem 0.55rem;
+        border-bottom: 1px solid var(--mt-line);
+    }
+
+    .my-trainings-status-menu__sheet-title {
+        color: var(--color-text);
+        font-size: var(--font-size-sm);
+        font-weight: 700;
+    }
+
+    .my-trainings-status-menu__close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        border: 1px solid var(--mt-line);
+        border-radius: var(--radius-sm);
+        background: var(--mt-surface-inset);
+        color: var(--mt-text-soft);
+        font-size: var(--font-size-sm);
+        line-height: 1;
+        cursor: pointer;
+        touch-action: manipulation;
+    }
+
+    .my-trainings-status-menu__option {
+        min-height: 46px;
+        padding: 0.55rem 0.75rem;
+        font-size: var(--font-size-base);
     }
 }
 
-@media (width <= 420px) {
-    .my-trainings__kpis {
+@media (width <= 480px) {
+    .my-trainings__hero-actions {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (width <= 360px) {
+    .my-trainings-enrollment {
+        padding: 0.8rem;
+    }
+
+    .my-trainings-enrollment__facts,
+    .my-trainings-enrollment__primary-actions {
         grid-template-columns: minmax(0, 1fr);
     }
 }
@@ -27278,6 +27583,7 @@ a.home-activity__actor:hover {
 @media (prefers-reduced-motion: reduce) {
     .my-trainings__btn,
     .my-trainings__segment,
+    .my-trainings-status-menu__trigger svg,
     .my-trainings-status-menu__popover,
     .my-trainings-status-menu__option {
         transition: none;
@@ -27298,6 +27604,12 @@ a.home-activity__actor:hover {
     .my-trainings__toolbar {
         background: var(--color-bg-card);
         backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
+
+    .my-trainings-status-menu[open] .my-trainings-status-menu__backdrop {
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
     }
 }
 

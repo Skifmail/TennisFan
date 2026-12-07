@@ -58,16 +58,16 @@
     <div class="my-trainings__toolbar" data-enrollment-toolbar hidden>
         <div class="my-trainings__segmented" role="group" aria-label="Фильтр заявок по статусу">
             <button type="button" class="my-trainings__segment is-active" data-enrollment-filter="all" aria-pressed="true">
-                Все <span class="my-trainings__segment-count" data-filter-badge="all">{{ coach_stats.enrollments_total }}</span>
+                <span>Все</span> <span class="my-trainings__segment-count" data-filter-badge="all">{{ coach_stats.enrollments_total }}</span>
             </button>
             <button type="button" class="my-trainings__segment" data-enrollment-filter="pending" aria-pressed="false">
-                Ожидают <span class="my-trainings__segment-count" data-filter-badge="pending">{{ coach_stats.pending_count }}</span>
+                <span>Ожидают</span> <span class="my-trainings__segment-count" data-filter-badge="pending">{{ coach_stats.pending_count }}</span>
             </button>
             <button type="button" class="my-trainings__segment" data-enrollment-filter="active" aria-pressed="false">
-                Связались <span class="my-trainings__segment-count" data-filter-badge="active">{{ coach_stats.active_count }}</span>
+                <span>Связались</span> <span class="my-trainings__segment-count" data-filter-badge="active">{{ coach_stats.active_count }}</span>
             </button>
             <button type="button" class="my-trainings__segment" data-enrollment-filter="archive" aria-pressed="false">
-                Архив <span class="my-trainings__segment-count" data-filter-badge="archive">{{ coach_stats.archive_count }}</span>
+                <span>Архив</span> <span class="my-trainings__segment-count" data-filter-badge="archive">{{ coach_stats.archive_count }}</span>
             </button>
         </div>
         <p class="my-trainings__live-status" data-status-live role="status" aria-live="polite" aria-atomic="true"></p>
@@ -80,7 +80,7 @@
                 <h2 id="my-trainings-coach-title" class="section-title my-trainings__heading">Как тренер</h2>
                 <span class="my-trainings__section-sub">Программ: {{ coach_stats.trainings_total }}</span>
             </div>
-            <a href="{% url 'training_add' %}" class="btn btn-primary my-trainings__btn">Добавить тренировку</a>
+            <a href="{% url 'training_add' %}" class="btn btn-primary my-trainings__btn my-trainings__desktop-only">Добавить тренировку</a>
         </div>
 
         {% for t in coach_trainings %}
@@ -185,7 +185,7 @@
         {% if assigned_enrollments %}
         <article class="card my-trainings-offer">
             <div class="card-body my-trainings-offer__body">
-                <div class="my-trainings-offer__enrollments" data-enrollment-container>
+                <div class="my-trainings-offer__enrollments my-trainings-offer__enrollments--standalone" data-enrollment-container>
                     {% for e in assigned_enrollments %}
                     {% include "training/_coach_enrollment_card.html" with e=e show_training_context=True %}
                     {% endfor %}
@@ -203,7 +203,6 @@
             <div class="my-trainings__section-heading">
                 <h2 id="my-trainings-profile-title" class="section-title my-trainings__heading">Профиль тренера</h2>
             </div>
-            <a href="{% url 'coach_profile_edit' %}" class="btn btn-outline my-trainings__btn">Редактировать профиль</a>
         </div>
         <article class="card my-trainings-offer my-trainings-profile">
             <div class="card-body my-trainings-offer__body">
@@ -235,7 +234,8 @@
                             </p>
                         </div>
                     </div>
-                    <div class="my-trainings-offer__actions">
+                    <div class="my-trainings-offer__actions my-trainings-profile__actions">
+                        <a href="{% url 'coach_profile_edit' %}" class="btn btn-outline my-trainings__btn">Редактировать</a>
                         {% if coach.is_active %}
                         <a href="{% url 'coach_detail' slug=coach.slug %}" class="btn btn-outline my-trainings__btn">На сайт</a>
                         <form action="{% url 'coach_profile_deactivate' %}" method="post">
@@ -248,7 +248,7 @@
                             <button type="submit" class="btn btn-outline my-trainings__btn">Опубликовать</button>
                         </form>
                         {% endif %}
-                        <a href="{% url 'coach_profile_delete' %}" class="btn btn-ghost my-trainings__btn">Удалить</a>
+                        <a href="{% url 'coach_profile_delete' %}" class="btn btn-outline my-trainings__btn my-trainings__btn--danger">Удалить</a>
                     </div>
                 </header>
             </div>
@@ -285,24 +285,28 @@
                             <dt>Дата заявки</dt>
                             <dd><time datetime="{{ e.created_at|date:'c' }}">{{ e.created_at|date:"d.m.Y H:i" }}</time></dd>
                         </div>
-                        {% if e.contacted_at %}
                         <div>
-                            <dt>Связались</dt>
-                            <dd><time datetime="{{ e.contacted_at|date:'c' }}">{{ e.contacted_at|date:"d.m.Y H:i" }}</time></dd>
+                            <dt>Дата связи</dt>
+                            <dd>
+                                {% if e.contacted_at %}
+                                <time datetime="{{ e.contacted_at|date:'c' }}">{{ e.contacted_at|date:"d.m.Y H:i" }}</time>
+                                {% elif e.status == 'cancelled' %}
+                                <span class="my-trainings-enrollment__fact-muted">Отменена</span>
+                                {% else %}
+                                <span class="my-trainings-enrollment__fact-pending">Ожидает ответа</span>
+                                {% endif %}
+                            </dd>
                         </div>
-                        {% endif %}
-                        {% if e.desired_court %}
                         <div>
                             <dt>Корт</dt>
-                            <dd>{{ e.desired_court.name }}</dd>
+                            <dd>{{ e.desired_court.name|default:"По договорённости" }}</dd>
                         </div>
-                        {% endif %}
                     </dl>
                     <div class="my-trainings-request__actions">
                         <a href="{% url 'training_detail' slug=e.training.slug %}" class="btn btn-outline my-trainings__btn">Подробнее</a>
                         <form action="{% url 'enrollment_delete' pk=e.pk %}" method="post">
                             {% csrf_token %}
-                            <button type="submit" class="btn btn-ghost my-trainings__btn" onclick="return confirm('Удалить заявку?');">Удалить</button>
+                            <button type="submit" class="btn btn-outline my-trainings__btn my-trainings__btn--danger" onclick="return confirm('Удалить заявку?');">Удалить</button>
                         </form>
                     </div>
                 </div>

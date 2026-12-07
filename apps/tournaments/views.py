@@ -4345,6 +4345,8 @@ def my_matches(request):
     base_q = (
         models.Q(player1=player)
         | models.Q(player2=player)
+        | models.Q(partner1=player)
+        | models.Q(partner2=player)
         | models.Q(team1__player1=player)
         | models.Q(team1__player2=player)
         | models.Q(team2__player1=player)
@@ -4483,11 +4485,16 @@ def my_sparring_matches(request):
         player = Player.objects.create(user=request.user)
 
     matches_qs = Match.objects.filter(
-        models.Q(player1=player) | models.Q(player2=player),
+        models.Q(player1=player)
+        | models.Q(player2=player)
+        | models.Q(partner1=player)
+        | models.Q(partner2=player),
         match_type=Match.MatchType.SPARRING,
     ).select_related(
         "player1__user",
         "player2__user",
+        "partner1__user",
+        "partner2__user",
         "sparring_response__sparring_request",
     )
     matches = list(order_player_matches_for_display(matches_qs))

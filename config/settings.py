@@ -224,6 +224,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "apps.users.context_processors.unread_notifications",
+                "apps.users.context_processors.nav_event_counters",
                 "apps.users.social_context.social_auth",
                 "apps.users.social_context.profile_completion",
                 "apps.users.context_processors.user_is_coach",

@@ -4,7 +4,7 @@
 {% block title %}Мои заявки{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/pages/my-applications.css' %}?v=20261204-1">
+<link rel="stylesheet" href="{% static 'css/pages/my-applications.css' %}?v=20261207-1">
 {% endblock %}
 
 {% block content %}
@@ -19,13 +19,13 @@
            class="my-apps__tab{% if tab == 'tournaments' %} my-apps__tab--active{% endif %}"
            {% if tab == 'tournaments' %}aria-current="page"{% endif %}>
             Турниры
-            <span class="my-apps__tab-count">{{ tournament_active_count }}</span>
+            <span class="my-apps__tab-count{% if tournament_active_count > 0 %} my-apps__tab-count--alert{% endif %}" data-tab-count="tournaments">{{ tournament_active_count }}</span>
         </a>
         <a href="?tab=sparring"
            class="my-apps__tab{% if tab == 'sparring' %} my-apps__tab--active{% endif %}"
            {% if tab == 'sparring' %}aria-current="page"{% endif %}>
             Спарринги
-            <span class="my-apps__tab-count">{{ sparring_active_count }}</span>
+            <span class="my-apps__tab-count{% if sparring_active_count > 0 %} my-apps__tab-count--alert{% endif %}" data-tab-count="sparring">{{ sparring_active_count }}</span>
         </a>
     </nav>
 

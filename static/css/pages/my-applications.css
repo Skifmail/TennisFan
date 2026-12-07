@@ -64,7 +64,15 @@
   background: rgb(166 130 74 / 16%);
   color: var(--color-primary);
   font-size: var(--font-size-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
+}
+
+.my-apps__tab-count--alert {
+  background: #e5252a;
+  color: #fff;
+  box-shadow: 0 0 0 2px rgb(229 37 42 / 24%), 0 2px 8px rgb(229 37 42 / 40%);
 }
 
 .my-apps__panel-head {

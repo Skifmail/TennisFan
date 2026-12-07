@@ -200,25 +200,95 @@ def test_coach_workspace_responsive_layout_filtering_and_status_update(
                     overflow <= 0
                 ), f"Горизонтальный скролл на ширине {width}px: {overflow}"
 
-            page.set_viewport_size({"width": 375, "height": 900})
+            # Проверка десктопного поповера: не перекрывается нижней карточкой заявки
+            page.set_viewport_size({"width": 1280, "height": 900})
+            desktop_trigger = page.locator(
+                f"#enrollment-{pending_enrollment.pk} .my-trainings-status-menu__trigger"
+            )
+            desktop_trigger.scroll_into_view_if_needed()
+            desktop_trigger.click()
+            desktop_popover = page.locator(
+                f"#enrollment-{pending_enrollment.pk} .my-trainings-status-menu__popover"
+            )
+            expect(desktop_popover).to_be_visible()
+            is_topmost_desktop = page.evaluate(
+                """(enrollmentId) => {
+                    const pop = document.querySelector(`#enrollment-${enrollmentId} .my-trainings-status-menu__popover`);
+                    if (!pop) return false;
+                    const rect = pop.getBoundingClientRect();
+                    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 10);
+                    return Boolean(hit && pop.contains(hit) && rect.left >= 0 && rect.right <= window.innerWidth);
+                }""",
+                pending_enrollment.pk,
+            )
+            assert (
+                is_topmost_desktop
+            ), "Десктопный список статуса перекрыт соседними карточками или вышел за экран"
+            page.keyboard.press("Escape")
+            expect(desktop_popover).to_be_hidden()
+
+            # Проверка мобильной раскладки (375px): ровная сетка кнопок и bottom-sheet поверх всего
+            page.set_viewport_size({"width": 375, "height": 812})
             btn_box = page.locator(
                 f"#enrollment-{pending_enrollment.pk} .my-trainings__btn"
             ).first.bounding_box()
             assert btn_box is not None and btn_box["height"] >= 44
 
+            pending_open_box = page.locator(
+                f"#enrollment-{pending_enrollment.pk} .my-trainings-enrollment__primary-actions > a"
+            ).first.bounding_box()
+            completed_open_box = page.locator(
+                f"#enrollment-{completed_enrollment.pk} .my-trainings-enrollment__primary-actions > a"
+            ).first.bounding_box()
+            assert pending_open_box is not None and completed_open_box is not None
+            assert abs(pending_open_box["width"] - completed_open_box["width"]) <= 1
+            assert abs(pending_open_box["x"] - completed_open_box["x"]) <= 1
+
             menu_trigger = page.locator(
                 f"#enrollment-{pending_enrollment.pk} .my-trainings-status-menu__trigger"
             )
+            menu_trigger.scroll_into_view_if_needed()
             menu_trigger.click()
             popover = page.locator(
                 f"#enrollment-{pending_enrollment.pk} .my-trainings-status-menu__popover"
             )
             expect(popover).to_be_visible()
+            mobile_sheet_diag = page.evaluate(
+                """(enrollmentId) => {
+                    const pop = document.querySelector(`#enrollment-${enrollmentId} .my-trainings-status-menu__popover`);
+                    if (!pop) return { found: false };
+                    const style = window.getComputedStyle(pop);
+                    const rect = pop.getBoundingClientRect();
+                    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                    return {
+                        position: style.position,
+                        left: rect.left,
+                        right: rect.right,
+                        bottom: rect.bottom,
+                        innerWidth: window.innerWidth,
+                        innerHeight: window.innerHeight,
+                        hitInside: Boolean(hit && pop.contains(hit)),
+                        hitTag: hit ? `${hit.tagName}.${hit.className}` : null,
+                    };
+                }""",
+                pending_enrollment.pk,
+            )
+            assert (
+                mobile_sheet_diag.get("position") == "fixed"
+                and mobile_sheet_diag.get("left", -1) >= 6
+                and mobile_sheet_diag.get("right", 9999)
+                <= mobile_sheet_diag.get("innerWidth", 0) - 6
+                and mobile_sheet_diag.get("bottom", 9999)
+                <= mobile_sheet_diag.get("innerHeight", 0)
+                and mobile_sheet_diag.get("hitInside") is True
+            ), f"Мобильный bottom-sheet статуса смещён или перекрыт: {mobile_sheet_diag}"
             overflow_with_popover = page.evaluate(
                 "document.documentElement.scrollWidth - window.innerWidth"
             )
             assert overflow_with_popover <= 0
-            page.keyboard.press("Escape")
+            page.locator(
+                f"#enrollment-{pending_enrollment.pk} .my-trainings-status-menu__close"
+            ).click()
             expect(popover).to_be_hidden()
 
             pending_card = page.locator(f"#enrollment-{pending_enrollment.pk}")

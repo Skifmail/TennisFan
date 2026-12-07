@@ -272,8 +272,9 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     });
 
-    // Карточки: появление снизу вверх по очереди слева направо
-    var cards = document.querySelectorAll('.main .card, .main .match-card');
+    // Карточки: появление снизу вверх по очереди слева направо (кроме рабочего кабинета .my-trainings,
+    // где карточки содержат выпадающие меню/bottom-sheet и не должны получать will-change: transform)
+    var cards = document.querySelectorAll('.main .card:not(.my-trainings .card), .main .match-card');
     var staggerMs = 100;
     var pendingReveal = false;
 

@@ -6,6 +6,12 @@
     const root = document.querySelector('.my-trainings');
     if (!root) return;
 
+    root.querySelectorAll('.card').forEach(card => {
+        if (card instanceof HTMLElement) {
+            card.style.removeProperty('will-change');
+        }
+    });
+
     const toolbar = root.querySelector('[data-enrollment-toolbar]');
     const filterButtons = Array.from(root.querySelectorAll('[data-enrollment-filter]'));
     const liveStatus = root.querySelector('[data-status-live]');
@@ -14,6 +20,60 @@
     if (toolbar instanceof HTMLElement) {
         toolbar.hidden = false;
     }
+
+    /** Закрывает все открытые меню статуса, кроме опционального исключения. */
+    function closeAllStatusMenus(exceptMenu) {
+        root.querySelectorAll('details[data-status-menu][open]').forEach(menu => {
+            if (menu !== exceptMenu) {
+                menu.removeAttribute('open');
+                delete menu.dataset.placement;
+                delete menu.dataset.align;
+            }
+        });
+    }
+
+    /** Корректирует положение десктопного поповера у границ окна, чтобы он не обрезался. */
+    function positionDesktopPopover(menu) {
+        if (!(menu instanceof HTMLDetailsElement) || !menu.open) return;
+        delete menu.dataset.placement;
+        delete menu.dataset.align;
+        if (window.matchMedia('(width <= 768px)').matches) return;
+
+        const popover = menu.querySelector('.my-trainings-status-menu__popover');
+        if (!(popover instanceof HTMLElement)) return;
+
+        const rect = popover.getBoundingClientRect();
+        if (rect.left < 12) {
+            menu.dataset.align = 'left';
+        }
+        if (rect.bottom > window.innerHeight - 16 && rect.top > rect.height + 56) {
+            menu.dataset.placement = 'top';
+        }
+    }
+
+    root.querySelectorAll('details[data-status-menu]').forEach(menu => {
+        if (!(menu instanceof HTMLDetailsElement)) return;
+        menu.addEventListener('toggle', () => {
+            if (menu.open) {
+                closeAllStatusMenus(menu);
+                positionDesktopPopover(menu);
+            } else {
+                delete menu.dataset.placement;
+                delete menu.dataset.align;
+            }
+        });
+    });
+
+    root.querySelectorAll('[data-status-menu-close]').forEach(closeEl => {
+        closeEl.addEventListener('click', event => {
+            event.preventDefault();
+            event.stopPropagation();
+            const menu = closeEl.closest('details[data-status-menu]');
+            if (menu instanceof HTMLDetailsElement) {
+                menu.removeAttribute('open');
+            }
+        });
+    });
 
     /** Пересчитывает счётчики KPI и сегментов по текущему состоянию карточек в DOM. */
     function refreshCounts() {
@@ -44,6 +104,7 @@
     /** Применяет фильтр по группе статуса ко всем спискам заявок. */
     function applyFilter(nextFilter) {
         activeFilter = nextFilter;
+        closeAllStatusMenus(null);
         filterButtons.forEach(btn => {
             if (!(btn instanceof HTMLButtonElement)) return;
             const isSelected = btn.dataset.enrollmentFilter === activeFilter;
@@ -86,9 +147,7 @@
 
     document.addEventListener('keydown', event => {
         if (event.key !== 'Escape') return;
-        root.querySelectorAll('details[data-status-menu][open]').forEach(menu => {
-            menu.removeAttribute('open');
-        });
+        closeAllStatusMenus(null);
     });
 
     /** Обновляет карточку заявки без перезагрузки страницы при смене статуса. */
@@ -174,11 +233,7 @@
                     opt.classList.toggle('is-current', opt.dataset.statusOption === payload.status);
                 });
 
-                const openMenu = card.querySelector('details[data-status-menu][open]');
-                if (openMenu) {
-                    openMenu.removeAttribute('open');
-                }
-
+                closeAllStatusMenus(null);
                 refreshCounts();
                 applyFilter(activeFilter);
 

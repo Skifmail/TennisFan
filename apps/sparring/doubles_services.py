@@ -138,6 +138,38 @@ def _roster_ids(
     return author_ids, opponent_ids
 
 
+def _notify_join_requested(
+    request: DoublesMatchRequest, join: DoublesJoinRequest
+) -> None:
+    """Сохранить уведомление автору о новом отклике вместе с самим откликом."""
+    from apps.telegram_bot.notifications import notify_doubles_join_requested
+
+    if join.created_by_id == request.created_by_id:
+        return
+    context = (
+        "командный спарринг"
+        if request.kind == DoublesMatchKind.TEAM
+        else "парный матч 2×2"
+    )
+    players = " и ".join(
+        str(member.player)
+        for member in join.members.select_related("player__user").order_by("order")
+    )
+    message = (
+        f"{players} откликнулся(ась) на ваш {context} №{request.pk}. "
+        "Примите или отклоните отклик в заявке."
+    )
+    if len(message) > 255:
+        message = message[:252] + "..."
+    create_notification(
+        user=request.created_by.user,
+        message=message,
+        url=reverse("doubles_detail", args=[request.pk]),
+        event_key="sparring.doubles_join_requested",
+    )
+    notify_doubles_join_requested(join)
+
+
 def _notify_join_accepted(
     request: DoublesMatchRequest, join: DoublesJoinRequest
 ) -> None:
@@ -282,6 +314,7 @@ def create_join_request(
                 player_id=player_id,
                 order=i,
             )
+        _notify_join_requested(req, jr)
         logger.info(
             "Создан отклик {}: request_id={}, side={}, player_ids={}",
             jr.pk,

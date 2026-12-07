@@ -200,6 +200,9 @@ EVENTS: Final[dict[str, EventDefinition]] = {
     "sparring.accepted": EventDefinition(
         "Отклик на спарринг принят", "Спарринги", "inbox", False
     ),
+    "sparring.doubles_join_requested": EventDefinition(
+        "Отклик на командный или парный спарринг", "Спарринги", "inbox", False
+    ),
     "sparring.doubles_joined": EventDefinition(
         "Участие в парном спарринге", "Спарринги", "inbox", False
     ),
@@ -341,6 +344,8 @@ PRODUCER_EVENTS: Final[dict[str, str]] = {
     "apps.core.telegram_notify:_send_admin_email": "platform.admin_message",
     "apps.player_ratings.notifications:notify_players_to_rate_match": "match.rate_players",
     "apps.sparring.city_notify:notify_published_sparring": "sparring.published",
+    "apps.sparring.doubles_services:create_join_request": "sparring.doubles_join_requested",
+    "apps.sparring.doubles_services:_notify_join_requested": "sparring.doubles_join_requested",
     "apps.sparring.doubles_services:_notify_team_sparring_ready": "sparring.team_ready",
     "apps.sparring.views:doubles_accept_join": "sparring.doubles_joined",
     "apps.sparring.views:sparring_confirm_response": "sparring.accepted",
@@ -349,6 +354,7 @@ PRODUCER_EVENTS: Final[dict[str, str]] = {
     "apps.telegram_bot.notifications:_notify_new_tournament_lk_and_email": "tournament.created",
     "apps.telegram_bot.notifications:notify_bracket_formed": "tournament.bracket",
     "apps.telegram_bot.notifications:notify_doubles_join_accepted": "sparring.doubles_joined",
+    "apps.telegram_bot.notifications:notify_doubles_join_requested": "sparring.doubles_join_requested",
     "apps.telegram_bot.notifications:notify_extension_approved": "match.deadline_extended",
     "apps.telegram_bot.notifications:notify_match_created": "match.created",
     "apps.telegram_bot.notifications:notify_match_deadline_reminder": "match.deadline_reminder",

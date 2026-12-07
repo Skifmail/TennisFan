@@ -1610,6 +1610,60 @@ def notify_doubles_join_accepted(join_request: DoublesJoinRequest) -> None:
     )
 
 
+def notify_doubles_join_requested(join_request: DoublesJoinRequest) -> None:
+    """Уведомить автора о новом отклике на командный или парный спарринг.
+
+    Сообщение дублируется на почту автору заявки, даже если бот не настроен.
+    Контакты участников отклика не раскрываются до принятия.
+    """
+    request = join_request.match_request
+    author_user = getattr(request.created_by, "user", None)
+    if not author_user or join_request.created_by_id == request.created_by_id:
+        return
+
+    context = "командный спарринг" if request.kind == "team" else "парный матч 2×2"
+    players = " и ".join(
+        html.escape(str(member.player))
+        for member in join_request.members.select_related("player__user").order_by(
+            "order"
+        )
+    )
+    side = (
+        "команду автора"
+        if join_request.target_side == "author"
+        else "команду соперников"
+    )
+    url = reverse("doubles_detail", args=[request.pk])
+    site_url = f"{_get_site_base_url().rstrip('/')}{url}"
+    lines = [
+        f"🎾 <b>Новый отклик на {context} №{request.pk}</b>",
+        "",
+        f"<b>Кто откликнулся:</b> {players}",
+        f"<b>Куда:</b> в {side}",
+        "",
+        "Примите или отклоните отклик в заявке на сайте.",
+        "",
+        site_url,
+    ]
+    reply_markup = {
+        "inline_keyboard": [[{"text": "📋 Открыть заявку", "url": site_url}]]
+    }
+    ok = send_to_user_by_user(
+        author_user,
+        "\n".join(lines),
+        reply_markup=reply_markup,
+        event_key="sparring.doubles_join_requested",
+    )
+    logger.info(
+        "Отклик на парный спарринг: join_request_id={}, request_id={}, "
+        "author_id={}, queued_or_email_accepted={}",
+        join_request.pk,
+        request.pk,
+        getattr(author_user, "pk", None),
+        ok,
+    )
+
+
 def notify_team_sparring_ready(match_request: DoublesMatchRequest) -> None:
     """
     Уведомление автору командного спарринга:

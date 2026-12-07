@@ -187,6 +187,9 @@ class TelegramNotificationAtomicityTests(TestCase):
             target_side=TeamSide.OPPONENT,
             players=[self.player2, partner2],
         )
+        Delivery.objects.all().delete()
+        Notification.objects.all().delete()
+        mail.outbox.clear()
         with patch(
             "apps.sparring.doubles_services.create_notification",
             side_effect=RuntimeError("team ready inbox failed"),

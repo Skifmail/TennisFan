@@ -81,13 +81,17 @@ class SparringTeamAtomicityTests(TestCase):
         )
 
     def _join(self, request: DoublesMatchRequest) -> DoublesJoinRequest:
-        """Сохранить отклик двух настоящих соперников."""
-        return create_join_request(
+        """Сохранить отклик двух соперников, отделив его уведомления от принятия."""
+        join = create_join_request(
             match_request_id=request.pk,
             created_by=self.opponent1,
             target_side=TeamSide.OPPONENT,
             players=[self.opponent1, self.opponent2],
         )
+        Delivery.objects.all().delete()
+        Notification.objects.all().delete()
+        mail.outbox.clear()
+        return join
 
     def _accept(self, request: DoublesMatchRequest, join: DoublesJoinRequest) -> None:
         """Принять отклик через общий сервис."""

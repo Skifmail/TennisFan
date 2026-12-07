@@ -5,10 +5,11 @@ Tournaments views.
 import json
 import logging
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import date, datetime, time
 from functools import wraps
 from itertools import groupby
-from typing import cast
+from typing import Any, cast
 from urllib.parse import quote, urlencode
 
 from django.conf import settings
@@ -17,8 +18,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import AbstractBaseUser, AnonymousUser
 from django.core.paginator import Paginator
 from django.db import models, transaction
-from django.db.models import Count, Min, Prefetch, Q, prefetch_related_objects
-from django.db.models.functions import Lower
+from django.db.models import Count, Prefetch, Q, prefetch_related_objects
 from django.http import (
     HttpRequest,
     HttpResponse,
@@ -4265,7 +4265,11 @@ def match_detail(request, pk):
     can_submit_result = bool(
         can_view_match_actions
         and match.status
-        not in (Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER)
+        not in (
+            Match.MatchStatus.COMPLETED,
+            Match.MatchStatus.WALKOVER,
+            Match.MatchStatus.CANCELLED,
+        )
         and not pending_proposals
         and not result_order_blocker
     )
@@ -4329,18 +4333,155 @@ def extend_sparring_match_deadline(request: HttpRequest, pk: int) -> HttpRespons
     return redirect("match_detail", pk=pk)
 
 
-@login_required
-def my_matches(request):
-    """Страница «Мои матчи»: сначала список турниров/спаррингов, затем матчи выбранной группы."""
+_MY_MATCHES_ACTIVE_STATUSES = (
+    Match.MatchStatus.SCHEDULED,
+    Match.MatchStatus.IN_PROGRESS,
+)
 
+
+def _get_sparring_city(match: Match) -> str:
+    """Возвращает город спарринга из связанной заявки, если он указан."""
+    if not match.sparring_response_id or match.sparring_response is None:
+        return ""
+    sparring_request = getattr(match.sparring_response, "sparring_request", None)
+    if sparring_request is None:
+        return ""
+    return (getattr(sparring_request, "city", "") or "").strip()
+
+
+def _match_contains_query(match: Match, query_lower: str) -> bool:
+    """Проверяет, подходит ли матч под поисковый запрос по турниру, городу или игрокам."""
+    haystack_parts: list[str] = [
+        match.get_player1_display(),
+        match.get_player2_display(),
+        match.round_name or "",
+    ]
+    if match.tournament_id and match.tournament is not None:
+        haystack_parts.append(match.tournament.name or "")
+        haystack_parts.append(match.tournament.city or "")
+    if match.match_type == Match.MatchType.SPARRING:
+        haystack_parts.append("спарринг личные встречи")
+        sparring_city = _get_sparring_city(match)
+        if sparring_city:
+            haystack_parts.append(sparring_city)
+    haystack = " ".join(part for part in haystack_parts if part).lower()
+    return query_lower in haystack
+
+
+def _player_is_on_side(match: Match, player: Player, *, side: int) -> bool:
+    """Определяет, участвует ли текущий игрок на стороне 1 или 2 матча."""
+    if side == 1:
+        if match.player1_id == player.id or match.partner1_id == player.id:
+            return True
+        if match.team1_id and match.team1 is not None:
+            return player.id in (match.team1.player1_id, match.team1.player2_id)
+        return False
+    if match.player2_id == player.id or match.partner2_id == player.id:
+        return True
+    if match.team2_id and match.team2 is not None:
+        return player.id in (match.team2.player1_id, match.team2.player2_id)
+    return False
+
+
+def _enrich_my_matches_for_display(
+    matches: list[Match],
+    player: Player,
+    *,
+    is_authenticated: bool,
+) -> None:
+    """Обогащает список матчей заявками на счёт, флагами порядка и статусом оценки."""
+    if not matches:
+        return
+
+    proposals = MatchResultProposal.objects.filter(
+        match__in=matches,
+        status=Match.ProposalStatus.PENDING,
+    ).select_related("proposer", "match")
+    pending_by_match: dict[int, list[MatchResultProposal]] = {}
+    for proposal in proposals:
+        pending_by_match.setdefault(proposal.match_id, []).append(proposal)
+
+    tournament_matches = [
+        m for m in matches if m.match_type == Match.MatchType.TOURNAMENT
+    ]
+    if tournament_matches:
+        attach_tournament_result_order_flags(tournament_matches, player)
+
+    get_match_rating_status: Callable[[Match, Player], dict[str, Any]] | None
+    try:
+        from apps.player_ratings.services import (
+            get_match_rating_status as _get_match_rating_status,
+        )
+
+        get_match_rating_status = _get_match_rating_status
+    except Exception:
+        get_match_rating_status = None
+
+    for m in matches:
+        pending = pending_by_match.get(m.id, [])
+        m.pending_proposals = pending
+        m.has_pending = bool(pending)
+        m.has_incoming_proposal = any(p.proposer_id != player.id for p in pending)
+        m.is_player_side1 = _player_is_on_side(m, player, side=1)
+        m.is_player_side2 = _player_is_on_side(m, player, side=2)
+        m.sparring_city = (
+            _get_sparring_city(m) if m.match_type == Match.MatchType.SPARRING else ""
+        )
+        if m.match_type != Match.MatchType.TOURNAMENT:
+            m.result_order_blocked_by = None
+            m.result_order_block_message = ""
+        if (
+            get_match_rating_status is not None
+            and is_authenticated
+            and m.status in (Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER)
+        ):
+            m.rating_status = get_match_rating_status(m, player)
+        else:
+            m.rating_status = None
+
+
+def _build_my_matches_url(
+    base_url: str,
+    *,
+    kind: str = "",
+    status: str = "",
+    search_query: str = "",
+    tournament_slug: str = "",
+) -> str:
+    """Формирует URL страницы «Мои матчи» с непустыми параметрами фильтрации."""
+    params: dict[str, str] = {}
+    if tournament_slug:
+        params["tournament"] = tournament_slug
+    if kind:
+        params["kind"] = kind
+    if status:
+        params["status"] = status
+    if search_query:
+        params["q"] = search_query
+    if not params:
+        return base_url
+    return f"{base_url}?{urlencode(params)}"
+
+
+@login_required
+def my_matches(request: HttpRequest) -> HttpResponse:
+    """Страница «Мои матчи»: все матчи игрока, сгруппированные по турнирам и спаррингам."""
     player = getattr(request.user, "player", None)
     if player is None:
         player = Player.objects.create(user=request.user)
 
     tournament_slug = (request.GET.get("tournament") or "").strip()
-    is_sparring_group = request.GET.get("sparring") == "1"
+    is_sparring_param = request.GET.get("sparring") == "1"
     search_query = (request.GET.get("q") or "").strip()
     kind_filter = (request.GET.get("kind") or "").strip()
+    if is_sparring_param and not kind_filter:
+        kind_filter = "sparring"
+    if kind_filter not in ("", "tournaments", "sparring"):
+        kind_filter = ""
+
+    status_filter = (request.GET.get("status") or "").strip()
+    if status_filter not in ("", "active", "completed"):
+        status_filter = ""
 
     base_q = (
         models.Q(player1=player)
@@ -4352,126 +4493,286 @@ def my_matches(request):
         | models.Q(team2__player1=player)
         | models.Q(team2__player2=player)
     )
-
-    # Детальный режим: показываем матчи конкретного турнира или все спарринги
-    if tournament_slug or is_sparring_group:
-        matches_qs = Match.objects.filter(base_q).select_related(
-            "player1__user",
-            "player2__user",
-            "tournament",
-            "team1__player1__user",
-            "team1__player2__user",
-            "team2__player1__user",
-            "team2__player2__user",
-            "sparring_response__sparring_request",
-        )
-        current_tournament: Tournament | None = None
-        if tournament_slug:
-            matches_qs = matches_qs.filter(
-                tournament__slug=tournament_slug,
-                tournament__club__isnull=True,
-                match_type=Match.MatchType.TOURNAMENT,
-            )
-            current_tournament = Tournament.objects.filter(
-                slug=tournament_slug,
-                club__isnull=True,
-            ).first()
-        else:
-            matches_qs = matches_qs.filter(match_type=Match.MatchType.SPARRING)
-
-        matches = list(order_player_matches_for_display(matches_qs))
-
-        proposals = MatchResultProposal.objects.filter(
-            match__in=matches
-        ).select_related("proposer", "match")
-        pending_by_match: dict[int, list[MatchResultProposal]] = {}
-        for p in proposals:
-            if p.status == Match.ProposalStatus.PENDING:
-                pending_by_match.setdefault(p.match_id, []).append(p)
-
-        attach_tournament_result_order_flags(matches, player)
-        for m in matches:
-            m.pending_proposals = pending_by_match.get(m.id, [])
-            m.has_pending = bool(m.pending_proposals)
-
-        try:
-            from apps.player_ratings.services import get_match_rating_status
-        except Exception:
-            get_match_rating_status = None
-
-        if get_match_rating_status is not None and request.user.is_authenticated:
-            for m in matches:
-                m.rating_status = get_match_rating_status(m, player)
-
-        return render(
-            request,
-            "tournaments/my_matches.html",
-            {
-                "matches": matches,
-                "player": player,
-                "current_tournament": current_tournament,
-                "is_sparring_group": is_sparring_group,
-                "search_query": search_query,
-                "kind_filter": kind_filter,
-            },
-        )
-
-    # Режим списка турниров/спаррингов
-    participant_matches = Match.objects.filter(base_q).select_related(
+    select_fields = (
+        "player1__user",
+        "player2__user",
+        "partner1__user",
+        "partner2__user",
         "tournament",
+        "team1__player1__user",
+        "team1__player2__user",
+        "team2__player1__user",
+        "team2__player2__user",
+        "sparring_response__sparring_request",
     )
 
-    tournament_matches = participant_matches.filter(
-        match_type=Match.MatchType.TOURNAMENT,
-        tournament__isnull=False,
-        tournament__club__isnull=True,
-    )
-
-    tournaments_qs = (
-        Tournament.objects.filter(matches__in=tournament_matches)
-        .distinct()
-        .annotate(
-            match_count=Count(
-                "matches", filter=models.Q(matches__in=tournament_matches)
-            ),
-            nearest_deadline=Min("matches__deadline"),
+    all_tournament_matches = list(
+        order_player_matches_for_display(
+            Match.objects.filter(
+                base_q,
+                match_type=Match.MatchType.TOURNAMENT,
+                tournament__isnull=False,
+                tournament__club__isnull=True,
+            ).select_related(*select_fields)
         )
     )
-    tournaments_qs = order_with_cancelled_last(tournaments_qs, "-start_date")
-    if search_query:
-        sq = (search_query or "").strip()
-        if sq:
-            sq_l = sq.lower()
-            tournaments_qs = tournaments_qs.annotate(_mm_city_l=Lower("city")).filter(
-                Q(name__icontains=search_query) | Q(_mm_city_l__contains=sq_l)
-            )
-
-    tournaments = list(tournaments_qs)
-    sparring_count = (
-        participant_matches.filter(match_type=Match.MatchType.SPARRING)
-        .distinct()
-        .count()
+    all_sparring_matches = list(
+        order_player_matches_for_display(
+            Match.objects.filter(
+                base_q,
+                match_type=Match.MatchType.SPARRING,
+            ).select_related(*select_fields)
+        )
     )
 
-    if kind_filter == "tournaments":
-        show_sparring_group = False
+    total_tournament_matches = len(all_tournament_matches)
+    total_sparring_matches = len(all_sparring_matches)
+    total_all_matches = total_tournament_matches + total_sparring_matches
+    total_active_matches = sum(
+        1
+        for m in all_tournament_matches + all_sparring_matches
+        if m.status in _MY_MATCHES_ACTIVE_STATUSES
+    )
+    total_completed_matches = total_all_matches - total_active_matches
+
+    current_tournament: Tournament | None = None
+    filtered_tournament_matches = all_tournament_matches
+    filtered_sparring_matches = all_sparring_matches
+
+    if tournament_slug:
+        current_tournament = Tournament.objects.filter(
+            slug=tournament_slug,
+            club__isnull=True,
+        ).first()
+        filtered_tournament_matches = [
+            m
+            for m in filtered_tournament_matches
+            if m.tournament is not None and m.tournament.slug == tournament_slug
+        ]
+        filtered_sparring_matches = []
+    elif kind_filter == "tournaments":
+        filtered_sparring_matches = []
     elif kind_filter == "sparring":
-        tournaments = []
-        show_sparring_group = sparring_count > 0
-    else:
-        show_sparring_group = sparring_count > 0
+        filtered_tournament_matches = []
+
+    status_scope_matches = filtered_tournament_matches + filtered_sparring_matches
+    status_scope_total = len(status_scope_matches)
+    status_scope_active = sum(
+        1 for m in status_scope_matches if m.status in _MY_MATCHES_ACTIVE_STATUSES
+    )
+    status_scope_completed = status_scope_total - status_scope_active
+
+    if status_filter == "active":
+        filtered_tournament_matches = [
+            m
+            for m in filtered_tournament_matches
+            if m.status in _MY_MATCHES_ACTIVE_STATUSES
+        ]
+        filtered_sparring_matches = [
+            m
+            for m in filtered_sparring_matches
+            if m.status in _MY_MATCHES_ACTIVE_STATUSES
+        ]
+    elif status_filter == "completed":
+        filtered_tournament_matches = [
+            m
+            for m in filtered_tournament_matches
+            if m.status not in _MY_MATCHES_ACTIVE_STATUSES
+        ]
+        filtered_sparring_matches = [
+            m
+            for m in filtered_sparring_matches
+            if m.status not in _MY_MATCHES_ACTIVE_STATUSES
+        ]
+
+    if search_query:
+        query_lower = search_query.lower()
+        filtered_tournament_matches = [
+            m
+            for m in filtered_tournament_matches
+            if _match_contains_query(m, query_lower)
+        ]
+        filtered_sparring_matches = [
+            m
+            for m in filtered_sparring_matches
+            if _match_contains_query(m, query_lower)
+        ]
+
+    visible_matches = filtered_tournament_matches + filtered_sparring_matches
+    _enrich_my_matches_for_display(
+        visible_matches,
+        player,
+        is_authenticated=request.user.is_authenticated,
+    )
+
+    matches_by_tournament_id: dict[int, list[Match]] = defaultdict(list)
+    tournaments_by_id: dict[int, Tournament] = {}
+    for m in filtered_tournament_matches:
+        if m.tournament_id is None or m.tournament is None:
+            continue
+        tournaments_by_id[m.tournament_id] = m.tournament
+        matches_by_tournament_id[m.tournament_id].append(m)
+
+    tournament_groups: list[dict[str, object]] = []
+    for t_id, group_matches in matches_by_tournament_id.items():
+        tournament_obj = tournaments_by_id[t_id]
+        active_matches = [
+            m for m in group_matches if m.status in _MY_MATCHES_ACTIVE_STATUSES
+        ]
+        deadlines = [m.deadline for m in active_matches if m.deadline is not None]
+        tournament_groups.append(
+            {
+                "tournament": tournament_obj,
+                "matches": group_matches,
+                "total_count": len(group_matches),
+                "active_count": len(active_matches),
+                "pending_count": sum(
+                    1 for m in group_matches if m.has_incoming_proposal
+                ),
+                "nearest_deadline": min(deadlines) if deadlines else None,
+            }
+        )
+
+    tournament_groups.sort(
+        key=lambda grp: (
+            0 if cast(int, grp["active_count"]) > 0 else 1,
+            (
+                1
+                if cast(Tournament, grp["tournament"]).status
+                == TournamentStatus.CANCELLED
+                else 0
+            ),
+            (
+                -(cast(Tournament, grp["tournament"]).start_date.toordinal())
+                if cast(Tournament, grp["tournament"]).start_date
+                else 0
+            ),
+            -cast(Tournament, grp["tournament"]).pk,
+        )
+    )
+
+    sparring_section = {
+        "matches": filtered_sparring_matches,
+        "total_count": len(filtered_sparring_matches),
+        "active_count": sum(
+            1
+            for m in filtered_sparring_matches
+            if m.status in _MY_MATCHES_ACTIVE_STATUSES
+        ),
+        "pending_count": sum(
+            1 for m in filtered_sparring_matches if m.has_incoming_proposal
+        ),
+    }
+
+    base_url = reverse("my_matches")
+    kind_tabs = [
+        {
+            "key": "",
+            "label": "Все",
+            "count": total_all_matches,
+            "active": not kind_filter and not tournament_slug,
+            "url": _build_my_matches_url(
+                base_url,
+                kind="",
+                status=status_filter,
+                search_query=search_query,
+            ),
+        },
+        {
+            "key": "tournaments",
+            "label": "Турниры",
+            "count": total_tournament_matches,
+            "active": kind_filter == "tournaments" or bool(tournament_slug),
+            "url": _build_my_matches_url(
+                base_url,
+                kind="tournaments",
+                status=status_filter,
+                search_query=search_query,
+            ),
+        },
+        {
+            "key": "sparring",
+            "label": "Спарринги",
+            "count": total_sparring_matches,
+            "active": kind_filter == "sparring" and not tournament_slug,
+            "url": _build_my_matches_url(
+                base_url,
+                kind="sparring",
+                status=status_filter,
+                search_query=search_query,
+            ),
+        },
+    ]
+    status_tabs = [
+        {
+            "key": "",
+            "label": "Все",
+            "count": status_scope_total,
+            "active": not status_filter,
+            "url": _build_my_matches_url(
+                base_url,
+                kind=kind_filter,
+                status="",
+                search_query=search_query,
+                tournament_slug=tournament_slug,
+            ),
+        },
+        {
+            "key": "active",
+            "label": "Предстоящие",
+            "count": status_scope_active,
+            "active": status_filter == "active",
+            "url": _build_my_matches_url(
+                base_url,
+                kind=kind_filter,
+                status="active",
+                search_query=search_query,
+                tournament_slug=tournament_slug,
+            ),
+        },
+        {
+            "key": "completed",
+            "label": "Завершённые",
+            "count": status_scope_completed,
+            "active": status_filter == "completed",
+            "url": _build_my_matches_url(
+                base_url,
+                kind=kind_filter,
+                status="completed",
+                search_query=search_query,
+                tournament_slug=tournament_slug,
+            ),
+        },
+    ]
+
+    has_active_filters = bool(
+        search_query or kind_filter or status_filter or tournament_slug
+    )
 
     return render(
         request,
         "tournaments/my_matches.html",
         {
-            "matches": [],
             "player": player,
-            "tournaments": tournaments,
-            "sparring_match_count": sparring_count,
-            "show_sparring_group": show_sparring_group,
+            "current_tournament": current_tournament,
+            "tournament_slug": tournament_slug,
+            "tournament_groups": tournament_groups,
+            "sparring_section": sparring_section,
+            "matches": visible_matches,
+            "total_all_matches": total_all_matches,
+            "total_active_matches": total_active_matches,
+            "total_completed_matches": total_completed_matches,
+            "total_tournament_matches": total_tournament_matches,
+            "total_sparring_matches": total_sparring_matches,
+            "visible_matches_count": len(visible_matches),
+            "has_any_visible_matches": bool(visible_matches),
+            "has_active_filters": has_active_filters,
             "search_query": search_query,
             "kind_filter": kind_filter,
+            "status_filter": status_filter,
+            "kind_tabs": kind_tabs,
+            "status_tabs": status_tabs,
+            "reset_url": base_url,
         },
     )
 
@@ -4540,6 +4841,9 @@ def propose_result(request, pk):
         ),
         pk=pk,
     )
+    if match.status == Match.MatchStatus.CANCELLED:
+        messages.info(request, "Матч отменён, внесение счёта недоступно.")
+        return redirect(_get_safe_next_url(request, fallback_url))
     if match.status in (Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER):
         messages.info(request, "Матч уже завершён.")
         return redirect(_get_safe_next_url(request, fallback_url))
@@ -4656,6 +4960,9 @@ def confirm_proposal(request, pk):
         messages.error(request, "Вы не участвуете в этом матче.")
         return redirect(_get_safe_next_url(request, fallback_url))
 
+    if match.status == Match.MatchStatus.CANCELLED:
+        messages.info(request, "Матч отменён.")
+        return redirect(_get_safe_next_url(request, fallback_url))
     if match.status in (Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER):
         messages.info(request, "Матч уже завершён.")
         return redirect(_get_safe_next_url(request, fallback_url))

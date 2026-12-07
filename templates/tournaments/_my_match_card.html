@@ -1,0 +1,214 @@
+<article class="my-match-card my-match-card--{{ match.status }}{% if match.has_incoming_proposal %} my-match-card--attention{% endif %}">
+    <div class="my-match-card__top">
+        <div class="my-match-card__context">
+            {% if match.is_sparring %}
+            <span class="my-match-card__kind my-match-card__kind--sparring">
+                {% if match.is_doubles_sparring %}Парный спарринг{% else %}Спарринг{% endif %}
+            </span>
+            {% if match.sparring_city %}
+            <span class="my-match-card__meta-text">{{ match.sparring_city }}</span>
+            {% endif %}
+            {% else %}
+            <span class="my-match-card__kind my-match-card__kind--tournament">
+                {% if match.round_name %}{{ match.round_name }}{% else %}Матч турнира{% endif %}
+            </span>
+            {% endif %}
+        </div>
+        <div class="my-match-card__top-right">
+            <span class="my-match-card__date">
+                {% if match.deadline %}
+                    Дедлайн: {{ match.deadline|date:"d.m.Y" }}
+                {% elif match.scheduled_datetime %}
+                    {{ match.scheduled_datetime|date:"d.m.Y H:i" }}
+                {% else %}
+                    Дата не задана
+                {% endif %}
+            </span>
+            <span class="my-match-status my-match-status--{{ match.status }}">{{ match.get_status_display }}</span>
+        </div>
+    </div>
+
+    <div class="my-match-card__scoreboard">
+        <div class="my-match-card__player-row {% if match.team1 and match.winner_team == match.team1 or match.player1 and match.winner == match.player1 %}is-winner{% endif %}{% if match.is_player_side1 %} is-me{% endif %}">
+            <div class="my-match-card__player-main">
+                <span class="my-match-card__player-name">{{ match.get_player1_display }}</span>
+                {% if match.is_player_side1 %}
+                <span class="my-match-card__you-tag">Вы</span>
+                {% endif %}
+                {% include 'includes/match_fan_delta.html' with match=match is_side1=True %}
+            </div>
+            <div class="my-match-card__player-badges">
+                {% if match.team1 and match.winner_team == match.team1 or match.player1 and match.winner == match.player1 %}
+                    {% if match.status == 'completed' or match.status == 'walkover' %}
+                    <span class="win-badge">WIN</span>
+                    {% endif %}
+                {% elif match.is_walkover_loss %}
+                    {% if match.team2 and match.winner_team == match.team2 or match.player2 and match.winner == match.player2 %}
+                    <span class="retired-badge">Rt.</span>
+                    {% endif %}
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="my-match-card__player-row {% if match.team2 and match.winner_team == match.team2 or match.player2 and match.winner == match.player2 %}is-winner{% endif %}{% if match.is_player_side2 %} is-me{% endif %}">
+            <div class="my-match-card__player-main">
+                <span class="my-match-card__player-name">{{ match.get_player2_display }}</span>
+                {% if match.is_player_side2 %}
+                <span class="my-match-card__you-tag">Вы</span>
+                {% endif %}
+                {% include 'includes/match_fan_delta.html' with match=match is_side1=False %}
+            </div>
+            <div class="my-match-card__player-badges">
+                {% if match.team2 and match.winner_team == match.team2 or match.player2 and match.winner == match.player2 %}
+                    {% if match.status == 'completed' or match.status == 'walkover' %}
+                    <span class="win-badge">WIN</span>
+                    {% endif %}
+                {% elif match.is_walkover_loss %}
+                    {% if match.team1 and match.winner_team == match.team1 or match.player1 and match.winner == match.player1 %}
+                    <span class="retired-badge">Rt.</span>
+                    {% endif %}
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="my-match-card__score-bar">
+        <span class="my-match-card__score-label">
+            {% if match.is_sparring_draw %}Ничья{% else %}Счёт{% endif %}
+        </span>
+        <span class="my-match-card__score-value">
+            {% if match.score_display and match.score_display != '—' %}
+                {{ match.score_display }}
+            {% elif match.status == 'cancelled' %}
+                —
+            {% else %}
+                Ожидает результата
+            {% endif %}
+        </span>
+    </div>
+
+    {% if match.pending_proposals %}
+    {% for proposal in match.pending_proposals %}
+    <div class="my-match-proposal">
+        <div class="my-match-proposal__head">
+            <strong>{{ proposal.proposer }}</strong> предложил: {{ proposal.get_result_display }}
+        </div>
+        <div class="my-match-proposal__sets">
+            Счёт по сетам:
+            {% if proposal.player1_set1 is not None %} 1‑й сет {{ proposal.player1_set1 }}:{{ proposal.player2_set1 }}{% endif %}
+            {% if proposal.player1_set2 is not None %} · 2‑й сет {{ proposal.player1_set2 }}:{{ proposal.player2_set2 }}{% endif %}
+            {% if proposal.player1_set3 is not None %} · 3‑й сет {{ proposal.player1_set3 }}:{{ proposal.player2_set3 }}{% endif %}
+        </div>
+        {% if proposal.proposer != player %}
+        <p class="my-match-proposal__hint">
+            У вас есть 3 часа на подтверждение. Если не ответите, результат подтвердится автоматически.
+        </p>
+        <form method="post" action="{% url 'confirm_proposal' proposal.pk %}" class="my-match-proposal__form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button type="submit" name="action" value="accept" class="btn btn-primary my-match-btn">Подтвердить</button>
+            <button type="submit" name="action" value="reject" class="btn btn-ghost my-match-btn">Отклонить</button>
+        </form>
+        {% else %}
+        <div class="my-match-proposal__waiting">Ожидание подтверждения соперником (до 3 часов)</div>
+        {% endif %}
+    </div>
+    {% endfor %}
+    {% endif %}
+
+    {% if match.status != 'completed' and match.status != 'walkover' and match.status != 'cancelled' and not match.winner %}
+        {% if match.result_order_block_message %}
+        <div class="my-match-card__notice">
+            {{ match.result_order_block_message }}
+        </div>
+        {% elif not match.has_pending %}
+        <details class="my-match-score-disclosure">
+            <summary class="my-match-score-disclosure__trigger">
+                <span>Внести результат</span>
+                <svg class="my-match-score-disclosure__chevron" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </summary>
+            <form method="post" action="{% url 'propose_result' match.pk %}" class="my-match-score-form">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <div class="my-match-score-form__field">
+                    <label class="my-match-score-form__label" for="match-result-{{ match.pk }}">
+                        {% if match.is_sparring %}Результат{% else %}Кто победил?{% endif %}
+                    </label>
+                    <select id="match-result-{{ match.pk }}" name="result" class="form-control my-match-score-form__select">
+                        {% if match.is_sparring %}
+                        <option value="win">Сыграли — определить исход по счёту</option>
+                        {% else %}
+                        <option value="win">Я (мы) победил(и)</option>
+                        <option value="loss">Соперник победил</option>
+                        {% endif %}
+                        <option value="walkover_win">Техническая победа (соперник не вышел)</option>
+                        <option value="walkover_loss">Техническое поражение (мы не вышли)</option>
+                    </select>
+                </div>
+                <div class="my-match-score-form__field">
+                    <span class="my-match-score-form__label">Счёт по сетам</span>
+                    <p class="my-match-score-form__hint">
+                        {% if match.is_sparring %}
+                        Введите фактический счёт по геймам. Для одного сета оставьте остальные поля пустыми. При равенстве по сетам будет ничья без изменения рейтинга.
+                        {% else %}
+                        Укажите количество геймов в каждом сете (например, 6:4, 6:3). Третий сет — при полном сете или тай-брейке.
+                        {% endif %}
+                    </p>
+                    <div class="match-score-input">
+                        <div class="match-score-input__row match-score-input__header">
+                            <span class="match-score-input__label"></span>
+                            <span class="match-score-input__cell">1‑й сет</span>
+                            <span class="match-score-input__cell">2‑й сет</span>
+                            <span class="match-score-input__cell">3‑й сет</span>
+                        </div>
+                        <div class="match-score-input__row">
+                            <span class="match-score-input__label">{{ match.get_player1_display }}</span>
+                            <input class="form-control match-score-input__cell" name="p1s1" inputmode="numeric" data-score-order="1" type="number" min="0" placeholder="0" title="Первый игрок, 1-й сет">
+                            <input class="form-control match-score-input__cell" name="p1s2" inputmode="numeric" data-score-order="3" type="number" min="0" placeholder="0" title="Первый игрок, 2-й сет">
+                            <input class="form-control match-score-input__cell" name="p1s3" inputmode="numeric" data-score-order="5" type="number" min="0" placeholder="—" title="Первый игрок, 3-й сет">
+                        </div>
+                        <div class="match-score-input__row">
+                            <span class="match-score-input__label">{{ match.get_player2_display }}</span>
+                            <input class="form-control match-score-input__cell" name="p2s1" inputmode="numeric" data-score-order="2" type="number" min="0" placeholder="0" title="Второй игрок, 1-й сет">
+                            <input class="form-control match-score-input__cell" name="p2s2" inputmode="numeric" data-score-order="4" type="number" min="0" placeholder="0" title="Второй игрок, 2-й сет">
+                            <input class="form-control match-score-input__cell" name="p2s3" inputmode="numeric" data-score-order="6" type="number" min="0" placeholder="—" title="Второй игрок, 3-й сет">
+                        </div>
+                    </div>
+                    {% if match.allows_nonstandard_result %}
+                    <label class="my-match-score-form__check" for="match-nonstandard-{{ match.pk }}">
+                        <input class="my-match-score-form__checkbox" type="checkbox" name="nonstandard" id="match-nonstandard-{{ match.pk }}" value="on">
+                        <span>
+                            <strong>Нестандартный результат по договорённости</strong>
+                            <small>Если время истекло и сет не доигран (например, 6:1 3:1).</small>
+                        </span>
+                    </label>
+                    {% endif %}
+                </div>
+                <button type="submit" class="btn btn-primary my-match-score-form__submit">Отправить на подтверждение</button>
+            </form>
+        </details>
+        {% endif %}
+    {% endif %}
+
+    <div class="my-match-card__footer">
+        <div class="my-match-card__footer-left">
+            {% if match.rating_status and match.rating_status.can_rate and not match.rating_status.already_rated %}
+            <a href="{{ match.rating_status.rate_url }}" class="btn btn-outline my-match-btn my-match-btn--sm">Оценить соперника</a>
+            {% elif match.status == 'cancelled' %}
+            <span class="my-match-card__footer-note">Матч отменён, внесение счёта недоступно.</span>
+            {% elif match.status == 'completed' or match.status == 'walkover' %}
+            <span class="my-match-card__footer-note">Матч завершён</span>
+            {% elif match.has_pending %}
+            <span class="my-match-card__footer-note">Ожидает подтверждения</span>
+            {% endif %}
+        </div>
+        <a href="{% url 'match_detail' pk=match.pk %}" class="my-match-card__detail-link">
+            Подробнее
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+        </a>
+    </div>
+</article>

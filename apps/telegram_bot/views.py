@@ -617,6 +617,11 @@ def _handle_result_enter_callback(callback_query: dict[str, Any]) -> bool:
         _answer_callback(cq_id, "Вы не участвуете в этом матче.", show_alert=True)
         return True
 
+    if match.status == Match.MatchStatus.CANCELLED:
+        _answer_callback(
+            cq_id, "Матч отменён, внесение счёта недоступно.", show_alert=True
+        )
+        return True
     if match.status in (Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER):
         _answer_callback(cq_id, "Матч уже завершён.", show_alert=True)
         return True
@@ -729,6 +734,11 @@ def _handle_result_type_callback(callback_query: dict[str, Any]) -> bool:
         _answer_callback(cq_id, "Вы не участвуете в этом матче.", show_alert=True)
         return True
 
+    if match.status == Match.MatchStatus.CANCELLED:
+        _answer_callback(
+            cq_id, "Матч отменён, внесение счёта недоступно.", show_alert=True
+        )
+        return True
     if match.status in (Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER):
         _answer_callback(cq_id, "Матч уже завершён.", show_alert=True)
         return True

@@ -1,0 +1,131 @@
+{% load static %}
+<div id="enrollment-{{ e.pk }}"
+     class="my-trainings-enrollment my-trainings-enrollment--{{ e.status }}"
+     data-enrollment-card
+     data-enrollment-id="{{ e.pk }}"
+     data-enrollment-status="{{ e.status }}"
+     data-enrollment-group="{{ e.status_filter_group }}">
+    <div class="my-trainings-enrollment__info">
+        <div class="my-trainings-enrollment__header">
+            <a href="{% url 'enrollment_detail' pk=e.pk %}" class="my-trainings-enrollment__name">{{ e.get_display_name }}</a>
+            <span class="my-trainings-enrollment__num">№{{ e.pk }}</span>
+            <span class="my-trainings-enrollment__status my-trainings-enrollment__status--{{ e.status }}" data-enrollment-status-badge>{{ e.get_status_display }}</span>
+            {% if e.player %}
+                {% for badge in e.player_summary_badges %}
+                <span class="my-trainings-enrollment__tag">{{ badge }}</span>
+                {% endfor %}
+                <a href="{% url 'profile' pk=e.player.pk %}" class="my-trainings-enrollment__player-link">Профиль игрока <span aria-hidden="true">↗</span></a>
+            {% else %}
+                <span class="my-trainings-enrollment__tag my-trainings-enrollment__tag--muted">Гость без аккаунта</span>
+            {% endif %}
+        </div>
+
+        {% if show_training_context %}
+        <p class="my-trainings-enrollment__meta my-trainings-enrollment__program">
+            Программа: <strong>{{ e.training.title }}</strong> · {{ e.training.city }} · Исходный тренер: {{ e.requested_coach_name|default:"Не указан" }}
+        </p>
+        {% endif %}
+
+        <dl class="my-trainings-enrollment__facts">
+            <div class="my-trainings-enrollment__fact">
+                <dt>Дата заявки</dt>
+                <dd><time datetime="{{ e.created_at|date:'c' }}">{{ e.created_at|date:"d.m.Y H:i" }}</time></dd>
+            </div>
+            <div class="my-trainings-enrollment__fact">
+                <dt>Дата связи</dt>
+                <dd data-contacted-value>
+                    {% if e.contacted_at %}
+                    <time datetime="{{ e.contacted_at|date:'c' }}">{{ e.contacted_at|date:"d.m.Y H:i" }}</time>
+                    {% elif e.status == 'cancelled' %}
+                    <span class="my-trainings-enrollment__fact-muted">Отменена без связи</span>
+                    {% else %}
+                    <span class="my-trainings-enrollment__fact-pending">Ожидает ответа</span>
+                    {% endif %}
+                </dd>
+            </div>
+            {% if e.preferred_datetime %}
+            <div class="my-trainings-enrollment__fact">
+                <dt>Желаемое время</dt>
+                <dd><time datetime="{{ e.preferred_datetime|date:'c' }}">{{ e.preferred_datetime|date:"d.m.Y H:i" }}</time></dd>
+            </div>
+            {% endif %}
+            {% if e.desired_court %}
+            <div class="my-trainings-enrollment__fact">
+                <dt>Желаемый корт</dt>
+                <dd>{{ e.desired_court.name }}{% if e.desired_court.city %} ({{ e.desired_court.city }}){% endif %}</dd>
+            </div>
+            {% endif %}
+            {% if e.contact_summary_items %}
+            <div class="my-trainings-enrollment__fact my-trainings-enrollment__fact--contacts">
+                <dt>Контакты</dt>
+                <dd class="my-trainings-enrollment__raw-contacts">
+                    {% for label, value in e.contact_summary_items %}
+                    <span class="my-trainings-enrollment__raw-contact"><span class="my-trainings-enrollment__raw-label">{{ label }}:</span> {{ value }}</span>
+                    {% endfor %}
+                </dd>
+            </div>
+            {% endif %}
+        </dl>
+
+        {% if e.message %}
+        <p class="my-trainings-enrollment__note">{{ e.message }}</p>
+        {% endif %}
+    </div>
+
+    <div class="my-trainings-enrollment__contacts">
+        <a href="{% url 'enrollment_detail' pk=e.pk %}" class="btn btn-primary my-trainings__btn">Открыть заявку</a>
+        {% if e.telegram_url %}
+        <a href="{% url 'enrollment_contact' pk=e.pk method='telegram' %}" class="btn btn-outline my-trainings__btn messenger-btn" target="_blank" rel="noopener">
+            <img src="{% static 'images/Telegram_logo.svg' %}" alt="" class="messenger-btn__icon" width="16" height="16">
+            Telegram
+        </a>
+        {% endif %}
+        {% if e.whatsapp_url %}
+        <a href="{% url 'enrollment_contact' pk=e.pk method='whatsapp' %}" class="btn btn-outline my-trainings__btn messenger-btn" target="_blank" rel="noopener">
+            <img src="{% static 'images/WhatsApp.svg' %}" alt="" class="messenger-btn__icon" width="16" height="16">
+            WhatsApp
+        </a>
+        {% endif %}
+        {% if e.phone_url %}
+        <a href="{{ e.phone_url }}" class="btn btn-outline my-trainings__btn" data-no-page-spinner>Позвонить</a>
+        {% endif %}
+        {% if e.email %}
+        <a href="{% url 'enrollment_contact' pk=e.pk method='email' %}" class="btn btn-outline my-trainings__btn">
+            Email
+        </a>
+        {% endif %}
+
+        <form action="{% url 'enrollment_update_status' pk=e.pk %}"
+              method="post"
+              class="my-trainings-status-quick"
+              data-status-form
+              {% if e.status != 'pending' %}hidden{% endif %}>
+            {% csrf_token %}
+            <input type="hidden" name="status" value="contacted">
+            <button type="submit" class="btn btn-outline my-trainings__btn my-trainings__btn--subtle">Отметить: связались</button>
+        </form>
+
+        <details class="my-trainings-status-menu" data-status-menu>
+            <summary class="btn btn-ghost my-trainings__btn my-trainings-status-menu__trigger" aria-label="Изменить статус заявки №{{ e.pk }}">
+                Статус
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                    <path d="M4 6.5 8 10.5 12 6.5" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+            </summary>
+            <div class="my-trainings-status-menu__popover" role="group" aria-label="Выбор статуса заявки">
+                {% for status_code, status_label in enrollment_statuses %}
+                <form action="{% url 'enrollment_update_status' pk=e.pk %}" method="post" data-status-form>
+                    {% csrf_token %}
+                    <input type="hidden" name="status" value="{{ status_code }}">
+                    <button type="submit"
+                            class="my-trainings-status-menu__option{% if e.status == status_code %} is-current{% endif %}"
+                            data-status-option="{{ status_code }}">
+                        <span>{{ status_label }}</span>
+                        <span class="my-trainings-status-menu__check" aria-hidden="true">✓</span>
+                    </button>
+                </form>
+                {% endfor %}
+            </div>
+        </details>
+    </div>
+</div>

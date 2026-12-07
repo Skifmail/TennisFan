@@ -38,6 +38,11 @@ urlpatterns = [
         name="enrollment_contact",
     ),
     path(
+        "my/enrollments/<int:pk>/status/",
+        views.enrollment_update_status,
+        name="enrollment_update_status",
+    ),
+    path(
         "my/enrollments/<int:pk>/delete/",
         views.enrollment_delete,
         name="enrollment_delete",

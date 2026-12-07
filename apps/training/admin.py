@@ -346,6 +346,7 @@ class TrainingEnrollmentAdmin(admin.ModelAdmin):
         "assigned_coach",
         "assigned_by",
         "assigned_at",
+        "contacted_at",
         "distribution_actions",
         "created_at",
         "updated_at",

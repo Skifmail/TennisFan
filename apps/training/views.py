@@ -9,15 +9,18 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import Prefetch, Q
-from django.http import HttpRequest, HttpResponse
+from django.db.models import Case, IntegerField, Prefetch, Q, Value, When
+from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import (
     require_http_methods,
     require_POST,
     require_safe,
 )
+from loguru import logger as loguru_logger
 
 from apps.content.utils import generate_unique_slug
 from apps.core.contact_utils import normalize_russian_phone
@@ -365,8 +368,8 @@ def coach_detail(request, slug):
     )
 
 
-def _enrollment_contact_url(enrollment, method: str) -> str | None:
-    """Return redirect URL for contacting enrollee (telegram, whatsapp, email) or None."""
+def _enrollment_contact_url(enrollment: TrainingEnrollment, method: str) -> str | None:
+    """Вернуть URL для связи с клиентом (telegram, whatsapp, email) или ``None``."""
     if method == "telegram" and enrollment.telegram_url:
         return str(enrollment.telegram_url)
     if method == "whatsapp" and enrollment.whatsapp_url:
@@ -377,46 +380,124 @@ def _enrollment_contact_url(enrollment, method: str) -> str | None:
 
 
 @login_required
-def my_trainings(request):
-    """Мои тренировки: для тренера — свои тренировки и записи; для пользователя — свои заявки."""
-    coach = getattr(request.user, "coach", None)
+def my_trainings(request: HttpRequest) -> HttpResponse:
+    """Мои тренировки: для тренера — свои программы, сводка и заявки; для игрока — свои записи."""
+    coach = _own_coach(request)
     try:
-        player = request.user.player
+        player = getattr(request.user, "player", None)
     except Exception:
         player = None
 
-    coach_trainings = []
-    my_enrollments = []
+    coach_trainings: list[Training] = []
+    assigned_enrollments: list[TrainingEnrollment] = []
+    my_enrollments: list[TrainingEnrollment] = []
+    coach_stats: dict[str, int] = {
+        "trainings_total": 0,
+        "trainings_active": 0,
+        "enrollments_total": 0,
+        "pending_count": 0,
+        "active_count": 0,
+        "archive_count": 0,
+        "delegated_count": 0,
+    }
 
-    if coach:
-        coach_trainings = (
+    enrollment_order = (
+        Case(
+            When(status=TrainingEnrollment.Status.PENDING, then=Value(0)),
+            When(
+                status__in=[
+                    TrainingEnrollment.Status.CONTACTED,
+                    TrainingEnrollment.Status.CONFIRMED,
+                ],
+                then=Value(1),
+            ),
+            default=Value(2),
+            output_field=IntegerField(),
+        ),
+        "-created_at",
+    )
+
+    if coach is not None:
+        coach_trainings = list(
             Training.objects.filter(coach=coach)
             .prefetch_related(
+                "courts",
                 Prefetch(
                     "enrollments",
                     queryset=TrainingEnrollment.objects.filter(
                         assigned_coach=coach, assigned_at__isnull=False
-                    ).select_related("player__user"),
-                )
+                    )
+                    .select_related("player__user", "desired_court")
+                    .order_by(*enrollment_order),
+                ),
             )
-            .order_by("-created_at")
+            .order_by("-is_active", "-created_at")
         )
-    if player:
-        my_enrollments = (
-            TrainingEnrollment.objects.filter(player=player)
-            .select_related("training")
-            .order_by("-created_at")
+        assigned_enrollments = list(
+            TrainingEnrollment.objects.filter(
+                assigned_coach=coach, assigned_at__isnull=False
+            )
+            .exclude(training__coach=coach)
+            .select_related("training__coach", "player__user", "desired_court")
+            .order_by(*enrollment_order)
         )
 
-    assigned_enrollments = (
-        TrainingEnrollment.objects.filter(
-            assigned_coach=coach, assigned_at__isnull=False
+        all_coach_enrollments: list[TrainingEnrollment] = []
+        for training_item in coach_trainings:
+            item_enrollments = list(training_item.enrollments.all())
+            training_item.pending_enrollments_count = sum(
+                1
+                for e in item_enrollments
+                if e.status == TrainingEnrollment.Status.PENDING
+            )
+            training_item.active_enrollments_count = sum(
+                1
+                for e in item_enrollments
+                if e.status
+                in {
+                    TrainingEnrollment.Status.CONTACTED,
+                    TrainingEnrollment.Status.CONFIRMED,
+                }
+            )
+            all_coach_enrollments.extend(item_enrollments)
+
+        all_coach_enrollments.extend(assigned_enrollments)
+        coach_stats = {
+            "trainings_total": len(coach_trainings),
+            "trainings_active": sum(1 for t in coach_trainings if t.is_active),
+            "enrollments_total": len(all_coach_enrollments),
+            "pending_count": sum(
+                1
+                for e in all_coach_enrollments
+                if e.status == TrainingEnrollment.Status.PENDING
+            ),
+            "active_count": sum(
+                1
+                for e in all_coach_enrollments
+                if e.status
+                in {
+                    TrainingEnrollment.Status.CONTACTED,
+                    TrainingEnrollment.Status.CONFIRMED,
+                }
+            ),
+            "archive_count": sum(
+                1
+                for e in all_coach_enrollments
+                if e.status
+                in {
+                    TrainingEnrollment.Status.COMPLETED,
+                    TrainingEnrollment.Status.CANCELLED,
+                }
+            ),
+            "delegated_count": len(assigned_enrollments),
+        }
+
+    if player is not None:
+        my_enrollments = list(
+            TrainingEnrollment.objects.filter(player=player)
+            .select_related("training__coach", "desired_court")
+            .order_by("-created_at")
         )
-        .exclude(training__coach=coach)
-        .select_related("training", "player__user", "desired_court")
-        if coach
-        else TrainingEnrollment.objects.none()
-    )
 
     return render(
         request,
@@ -426,6 +507,8 @@ def my_trainings(request):
             "coach_trainings": coach_trainings,
             "my_enrollments": my_enrollments,
             "assigned_enrollments": assigned_enrollments,
+            "coach_stats": coach_stats,
+            "enrollment_statuses": TrainingEnrollment.Status.choices,
         },
     )
 
@@ -617,9 +700,9 @@ def enrollment_detail(request: HttpRequest, pk: int) -> HttpResponse:
 
 
 @login_required
-def enrollment_contact(request, pk, method):
-    """Связаться с клиентом (Telegram/WhatsApp/Email). Редирект + статус «Связались»."""
-    coach = getattr(request.user, "coach", None)
+def enrollment_contact(request: HttpRequest, pk: int, method: str) -> HttpResponse:
+    """Связаться с клиентом (Telegram/WhatsApp/Email). Редирект + фиксация даты связи."""
+    coach = _own_coach(request)
     if not coach:
         messages.error(request, "Доступно только тренерам.")
         return redirect("my_trainings")
@@ -637,10 +720,90 @@ def enrollment_contact(request, pk, method):
         messages.error(request, "Контакт недоступен.")
         return redirect("my_trainings")
 
-    enrollment.status = TrainingEnrollment.Status.CONTACTED
-    enrollment.save(update_fields=["status", "updated_at"])
+    update_fields = ["updated_at"]
+    if enrollment.status == TrainingEnrollment.Status.PENDING:
+        enrollment.status = TrainingEnrollment.Status.CONTACTED
+        update_fields.append("status")
+    if enrollment.contacted_at is None:
+        enrollment.contacted_at = timezone.now()
+        update_fields.append("contacted_at")
+    enrollment.save(update_fields=update_fields)
 
     return redirect(url)
+
+
+@login_required
+@require_POST
+def enrollment_update_status(request: HttpRequest, pk: int) -> HttpResponse:
+    """Обновить рабочий статус заявки назначенным тренером из личного кабинета."""
+    coach = _own_coach(request)
+    if coach is None:
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return JsonResponse(
+                {"ok": False, "error": "Доступно только тренерам."}, status=403
+            )
+        messages.error(request, "Доступно только тренерам.")
+        return redirect("my_trainings")
+
+    enrollment = get_object_or_404(
+        TrainingEnrollment.objects.select_related("training"),
+        pk=pk,
+    )
+    if enrollment.assigned_at is None or enrollment.assigned_coach_id != coach.id:
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return JsonResponse(
+                {"ok": False, "error": "Нет доступа к этой заявке."}, status=403
+            )
+        messages.error(request, "Нет доступа к этой заявке.")
+        return redirect("my_trainings")
+
+    new_status = (request.POST.get("status") or "").strip()
+    valid_statuses = set(TrainingEnrollment.Status.values)
+    if new_status not in valid_statuses:
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return JsonResponse(
+                {"ok": False, "error": "Некорректный статус заявки."}, status=400
+            )
+        messages.error(request, "Некорректный статус заявки.")
+        return redirect("my_trainings")
+
+    enrollment.status = new_status
+    enrollment.save(update_fields=["status", "updated_at"])
+    loguru_logger.info(
+        "Тренер {} обновил статус заявки {} на {}",
+        coach.pk,
+        enrollment.pk,
+        enrollment.status,
+    )
+
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        local_contacted = (
+            timezone.localtime(enrollment.contacted_at)
+            if enrollment.contacted_at is not None
+            else None
+        )
+        return JsonResponse(
+            {
+                "ok": True,
+                "status": enrollment.status,
+                "status_display": enrollment.get_status_display(),
+                "filter_group": enrollment.status_filter_group,
+                "contacted_at_iso": (
+                    local_contacted.isoformat() if local_contacted else ""
+                ),
+                "contacted_at_display": (
+                    local_contacted.strftime("%d.%m.%Y %H:%M")
+                    if local_contacted
+                    else ""
+                ),
+            }
+        )
+
+    messages.success(
+        request,
+        f"Статус заявки №{enrollment.pk} изменён: «{enrollment.get_status_display()}».",
+    )
+    return redirect(f"{reverse('my_trainings')}#enrollment-{enrollment.pk}")
 
 
 @login_required

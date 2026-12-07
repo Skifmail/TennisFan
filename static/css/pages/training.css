@@ -640,26 +640,262 @@
 }
 
 /* --------------------------------------------------------------------------
-   Мои тренировки: ровная сетка действий без filter-size кнопок
-   Карточки 12px, кнопки 8px, статус-чип 4px. Высота кнопок 40px / 44px.
+   Мои тренировки: современное рабочее место тренера и игрока
+   Палитра строго на фирменных токенах платформы (--color-*).
    -------------------------------------------------------------------------- */
 .my-trainings {
-    padding-bottom: var(--spacing-2xl);
+    --mt-ease: cubic-bezier(0.23, 1, 0.32, 1);
+    --mt-line: color-mix(in srgb, var(--color-primary) 28%, transparent);
+    --mt-line-strong: color-mix(in srgb, var(--color-primary) 58%, transparent);
+    --mt-surface-inset: color-mix(in srgb, var(--color-bg) 52%, var(--color-bg-card));
+    --mt-surface-elevated: color-mix(in srgb, var(--color-bg) 78%, var(--color-bg-card));
+    --mt-text-soft: color-mix(in srgb, var(--color-text) 74%, var(--color-bg-card));
+
+    padding-top: clamp(1.75rem, 3.5vw, 3rem);
+    padding-bottom: var(--spacing-3xl);
+    color: var(--color-text);
 }
 
+.my-trainings :is(a, button, summary):focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 3px;
+}
+
+.my-trainings__hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 1.25rem 2rem;
+    margin-bottom: var(--spacing-xl);
+    padding-bottom: var(--spacing-lg);
+    border-bottom: 1px solid var(--mt-line);
+}
+
+.my-trainings__hero-copy {
+    min-width: 0;
+}
+
+.my-trainings__eyebrow {
+    margin: 0 0 0.5rem;
+    color: var(--color-primary);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.main .my-trainings__title {
+    margin: 0;
+    color: var(--color-text);
+    font-family: var(--font-heading);
+    font-size: clamp(1.75rem, 3.2vw, 2.5rem);
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+    text-transform: none;
+}
+
+.my-trainings__lede {
+    max-width: 56ch;
+    margin: 0.65rem 0 0;
+    color: var(--mt-text-soft);
+    font-size: var(--font-size-base);
+    line-height: 1.55;
+    text-wrap: pretty;
+}
+
+.my-trainings__hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.6rem;
+}
+
+/* KPI сводка тренера */
+.my-trainings__kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.85rem;
+    margin-bottom: var(--spacing-lg);
+}
+
+.my-trainings-kpi {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+    padding: 1rem 1.15rem;
+    border: 1px solid var(--mt-line);
+    border-radius: var(--radius-lg);
+    background: var(--color-bg-card);
+}
+
+.my-trainings-kpi--attention {
+    border-color: var(--color-primary);
+    background: color-mix(in srgb, var(--color-primary) 10%, var(--color-bg-card));
+}
+
+.my-trainings-kpi__label {
+    color: var(--mt-text-soft);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+.my-trainings-kpi__value {
+    color: var(--color-text);
+    font-family: var(--font-heading);
+    font-size: clamp(1.35rem, 2.2vw, 1.75rem);
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+}
+
+.my-trainings-kpi--attention .my-trainings-kpi__value {
+    color: var(--color-primary);
+}
+
+.my-trainings-kpi__total {
+    color: var(--mt-text-soft);
+    font-size: var(--font-size-base);
+    font-weight: 500;
+}
+
+.my-trainings-kpi__note {
+    color: var(--mt-text-soft);
+    font-size: var(--font-size-xs);
+    line-height: 1.4;
+}
+
+/* Плавающая панель фильтрации статусов (translucent material) */
+.my-trainings__toolbar {
+    position: sticky;
+    top: 4.5rem;
+    z-index: 15;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    margin-bottom: var(--spacing-xl);
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--mt-line);
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--color-bg-card) 84%, transparent);
+    backdrop-filter: blur(16px) saturate(140%);
+}
+
+.my-trainings__toolbar[hidden] {
+    display: none;
+}
+
+.my-trainings__segmented {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.my-trainings__segment {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 36px;
+    padding: 0.35rem 0.8rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--mt-text-soft);
+    font-family: var(--font-family);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition:
+        transform 140ms var(--mt-ease),
+        background-color 150ms ease,
+        border-color 150ms ease,
+        color 150ms ease;
+}
+
+.my-trainings__segment:active {
+    transform: scale(0.97);
+}
+
+.my-trainings__segment.is-active {
+    border-color: var(--mt-line-strong);
+    background: color-mix(in srgb, var(--color-primary) 18%, var(--color-bg-card));
+    color: var(--color-text);
+}
+
+.my-trainings__segment-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.35rem;
+    height: 1.25rem;
+    padding: 0 0.35rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--color-primary) 16%, transparent);
+    color: var(--color-primary);
+    font-size: var(--font-size-xs);
+    font-variant-numeric: tabular-nums;
+}
+
+.my-trainings__live-status {
+    margin: 0;
+    color: var(--color-primary);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+}
+
+/* Секции */
 .my-trainings__section + .my-trainings__section {
     margin-top: var(--spacing-2xl);
 }
 
 .my-trainings__section-head {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    margin-bottom: var(--spacing-lg);
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    margin-bottom: var(--spacing-md);
+}
+
+.my-trainings__section-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem 0.85rem;
+    min-width: 0;
+}
+
+.main .my-trainings__heading {
+    margin: 0;
+    color: var(--color-text);
+    font-family: var(--font-heading);
+    font-size: clamp(1.15rem, 2vw, 1.4rem);
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+    text-transform: none;
+}
+
+.my-trainings__section-sub {
+    color: var(--mt-text-soft);
+    font-size: var(--font-size-sm);
+    font-variant-numeric: tabular-nums;
 }
 
 .my-trainings__section-title {
     margin: 0 0 var(--spacing-lg);
 }
 
+/* Кнопки кабинета: фиксированная высота 40px на десктопе, 44px на тач-экранах */
 .my-trainings__btn {
     display: inline-flex;
     align-items: center;
@@ -673,21 +909,44 @@
     border-width: 1px;
     border-style: solid;
     border-radius: var(--radius-md);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
     line-height: 1;
     white-space: nowrap;
     flex: 0 0 auto;
+    touch-action: manipulation;
+    transition:
+        transform 140ms var(--mt-ease),
+        background-color 160ms ease,
+        border-color 160ms ease,
+        color 160ms ease;
+}
+
+.my-trainings__btn:active {
+    transform: scale(0.97);
 }
 
 .my-trainings__btn.btn-primary {
-    border-color: #a6824a;
+    border-color: var(--color-primary);
+    background: var(--color-primary);
+    color: var(--color-primary-dark);
 }
 
 .my-trainings__btn.btn-outline {
-    border-color: var(--color-primary);
+    border-color: var(--mt-line-strong);
+    background: color-mix(in srgb, var(--color-bg) 45%, var(--color-bg-card));
+    color: var(--color-text);
+}
+
+.my-trainings__btn--subtle.btn-outline {
+    border-color: var(--mt-line);
+    color: var(--color-primary);
 }
 
 .my-trainings__btn.btn-ghost {
     border-color: transparent;
+    background: transparent;
+    color: var(--mt-text-soft);
 }
 
 .my-trainings__btn .messenger-btn__icon {
@@ -699,9 +958,22 @@
 
 .my-trainings__hint {
     margin: 0;
-    color: var(--color-text-secondary);
+    color: var(--mt-text-soft);
     font-size: var(--font-size-sm);
-    line-height: 1.5;
+    line-height: 1.55;
+}
+
+.my-trainings__hint a {
+    color: var(--color-primary);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+
+.my-trainings-empty {
+    padding: 1.25rem 1.5rem;
+    border: 1px dashed var(--mt-line);
+    border-radius: var(--radius-lg);
+    background: var(--color-bg-card);
 }
 
 /* Высокие карточки заявок показываем сразу и без вертикального сдвига:
@@ -709,6 +981,8 @@
 .main .my-trainings .card {
     opacity: 1;
     transform: none;
+    overflow: visible;
+    border-color: var(--mt-line);
 }
 
 .my-trainings-offer {
@@ -719,16 +993,20 @@
     margin-bottom: 0;
 }
 
+.my-trainings-offer--inactive {
+    border-style: dashed;
+}
+
 .my-trainings-offer__body {
     display: flex;
     flex-direction: column;
-    gap: var(--spacing-lg);
+    gap: 1.25rem;
 }
 
 .my-trainings-offer__head {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.75rem 1rem;
+    gap: 0.85rem 1.25rem;
     align-items: start;
 }
 
@@ -736,29 +1014,95 @@
     min-width: 0;
 }
 
+.my-trainings-offer__badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 0.55rem;
+}
+
+.my-trainings-pill {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.5rem;
+    padding: 0.15rem 0.55rem;
+    border: 1px solid var(--mt-line);
+    border-radius: var(--radius-sm);
+    background: var(--mt-surface-inset);
+    color: var(--mt-text-soft);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+.my-trainings-pill--published {
+    border-color: color-mix(in srgb, var(--color-valid) 42%, transparent);
+    background: color-mix(in srgb, var(--color-valid) 12%, var(--color-bg-card));
+    color: color-mix(in srgb, var(--color-valid) 68%, var(--color-text));
+}
+
+.my-trainings-pill--draft {
+    border-color: var(--mt-line-strong);
+    background: color-mix(in srgb, var(--color-primary) 14%, var(--color-bg-card));
+    color: var(--color-primary);
+}
+
+.my-trainings-pill--price {
+    border-color: var(--mt-line-strong);
+    color: var(--color-primary);
+}
+
 .my-trainings-offer__title {
     margin: 0;
     color: var(--color-text);
     font-family: var(--font-heading);
-    font-size: var(--font-size-lg);
+    font-size: clamp(1.05rem, 1.7vw, 1.25rem);
     font-weight: 600;
-    letter-spacing: 0.02em;
+    letter-spacing: -0.015em;
     line-height: 1.35;
-    text-transform: uppercase;
+    text-transform: none;
     text-wrap: pretty;
     overflow-wrap: anywhere;
 }
 
 .my-trainings-offer__meta {
-    margin: 0.4rem 0 0;
-    color: var(--color-text-secondary);
+    margin: 0.35rem 0 0;
+    color: var(--mt-text-soft);
     font-size: var(--font-size-sm);
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+}
+
+.my-trainings-offer__details {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    margin: 0.7rem 0 0;
+    padding-top: 0.7rem;
+    border-top: 1px solid color-mix(in srgb, var(--color-primary) 16%, transparent);
+}
+
+.my-trainings-offer__details > div {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem;
+    min-width: 0;
+    font-size: var(--font-size-xs);
     line-height: 1.45;
 }
 
-.my-trainings-offer__court-price {
-    color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
+.my-trainings-offer__details dt {
+    color: var(--color-primary);
+    font-weight: 600;
+}
+
+.my-trainings-offer__details dd {
+    margin: 0;
+    color: var(--color-text);
+    overflow-wrap: anywhere;
 }
 
 .my-trainings-offer__actions {
@@ -769,97 +1113,426 @@
     gap: 0.5rem;
 }
 
+.my-trainings-offer__actions form {
+    display: inline-flex;
+    margin: 0;
+}
+
+/* Профиль тренера */
+.my-trainings-profile__identity {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    min-width: 0;
+}
+
+.my-trainings-profile__avatar {
+    width: 56px;
+    height: 56px;
+    flex: 0 0 56px;
+    border: 1px solid var(--mt-line-strong);
+    border-radius: var(--radius-full);
+    object-fit: cover;
+    background: var(--mt-surface-elevated);
+}
+
+.my-trainings-profile__avatar--placeholder {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-primary);
+    font-family: var(--font-heading);
+    font-size: var(--font-size-lg);
+    font-weight: 600;
+}
+
+/* Список заявок внутри тренировки */
 .my-trainings-offer__enrollments {
     display: flex;
     flex-direction: column;
-    gap: 0.6rem;
+    gap: 0.7rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--mt-line);
+}
+
+.my-trainings-offer__enrollments-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
 }
 
 .my-trainings-offer__enrollments-title {
     margin: 0;
     color: var(--color-text);
-    font-family: var(--font-heading);
+    font-family: var(--font-family);
     font-size: var(--font-size-sm);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-transform: none;
+    font-variant-numeric: tabular-nums;
 }
 
+.my-trainings-offer__enrollments-counters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.my-trainings-counter {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.15rem 0.55rem;
+    border-radius: var(--radius-sm);
+    background: var(--mt-surface-inset);
+    color: var(--mt-text-soft);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.my-trainings-counter--pending {
+    border: 1px solid var(--mt-line-strong);
+    background: color-mix(in srgb, var(--color-primary) 16%, var(--color-bg-card));
+    color: var(--color-primary);
+}
+
+/* Карточка отдельной заявки клиента */
 .my-trainings-enrollment {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.75rem 1rem;
-    align-items: center;
-    padding: 0.75rem 1rem;
-    border: 1px solid rgb(166 130 74 / 0.22);
+    gap: 0.9rem 1.25rem;
+    align-items: start;
+    padding: 0.95rem 1.1rem;
+    border: 1px solid var(--mt-line);
     border-radius: var(--radius-md);
-    background: rgb(8 28 22 / 0.45);
+    background: var(--mt-surface-inset);
+    transition:
+        border-color 160ms ease,
+        background-color 160ms ease;
+}
+
+.my-trainings-enrollment[hidden] {
+    display: none;
+}
+
+.my-trainings-enrollment--pending {
+    border-color: var(--mt-line-strong);
+    border-left: 3px solid var(--color-primary);
+    background: color-mix(in srgb, var(--color-primary) 8%, var(--mt-surface-inset));
+}
+
+.my-trainings-enrollment--cancelled {
+    opacity: 0.82;
 }
 
 .my-trainings-enrollment__info {
     display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    min-width: 0;
+}
+
+.my-trainings-enrollment__header {
+    display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.45rem 0.7rem;
+    gap: 0.4rem 0.6rem;
     min-width: 0;
 }
 
 .my-trainings-enrollment__name {
     color: var(--color-text);
-    font-size: var(--font-size-sm);
-    font-weight: 600;
+    font-size: var(--font-size-base);
+    font-weight: 700;
     line-height: 1.35;
     overflow-wrap: anywhere;
     text-decoration: underline;
-    text-underline-offset: 0.2em;
+    text-decoration-color: var(--mt-line-strong);
+    text-underline-offset: 0.22em;
+}
+
+.my-trainings-enrollment__num {
+    color: var(--mt-text-soft);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.my-trainings-enrollment__tag {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.4rem;
+    padding: 0 0.5rem;
+    border: 1px solid color-mix(in srgb, var(--color-primary) 22%, transparent);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-card);
+    color: var(--color-text);
+    font-size: var(--font-size-xs);
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+.my-trainings-enrollment__tag--muted {
+    color: var(--mt-text-soft);
+}
+
+.my-trainings-enrollment__player-link {
+    color: var(--color-primary);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    text-decoration: none;
 }
 
 .my-trainings-enrollment__meta {
     width: 100%;
     min-width: 0;
     margin: 0;
+    color: var(--mt-text-soft);
     font-size: var(--font-size-sm);
+    line-height: 1.45;
     overflow-wrap: anywhere;
 }
 
+.my-trainings-enrollment__program strong {
+    color: var(--color-text);
+}
+
+/* Таблица ключевых фактов и дат заявки */
+.my-trainings-enrollment__facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 1.25rem;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.my-trainings-enrollment__fact {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem;
+    min-width: 0;
+    font-size: var(--font-size-xs);
+    line-height: 1.45;
+}
+
+.my-trainings-enrollment__fact dt {
+    color: var(--mt-text-soft);
+    font-weight: 600;
+}
+
+.my-trainings-enrollment__fact dd {
+    margin: 0;
+    color: var(--color-text);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.my-trainings-enrollment__fact-pending {
+    color: var(--color-primary);
+}
+
+.my-trainings-enrollment__fact-muted {
+    color: var(--mt-text-soft);
+    font-weight: 400;
+}
+
+.my-trainings-enrollment__raw-contacts {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.3rem 0.75rem;
+}
+
+.my-trainings-enrollment__raw-label {
+    color: var(--color-primary);
+    font-weight: 600;
+}
+
+.my-trainings-enrollment__note {
+    margin: 0.1rem 0 0;
+    padding: 0.5rem 0.75rem;
+    border-left: 2px solid var(--mt-line-strong);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background: color-mix(in srgb, var(--color-bg-card) 72%, transparent);
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+/* Статус-бейджи строго на фирменных цветах */
 .my-trainings-enrollment__status {
     display: inline-flex;
     align-items: center;
-    min-height: 1.4rem;
-    padding: 0 0.5rem;
-    border: 1px solid rgb(166 130 74 / 0.28);
+    gap: 0.35rem;
+    min-height: 1.5rem;
+    padding: 0 0.55rem;
+    border: 1px solid var(--mt-line);
     border-radius: var(--radius-sm);
-    background: rgb(166 130 74 / 0.12);
-    color: var(--color-primary);
-    font-size: 0.7rem;
+    background: var(--color-bg-card);
+    color: var(--color-text);
+    font-size: var(--font-size-xs);
     font-weight: 700;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.01em;
     line-height: 1;
-    text-transform: uppercase;
     white-space: nowrap;
+}
+
+.my-trainings-enrollment__status--pending {
+    border-color: var(--color-primary);
+    background: color-mix(in srgb, var(--color-primary) 20%, var(--color-bg-card));
+    color: var(--color-primary);
+}
+
+.my-trainings-enrollment__status--pending::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-full);
+    background: var(--color-primary);
+}
+
+.my-trainings-enrollment__status--contacted {
+    border-color: var(--mt-line-strong);
+    background: var(--mt-surface-elevated);
+    color: var(--color-text);
 }
 
 .my-trainings-enrollment__status--confirmed,
 .my-trainings-enrollment__status--completed {
-    border-color: rgb(136 155 115 / 0.4);
-    background: rgb(136 155 115 / 0.16);
-    color: #c5d4b4;
+    border-color: color-mix(in srgb, var(--color-valid) 45%, transparent);
+    background: color-mix(in srgb, var(--color-valid) 14%, var(--color-bg-card));
+    color: color-mix(in srgb, var(--color-valid) 68%, var(--color-text));
 }
 
 .my-trainings-enrollment__status--cancelled {
-    border-color: rgb(160 0 0 / 0.35);
-    background: rgb(160 0 0 / 0.14);
-    color: #e2b4b4;
+    border-color: color-mix(in srgb, var(--color-error) 48%, transparent);
+    background: color-mix(in srgb, var(--color-error) 16%, var(--color-bg-card));
+    color: color-mix(in srgb, var(--color-error) 45%, var(--color-text));
 }
 
+/* Правая колонка действий заявки + origin-aware меню статуса */
 .my-trainings-enrollment__contacts {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
-    gap: 0.5rem;
+    gap: 0.45rem;
 }
 
+.my-trainings-status-quick {
+    display: inline-flex;
+    margin: 0;
+}
+
+.my-trainings-status-quick[hidden] {
+    display: none;
+}
+
+.my-trainings-status-menu {
+    position: relative;
+}
+
+.my-trainings-status-menu__trigger {
+    list-style: none;
+    cursor: pointer;
+}
+
+.my-trainings-status-menu__trigger::-webkit-details-marker {
+    display: none;
+}
+
+.my-trainings-status-menu[open] .my-trainings-status-menu__trigger {
+    border-color: var(--mt-line-strong);
+    background: var(--color-bg-card);
+    color: var(--color-text);
+}
+
+.my-trainings-status-menu__popover {
+    position: absolute;
+    top: calc(100% + 0.35rem);
+    right: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 11.5rem;
+    padding: 0.35rem;
+    border: 1px solid var(--mt-line-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-card);
+    box-shadow: var(--shadow-lg);
+    transform-origin: top right;
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    transition:
+        opacity 140ms var(--mt-ease),
+        transform 140ms var(--mt-ease);
+}
+
+@starting-style {
+    .my-trainings-status-menu[open] .my-trainings-status-menu__popover {
+        opacity: 0;
+        transform: scale(0.96) translateY(-4px);
+    }
+}
+
+.my-trainings-status-menu__popover form {
+    margin: 0;
+}
+
+.my-trainings-status-menu__option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 36px;
+    padding: 0.45rem 0.65rem;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-text);
+    font-family: var(--font-family);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition:
+        transform 120ms var(--mt-ease),
+        background-color 140ms ease,
+        color 140ms ease;
+}
+
+.my-trainings-status-menu__option:active {
+    transform: scale(0.98);
+}
+
+.my-trainings-status-menu__check {
+    opacity: 0;
+    color: var(--color-primary);
+    font-weight: 700;
+}
+
+.my-trainings-status-menu__option.is-current {
+    background: color-mix(in srgb, var(--color-primary) 16%, var(--color-bg));
+    color: var(--color-primary);
+    font-weight: 600;
+}
+
+.my-trainings-status-menu__option.is-current .my-trainings-status-menu__check {
+    opacity: 1;
+}
+
+/* Собственные заявки пользователя как игрока */
 .my-trainings-requests {
     align-items: stretch;
 }
@@ -875,27 +1548,59 @@
     min-width: 0;
 }
 
+.my-trainings-request__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.65rem;
+}
+
 .my-trainings-request__title {
     margin: 0;
     color: var(--color-text);
     font-family: var(--font-heading);
     font-size: var(--font-size-lg);
     font-weight: 600;
-    letter-spacing: 0.02em;
+    letter-spacing: -0.015em;
     line-height: 1.35;
-    text-transform: uppercase;
+    text-transform: none;
     overflow-wrap: anywhere;
 }
 
 .my-trainings-request__meta {
-    margin: 0.4rem 0 0;
-    color: var(--color-text-secondary);
+    margin: 0.35rem 0 0;
+    color: var(--mt-text-soft);
     font-size: var(--font-size-sm);
     line-height: 1.45;
 }
 
-.my-trainings-request__status-row {
-    margin: 0.75rem 0 0;
+.my-trainings-request__dates {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    margin: 0.85rem 0 0;
+    padding-top: 0.75rem;
+    border-top: 1px solid color-mix(in srgb, var(--color-primary) 18%, transparent);
+    font-variant-numeric: tabular-nums;
+}
+
+.my-trainings-request__dates > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    font-size: var(--font-size-xs);
+}
+
+.my-trainings-request__dates dt {
+    color: var(--mt-text-soft);
+}
+
+.my-trainings-request__dates dd {
+    margin: 0;
+    color: var(--color-text);
+    font-weight: 600;
+    text-align: right;
 }
 
 .my-trainings-request__actions {
@@ -912,7 +1617,78 @@
     margin: 0;
 }
 
+/* Hover только на устройствах с точным указателем */
+@media (hover: hover) and (pointer: fine) {
+    .main .my-trainings .card:hover {
+        transform: none;
+        border-color: var(--mt-line-strong);
+    }
+
+    .my-trainings__btn.btn-primary:hover {
+        background: color-mix(in srgb, var(--color-primary) 88%, var(--color-text));
+    }
+
+    .my-trainings__btn.btn-outline:hover {
+        border-color: var(--color-primary);
+        background: color-mix(in srgb, var(--color-primary) 14%, var(--color-bg-card));
+    }
+
+    .my-trainings__btn.btn-ghost:hover {
+        background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+        color: var(--color-text);
+    }
+
+    .my-trainings__segment:hover:not(.is-active) {
+        background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+        color: var(--color-text);
+    }
+
+    .my-trainings-enrollment__name:hover,
+    .my-trainings-enrollment__player-link:hover {
+        color: var(--color-primary);
+        text-decoration: underline;
+    }
+
+    .my-trainings-status-menu__option:hover {
+        background: color-mix(in srgb, var(--color-primary) 14%, var(--color-bg));
+    }
+}
+
+@media (width <= 1024px) {
+    .my-trainings__kpis {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
 @media (width <= 768px) {
+    .my-trainings__hero {
+        grid-template-columns: minmax(0, 1fr);
+        align-items: stretch;
+    }
+
+    .my-trainings__hero-actions {
+        justify-content: stretch;
+    }
+
+    .my-trainings__hero-actions .my-trainings__btn {
+        flex: 1 1 10rem;
+        height: 44px;
+        min-height: 44px;
+    }
+
+    .my-trainings__kpis {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.65rem;
+    }
+
+    .my-trainings__toolbar {
+        position: static;
+    }
+
+    .my-trainings__segment {
+        min-height: 44px;
+    }
+
     .my-trainings__section-head {
         align-items: stretch;
     }
@@ -932,6 +1708,10 @@
         min-height: 44px;
     }
 
+    .my-trainings-status-menu__option {
+        min-height: 44px;
+    }
+
     .my-trainings-offer__head,
     .my-trainings-enrollment {
         grid-template-columns: minmax(0, 1fr);
@@ -945,9 +1725,44 @@
     }
 }
 
+@media (width <= 420px) {
+    .my-trainings__kpis {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
+    .my-trainings__btn,
+    .my-trainings__segment,
+    .my-trainings-status-menu__popover,
+    .my-trainings-status-menu__option {
+        transition: none;
+    }
+
+    .my-trainings__btn:active,
+    .my-trainings__segment:active,
+    .my-trainings-status-menu__option:active {
+        transform: none;
+    }
+
     .my-trainings .card:hover {
         transform: none;
+    }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    .my-trainings__toolbar {
+        background: var(--color-bg-card);
+        backdrop-filter: none;
+    }
+}
+
+@media (prefers-contrast: more) {
+    .main .my-trainings .card,
+    .my-trainings-kpi,
+    .my-trainings-enrollment,
+    .my-trainings__toolbar {
+        border-color: var(--color-primary);
     }
 }
 

@@ -197,10 +197,11 @@ class NavEventCountersTestCase(TestCase):
         self.assertEqual(counters.applications, 5)
         self.assertEqual(counters.matches, 3)
         self.assertEqual(counters.sparring_matches, 1)
+        self.assertEqual(counters.all_matches, 4)
         self.assertEqual(counters.notifications, 2)
         self.assertEqual(counters.total, 11)
 
-        # Проверяем HTML шапки и выпадающего меню
+        # Проверяем HTML шапки и выпадающего меню (единый пункт «Мои матчи» без «Личные встречи»)
         self.assertContains(
             response,
             'data-nav-total-badge aria-label="Активных событий: 11">11</span>',
@@ -211,12 +212,10 @@ class NavEventCountersTestCase(TestCase):
         )
         self.assertContains(
             response,
-            '<span class="nav-event-badge" data-nav-badge="matches">3</span>',
+            '<span class="nav-event-badge" data-nav-badge="matches">4</span>',
         )
-        self.assertContains(
-            response,
-            '<span class="nav-event-badge" data-nav-badge="sparring_matches">1</span>',
-        )
+        self.assertNotContains(response, 'data-nav-badge="sparring_matches"')
+        self.assertNotContains(response, reverse("my_sparring_matches"))
         self.assertContains(
             response,
             '<span class="nav-event-badge" data-nav-badge="notifications">2</span>',
@@ -273,7 +272,7 @@ class NavEventCountersTestCase(TestCase):
         cache.clear()
 
         # Просмотр разделов не сбрасывает счётчики событий
-        for url_name in ("my_applications", "my_matches", "my_sparring_matches"):
+        for url_name in ("my_applications", "my_matches"):
             resp = self.client.get(reverse(url_name), secure=True)
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(resp.context["nav_event_counters"].total, 3)
@@ -456,18 +455,30 @@ class NavEventCountersTestCase(TestCase):
         Notification.objects.filter(user=self.player.user).delete()
         cache.clear()
 
-        response = self.client.get(reverse("my_sparring_matches"), secure=True)
+        response = self.client.get(
+            reverse("my_sparring_matches"),
+            secure=True,
+            follow=True,
+        )
         self.assertEqual(response.status_code, 200)
-        # Парный спарринговый матч виден партнёру в «Личных встречах»
-        self.assertIn(doubles_match, list(response.context["matches"]))
+        # Парный спарринговый матч виден партнёру в секции спаррингов «Моих матчей»
+        self.assertIn(
+            doubles_match, list(response.context["sparring_section"]["matches"])
+        )
 
         counters = response.context["nav_event_counters"]
         self.assertEqual(counters.trainings, 1)
         self.assertEqual(counters.camps, 1)
         self.assertEqual(counters.club_invitations, 1)
         self.assertEqual(counters.sparring_matches, 1)
+        self.assertEqual(counters.all_matches, 1)
         self.assertEqual(counters.sparrings, 2)
         self.assertEqual(counters.total, 6)
+
+        self.assertContains(
+            response,
+            '<span class="nav-event-badge" data-nav-badge="matches">1</span>',
+        )
 
         self.assertContains(
             response,

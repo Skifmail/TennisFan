@@ -87,12 +87,16 @@ class NavEventCounters:
         return self.tournaments + self.sparrings
 
     @property
+    def all_matches(self) -> int:
+        """Общее число активных матчей (турнирные + спарринговые)."""
+        return self.matches + self.sparring_matches
+
+    @property
     def total(self) -> int:
         """Суммарное число активных событий и непрочитанных уведомлений."""
         return (
             self.applications
-            + self.matches
-            + self.sparring_matches
+            + self.all_matches
             + self.trainings
             + self.camps
             + self.club_invitations

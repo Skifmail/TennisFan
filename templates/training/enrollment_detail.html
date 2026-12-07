@@ -122,6 +122,10 @@
                         <dd><time datetime="{{ enrollment.created_at|date:'c' }}">{{ enrollment.created_at|date:"d.m.Y H:i" }}</time></dd>
                     </div>
                     <div>
+                        <dt>Дата связи</dt>
+                        <dd>{% if enrollment.contacted_at %}<time datetime="{{ enrollment.contacted_at|date:'c' }}">{{ enrollment.contacted_at|date:"d.m.Y H:i" }}</time>{% else %}Ещё не связывались{% endif %}</dd>
+                    </div>
+                    <div>
                         <dt>Последнее обновление</dt>
                         <dd><time datetime="{{ enrollment.updated_at|date:'c' }}">{{ enrollment.updated_at|date:"d.m.Y H:i" }}</time></dd>
                     </div>

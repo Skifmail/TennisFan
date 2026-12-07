@@ -7,6 +7,7 @@ from typing import Any, cast
 
 from django.db import models
 from django.db.models.fields.files import ImageFieldFile
+from django.utils import timezone
 
 from apps.content.utils import SLUG_MAX_LENGTH
 from apps.core.contact_utils import (
@@ -14,6 +15,7 @@ from apps.core.contact_utils import (
     build_telegram_url,
     build_whatsapp_url,
     get_max_display_contact,
+    normalize_russian_phone,
 )
 from apps.core.sports import VenueSport, venue_sport_labels
 from apps.users.models import SkillLevel
@@ -280,6 +282,9 @@ class CoachApplication(CompressImageFieldsMixin, models.Model):
 
 class Training(CompressImageFieldsMixin, models.Model):
     """Модель тренировки для взрослых."""
+
+    pending_enrollments_count: int
+    active_enrollments_count: int
 
     title = models.CharField("Название", max_length=200)
     slug = models.SlugField("URL", unique=True)
@@ -549,6 +554,7 @@ class TrainingEnrollment(models.Model):
         verbose_name="Желаемый корт",
     )
     message = models.TextField("Сообщение", blank=True)
+    contacted_at = models.DateTimeField("Дата связи", null=True, blank=True)
 
     created_at = models.DateTimeField("Создано", auto_now_add=True)
     updated_at = models.DateTimeField("Обновлено", auto_now=True)
@@ -562,11 +568,29 @@ class TrainingEnrollment(models.Model):
         return f"{self.get_display_name()} на {self.training}"
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        """При создании сохранить тренера, которого выбрал игрок."""
+        """Сохранить заявку, зафиксировав исходного тренера и дату связи с клиентом."""
         if self._state.adding and self.training_id:
             coach = self.training.coach
             self.requested_coach = coach
             self.requested_coach_name = coach.name if coach is not None else ""
+
+        contacted_statuses = {
+            self.Status.CONTACTED,
+            self.Status.CONFIRMED,
+            self.Status.COMPLETED,
+        }
+        contacted_changed = False
+        if self.status in contacted_statuses and self.contacted_at is None:
+            self.contacted_at = timezone.now()
+            contacted_changed = True
+        elif self.status == self.Status.PENDING and self.contacted_at is not None:
+            self.contacted_at = None
+            contacted_changed = True
+
+        update_fields = kwargs.get("update_fields")
+        if contacted_changed and update_fields is not None:
+            kwargs["update_fields"] = list({*update_fields, "contacted_at"})
+
         super().save(*args, **kwargs)
 
     def get_display_name(self) -> str:
@@ -589,6 +613,7 @@ class TrainingEnrollment(models.Model):
 
     @property
     def telegram_url(self) -> str | None:
+        """Прямая ссылка на чат с клиентом в Telegram."""
         if not self.telegram:
             return None
         u = self.telegram.strip().lstrip("@")
@@ -596,6 +621,7 @@ class TrainingEnrollment(models.Model):
 
     @property
     def whatsapp_url(self) -> str | None:
+        """Прямая ссылка на чат с клиентом в WhatsApp."""
         if not self.whatsapp:
             return None
         phone = "".join(c for c in self.whatsapp if c.isdigit())
@@ -608,3 +634,63 @@ class TrainingEnrollment(models.Model):
         else:
             return None
         return f"https://wa.me/{phone}"
+
+    @property
+    def phone_url(self) -> str | None:
+        """Ссылка tel: для быстрого звонка клиенту с телефона."""
+        normalized = normalize_russian_phone(self.whatsapp)
+        return f"tel:{normalized}" if normalized else None
+
+    @property
+    def telegram_handle_display(self) -> str:
+        """Отображаемый ник в Telegram с символом @."""
+        raw = (self.telegram or "").strip()
+        if not raw:
+            return ""
+        if raw.startswith(("http://", "https://", "@")):
+            return raw
+        return f"@{raw}"
+
+    @property
+    def contact_summary_items(self) -> list[tuple[str, str]]:
+        """Список заполненных контактов клиента для быстрого просмотра тренером."""
+        items: list[tuple[str, str]] = []
+        tg = self.telegram_handle_display
+        if tg:
+            items.append(("Telegram", tg))
+        wa = (self.whatsapp or "").strip()
+        if wa:
+            items.append(("Телефон", wa))
+        mail = (self.email or "").strip()
+        if mail:
+            items.append(("Email", mail))
+        return items
+
+    @property
+    def player_summary_badges(self) -> list[str]:
+        """Краткие игровые характеристики зарегистрированного клиента для тренера."""
+        player = self.player
+        if player is None:
+            return []
+        badges: list[str] = []
+        skill_label = player.get_skill_level_display()
+        if player.ntrp_level:
+            badges.append(f"{skill_label} · NTRP {float(player.ntrp_level):g}")
+        elif skill_label:
+            badges.append(str(skill_label))
+        if player.forehand:
+            badges.append(str(player.get_forehand_display()))
+        if player.matches_played > 0:
+            badges.append(f"Матчей: {player.matches_played}")
+        if player.city:
+            badges.append(player.city)
+        return badges
+
+    @property
+    def status_filter_group(self) -> str:
+        """Группа фильтрации карточки в кабинете тренера."""
+        if self.status == self.Status.PENDING:
+            return "pending"
+        if self.status in {self.Status.CONTACTED, self.Status.CONFIRMED}:
+            return "active"
+        return "archive"

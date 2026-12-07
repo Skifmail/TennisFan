@@ -1,32 +1,239 @@
 {% extends "base.html" %}
 {% load static %}
+{% load media_tags %}
 
 {% block title %}Мои тренировки{% endblock %}
 
 {% block content %}
-<div class="page-header">
-    <h1 class="page-title">Мои тренировки</h1>
-    <p class="page-subtitle">Управление тренировками и заявками</p>
-</div>
-
 <div class="container my-trainings">
+    <header class="my-trainings__hero">
+        <div class="my-trainings__hero-copy">
+            <p class="my-trainings__eyebrow">{% if coach %}Рабочее место тренера{% else %}Личный кабинет{% endif %}</p>
+            <h1 class="my-trainings__title">Мои тренировки</h1>
+            <p class="my-trainings__lede">
+                {% if coach %}
+                Следите за новыми заявками учеников, фиксируйте дату связи и управляйте своими программами тренировок в одном месте.
+                {% else %}
+                Ваши активные и прошлые заявки на тренировки с тренерами платформы.
+                {% endif %}
+            </p>
+        </div>
+        {% if coach %}
+        <div class="my-trainings__hero-actions">
+            <a href="{% url 'training_add' %}" class="btn btn-primary my-trainings__btn">Добавить тренировку</a>
+            <a href="{% url 'coach_profile_edit' %}" class="btn btn-outline my-trainings__btn">Редактировать профиль</a>
+        </div>
+        {% else %}
+        <div class="my-trainings__hero-actions">
+            <a href="{% url 'training_list' %}" class="btn btn-primary my-trainings__btn">Каталог тренировок</a>
+        </div>
+        {% endif %}
+    </header>
 
     {% if coach %}
-    <section class="my-trainings__section" aria-labelledby="my-trainings-profile-title">
-        <div class="section-header my-trainings__section-head">
-            <h2 id="my-trainings-profile-title" class="section-title">Профиль тренера</h2>
-            <a href="{% url 'coach_profile_edit' %}" class="btn btn-primary my-trainings__btn">Редактировать профиль</a>
+    <section class="my-trainings__kpis" aria-label="Сводка тренера">
+        <div class="my-trainings-kpi{% if coach_stats.pending_count > 0 %} my-trainings-kpi--attention{% endif %}">
+            <span class="my-trainings-kpi__label">Ожидают ответа</span>
+            <strong class="my-trainings-kpi__value" data-kpi-count="pending">{{ coach_stats.pending_count }}</strong>
+            <span class="my-trainings-kpi__note">Новые заявки без связи</span>
         </div>
-        <article class="card my-trainings-offer">
+        <div class="my-trainings-kpi">
+            <span class="my-trainings-kpi__label">Связались / в работе</span>
+            <strong class="my-trainings-kpi__value" data-kpi-count="active">{{ coach_stats.active_count }}</strong>
+            <span class="my-trainings-kpi__note">Диалог начат или подтверждён</span>
+        </div>
+        <div class="my-trainings-kpi">
+            <span class="my-trainings-kpi__label">Всего заявок</span>
+            <strong class="my-trainings-kpi__value" data-kpi-count="all">{{ coach_stats.enrollments_total }}</strong>
+            <span class="my-trainings-kpi__note">{% if coach_stats.delegated_count %}Из них передано вам: {{ coach_stats.delegated_count }}{% else %}По вашим программам{% endif %}</span>
+        </div>
+        <div class="my-trainings-kpi">
+            <span class="my-trainings-kpi__label">Опубликовано программ</span>
+            <strong class="my-trainings-kpi__value">{{ coach_stats.trainings_active }} <span class="my-trainings-kpi__total">/ {{ coach_stats.trainings_total }}</span></strong>
+            <span class="my-trainings-kpi__note">{% if coach.is_active %}Профиль открыт в каталоге{% else %}Профиль скрыт с сайта{% endif %}</span>
+        </div>
+    </section>
+
+    {% if coach_stats.enrollments_total > 0 %}
+    <div class="my-trainings__toolbar" data-enrollment-toolbar hidden>
+        <div class="my-trainings__segmented" role="group" aria-label="Фильтр заявок по статусу">
+            <button type="button" class="my-trainings__segment is-active" data-enrollment-filter="all" aria-pressed="true">
+                Все <span class="my-trainings__segment-count" data-filter-badge="all">{{ coach_stats.enrollments_total }}</span>
+            </button>
+            <button type="button" class="my-trainings__segment" data-enrollment-filter="pending" aria-pressed="false">
+                Ожидают <span class="my-trainings__segment-count" data-filter-badge="pending">{{ coach_stats.pending_count }}</span>
+            </button>
+            <button type="button" class="my-trainings__segment" data-enrollment-filter="active" aria-pressed="false">
+                Связались <span class="my-trainings__segment-count" data-filter-badge="active">{{ coach_stats.active_count }}</span>
+            </button>
+            <button type="button" class="my-trainings__segment" data-enrollment-filter="archive" aria-pressed="false">
+                Архив <span class="my-trainings__segment-count" data-filter-badge="archive">{{ coach_stats.archive_count }}</span>
+            </button>
+        </div>
+        <p class="my-trainings__live-status" data-status-live role="status" aria-live="polite" aria-atomic="true"></p>
+    </div>
+    {% endif %}
+
+    <section id="section-coach-trainings" class="my-trainings__section" aria-labelledby="my-trainings-coach-title">
+        <div class="section-header my-trainings__section-head">
+            <div class="my-trainings__section-heading">
+                <h2 id="my-trainings-coach-title" class="section-title my-trainings__heading">Как тренер</h2>
+                <span class="my-trainings__section-sub">Программ: {{ coach_stats.trainings_total }}</span>
+            </div>
+            <a href="{% url 'training_add' %}" class="btn btn-primary my-trainings__btn">Добавить тренировку</a>
+        </div>
+
+        {% for t in coach_trainings %}
+        <article class="card my-trainings-offer{% if not t.is_active %} my-trainings-offer--inactive{% endif %}" data-training-offer>
             <div class="card-body my-trainings-offer__body">
                 <header class="my-trainings-offer__head">
                     <div class="my-trainings-offer__title-block">
-                        <h3 class="my-trainings-offer__title">{{ coach.name }}</h3>
+                        <div class="my-trainings-offer__badges">
+                            {% if t.is_active %}
+                            <span class="my-trainings-pill my-trainings-pill--published">Опубликована</span>
+                            {% else %}
+                            <span class="my-trainings-pill my-trainings-pill--draft">Снята с публикации</span>
+                            {% endif %}
+                            {% for sport_label in t.sports_display %}
+                            <span class="my-trainings-pill">{{ sport_label }}</span>
+                            {% endfor %}
+                            {% if t.price_display %}
+                            <span class="my-trainings-pill my-trainings-pill--price">
+                                {{ t.price_display }}{% if t.court_price_display %} · {{ t.court_price_display }}{% endif %}
+                            </span>
+                            {% endif %}
+                        </div>
+                        <h3 class="my-trainings-offer__title">{{ t.title }}</h3>
                         <p class="my-trainings-offer__meta">
-                            {% for sport_label in coach.sports_display %}{{ sport_label }}{% if not forloop.last %} / {% endif %}{% endfor %}
-                            · {{ coach.city }}
-                            · {% if coach.is_active %}Опубликован{% else %}Скрыт с сайта{% endif %}
+                            {{ t.city }}
+                            {% if t.training_types_display %} · {{ t.training_types_display|join:", " }}{% endif %}
+                            {% if t.duration_minutes %} · {{ t.duration_minutes }} мин{% endif %}
+                            {% if t.max_participants > 1 %} · до {{ t.max_participants }} чел.{% endif %}
                         </p>
+                        {% with training_courts=t.courts.all %}
+                        {% if training_courts or t.skill_levels_display or t.schedule %}
+                        <dl class="my-trainings-offer__details">
+                            {% if training_courts %}
+                            <div>
+                                <dt>Корты</dt>
+                                <dd>{% for court in training_courts %}{{ court.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd>
+                            </div>
+                            {% endif %}
+                            {% if t.skill_levels_display %}
+                            <div>
+                                <dt>Уровни</dt>
+                                <dd>{{ t.skill_levels_display|join:", " }}</dd>
+                            </div>
+                            {% endif %}
+                            {% if t.schedule %}
+                            <div>
+                                <dt>Расписание</dt>
+                                <dd>{{ t.schedule|truncatechars:120 }}</dd>
+                            </div>
+                            {% endif %}
+                        </dl>
+                        {% endif %}
+                        {% endwith %}
+                    </div>
+                    <div class="my-trainings-offer__actions">
+                        <a href="{% url 'training_edit' pk=t.pk %}" class="btn btn-outline my-trainings__btn">Изменить</a>
+                        <a href="{% url 'training_detail' slug=t.slug %}" class="btn btn-outline my-trainings__btn">На сайт</a>
+                    </div>
+                </header>
+
+                <div class="my-trainings-offer__enrollments" data-enrollment-container>
+                    <div class="my-trainings-offer__enrollments-bar">
+                        <h4 class="my-trainings-offer__enrollments-title">Заявки учеников ({{ t.enrollments.all|length }})</h4>
+                        {% if t.enrollments.all|length > 0 %}
+                        <div class="my-trainings-offer__enrollments-counters">
+                            {% if t.pending_enrollments_count > 0 %}
+                            <span class="my-trainings-counter my-trainings-counter--pending">Ожидают: {{ t.pending_enrollments_count }}</span>
+                            {% endif %}
+                            {% if t.active_enrollments_count > 0 %}
+                            <span class="my-trainings-counter">В работе: {{ t.active_enrollments_count }}</span>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% for e in t.enrollments.all %}
+                    {% include "training/_coach_enrollment_card.html" with e=e show_training_context=False %}
+                    {% empty %}
+                    <p class="my-trainings__hint">Заявок по этой программе пока нет.</p>
+                    {% endfor %}
+                    {% if t.enrollments.all|length > 0 %}
+                    <p class="my-trainings__hint" data-filter-empty hidden>По выбранному фильтру заявок в этой программе нет.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </article>
+        {% empty %}
+        <div class="my-trainings-empty">
+            <p class="my-trainings__hint">У вас пока нет программ тренировок. <a href="{% url 'training_add' %}">Добавить первую тренировку</a>.</p>
+        </div>
+        {% endfor %}
+    </section>
+
+    <section id="section-assigned" class="my-trainings__section" aria-labelledby="assigned-enrollments-title">
+        <div class="section-header my-trainings__section-head">
+            <div class="my-trainings__section-heading">
+                <h2 id="assigned-enrollments-title" class="section-title my-trainings__heading">Назначенные мне заявки на тренировки</h2>
+                {% if assigned_enrollments %}
+                <span class="my-trainings__section-sub">Передано: {{ assigned_enrollments|length }}</span>
+                {% endif %}
+            </div>
+        </div>
+        {% if assigned_enrollments %}
+        <article class="card my-trainings-offer">
+            <div class="card-body my-trainings-offer__body">
+                <div class="my-trainings-offer__enrollments" data-enrollment-container>
+                    {% for e in assigned_enrollments %}
+                    {% include "training/_coach_enrollment_card.html" with e=e show_training_context=True %}
+                    {% endfor %}
+                    <p class="my-trainings__hint" data-filter-empty hidden>По выбранному фильтру назначенных заявок нет.</p>
+                </div>
+            </div>
+        </article>
+        {% else %}
+        <p class="my-trainings__hint">Назначенных заявок на тренировки других тренеров пока нет.</p>
+        {% endif %}
+    </section>
+
+    <section id="section-coach-profile" class="my-trainings__section" aria-labelledby="my-trainings-profile-title">
+        <div class="section-header my-trainings__section-head">
+            <div class="my-trainings__section-heading">
+                <h2 id="my-trainings-profile-title" class="section-title my-trainings__heading">Профиль тренера</h2>
+            </div>
+            <a href="{% url 'coach_profile_edit' %}" class="btn btn-outline my-trainings__btn">Редактировать профиль</a>
+        </div>
+        <article class="card my-trainings-offer my-trainings-profile">
+            <div class="card-body my-trainings-offer__body">
+                <header class="my-trainings-offer__head">
+                    <div class="my-trainings-profile__identity">
+                        {% with avatar=coach.photo_or_avatar %}
+                        {% if avatar %}
+                        {% media_img avatar "avatar" alt="" css_class="my-trainings-profile__avatar" width="56" height="56" %}
+                        {% else %}
+                        <span class="my-trainings-profile__avatar my-trainings-profile__avatar--placeholder" aria-hidden="true">{{ coach.name|first|upper }}</span>
+                        {% endif %}
+                        {% endwith %}
+                        <div class="my-trainings-offer__title-block">
+                            <div class="my-trainings-offer__badges">
+                                {% if coach.is_active %}
+                                <span class="my-trainings-pill my-trainings-pill--published">Опубликован</span>
+                                {% else %}
+                                <span class="my-trainings-pill my-trainings-pill--draft">Скрыт с сайта</span>
+                                {% endif %}
+                                {% for sport_label in coach.sports_display %}
+                                <span class="my-trainings-pill">{{ sport_label }}</span>
+                                {% endfor %}
+                            </div>
+                            <h3 class="my-trainings-offer__title">{{ coach.name }}</h3>
+                            <p class="my-trainings-offer__meta">
+                                {{ coach.city }}
+                                {% if coach.experience_years %} · Опыт: {{ coach.experience_years }} лет{% endif %}
+                                {% if coach.specialization %} · {{ coach.specialization }}{% endif %}
+                            </p>
+                        </div>
                     </div>
                     <div class="my-trainings-offer__actions">
                         {% if coach.is_active %}
@@ -47,112 +254,50 @@
             </div>
         </article>
     </section>
-
-    <section class="my-trainings__section" aria-labelledby="my-trainings-coach-title">
-        <div class="section-header my-trainings__section-head">
-            <h2 id="my-trainings-coach-title" class="section-title">Как тренер</h2>
-            <a href="{% url 'training_add' %}" class="btn btn-primary my-trainings__btn">Добавить тренировку</a>
-        </div>
-
-        {% for t in coach_trainings %}
-        <article class="card my-trainings-offer">
-            <div class="card-body my-trainings-offer__body">
-                <header class="my-trainings-offer__head">
-                    <div class="my-trainings-offer__title-block">
-                        <h3 class="my-trainings-offer__title">{{ t.title }}</h3>
-                        <p class="my-trainings-offer__meta">
-                            {% for sport_label in t.sports_display %}{{ sport_label }}{% if not forloop.last %} / {% endif %}{% endfor %}
-                            {% if t.training_types_display %} · {% for tt in t.training_types_display %}{{ tt }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
-                            · {{ t.city }}
-                            {% if t.price_display %} · {{ t.price_display }}{% endif %}
-                            {% if t.court_price_display %}
-                            <span class="my-trainings-offer__court-price">{{ t.court_price_display }}</span>
-                            {% endif %}
-                        </p>
-                    </div>
-                    <div class="my-trainings-offer__actions">
-                        <a href="{% url 'training_edit' pk=t.pk %}" class="btn btn-outline my-trainings__btn">Изменить</a>
-                        <a href="{% url 'training_detail' slug=t.slug %}" class="btn btn-outline my-trainings__btn">На сайт</a>
-                    </div>
-                </header>
-
-                <div class="my-trainings-offer__enrollments">
-                    <h4 class="my-trainings-offer__enrollments-title">Заявки ({{ t.enrollments.all|length }})</h4>
-                    {% for e in t.enrollments.all %}
-                    <div class="my-trainings-enrollment">
-                        <div class="my-trainings-enrollment__info">
-                            <a href="{% url 'enrollment_detail' pk=e.pk %}" class="my-trainings-enrollment__name">{{ e.get_display_name }}</a>
-                            <span class="my-trainings-enrollment__status my-trainings-enrollment__status--{{ e.status }}">{{ e.get_status_display }}</span>
-                        </div>
-                        <div class="my-trainings-enrollment__contacts">
-                            <a href="{% url 'enrollment_detail' pk=e.pk %}" class="btn btn-primary my-trainings__btn">Открыть заявку</a>
-                            {% if e.telegram_url %}
-                            <a href="{% url 'enrollment_contact' pk=e.pk method='telegram' %}" class="btn btn-outline my-trainings__btn messenger-btn" target="_blank" rel="noopener">
-                                <img src="{% static 'images/Telegram_logo.svg' %}" alt="" class="messenger-btn__icon" width="16" height="16">
-                                Telegram
-                            </a>
-                            {% endif %}
-                            {% if e.whatsapp_url %}
-                            <a href="{% url 'enrollment_contact' pk=e.pk method='whatsapp' %}" class="btn btn-outline my-trainings__btn messenger-btn" target="_blank" rel="noopener">
-                                <img src="{% static 'images/WhatsApp.svg' %}" alt="" class="messenger-btn__icon" width="16" height="16">
-                                WhatsApp
-                            </a>
-                            {% endif %}
-                            {% if e.email %}
-                            <a href="{% url 'enrollment_contact' pk=e.pk method='email' %}" class="btn btn-outline my-trainings__btn">
-                                Email
-                            </a>
-                            {% endif %}
-                        </div>
-                    </div>
-                    {% empty %}
-                    <p class="my-trainings__hint">Заявок пока нет.</p>
-                    {% endfor %}
-                </div>
-            </div>
-        </article>
-        {% empty %}
-        <p class="my-trainings__hint">У вас пока нет тренировок. <a href="{% url 'training_add' %}">Добавить</a>.</p>
-        {% endfor %}
-    </section>
-    <section class="my-trainings__section" aria-labelledby="assigned-enrollments-title">
-        <h2 id="assigned-enrollments-title" class="section-title my-trainings__section-title">Назначенные мне заявки на тренировки</h2>
-        {% for e in assigned_enrollments %}
-        <article class="card my-trainings-offer">
-            <div class="card-body my-trainings-offer__body">
-                <div class="my-trainings-enrollment">
-                    <div class="my-trainings-enrollment__info">
-                        <a href="{% url 'enrollment_detail' pk=e.pk %}" class="my-trainings-enrollment__name">{{ e.get_display_name }}</a>
-                        <span class="my-trainings-enrollment__status my-trainings-enrollment__status--{{ e.status }}">{{ e.get_status_display }}</span>
-                        <p class="my-trainings-enrollment__meta">{{ e.training.title }} · {{ e.training.city }} · Исходный тренер: {{ e.requested_coach_name|default:"Не указан" }}</p>
-                    </div>
-                    <div class="my-trainings-enrollment__contacts">
-                        <a href="{% url 'enrollment_detail' pk=e.pk %}" class="btn btn-primary my-trainings__btn">Открыть заявку</a>
-                    </div>
-                </div>
-            </div>
-        </article>
-        {% empty %}
-        <p class="my-trainings__hint">Назначенных заявок на тренировки других тренеров пока нет.</p>
-        {% endfor %}
-    </section>
     {% endif %}
 
-    <section class="my-trainings__section" aria-labelledby="my-trainings-requests-title">
-        <h2 id="my-trainings-requests-title" class="section-title my-trainings__section-title">Мои заявки на тренировки</h2>
+    <section id="section-my-requests" class="my-trainings__section" aria-labelledby="my-trainings-requests-title">
+        <div class="section-header my-trainings__section-head">
+            <div class="my-trainings__section-heading">
+                <h2 id="my-trainings-requests-title" class="section-title my-trainings__heading">Мои заявки на тренировки</h2>
+                {% if my_enrollments %}
+                <span class="my-trainings__section-sub">Записей: {{ my_enrollments|length }}</span>
+                {% endif %}
+            </div>
+        </div>
         {% if my_enrollments %}
         <div class="grid grid-3 my-trainings-requests">
             {% for e in my_enrollments %}
             <article class="card my-trainings-request">
                 <div class="card-body my-trainings-request__body">
+                    <div class="my-trainings-request__top">
+                        <span class="my-trainings-enrollment__status my-trainings-enrollment__status--{{ e.status }}">{{ e.get_status_display }}</span>
+                        <span class="my-trainings-enrollment__num">№{{ e.pk }}</span>
+                    </div>
                     <h3 class="my-trainings-request__title">{{ e.training.title }}</h3>
                     <p class="my-trainings-request__meta">
-                        {% for tt in e.training.training_types_display %}{{ tt }}{% if not forloop.last %}, {% endif %}{% endfor %}
-                        · {{ e.training.city }}
+                        {% if e.training.coach %}{{ e.training.coach.name }} · {% endif %}
+                        {% if e.training.training_types_display %}{{ e.training.training_types_display|join:", " }} · {% endif %}
+                        {{ e.training.city }}
                     </p>
-                    <p class="my-trainings-request__status-row">
-                        <span class="my-trainings-enrollment__status my-trainings-enrollment__status--{{ e.status }}">{{ e.get_status_display }}</span>
-                    </p>
+                    <dl class="my-trainings-request__dates">
+                        <div>
+                            <dt>Дата заявки</dt>
+                            <dd><time datetime="{{ e.created_at|date:'c' }}">{{ e.created_at|date:"d.m.Y H:i" }}</time></dd>
+                        </div>
+                        {% if e.contacted_at %}
+                        <div>
+                            <dt>Связались</dt>
+                            <dd><time datetime="{{ e.contacted_at|date:'c' }}">{{ e.contacted_at|date:"d.m.Y H:i" }}</time></dd>
+                        </div>
+                        {% endif %}
+                        {% if e.desired_court %}
+                        <div>
+                            <dt>Корт</dt>
+                            <dd>{{ e.desired_court.name }}</dd>
+                        </div>
+                        {% endif %}
+                    </dl>
                     <div class="my-trainings-request__actions">
                         <a href="{% url 'training_detail' slug=e.training.slug %}" class="btn btn-outline my-trainings__btn">Подробнее</a>
                         <form action="{% url 'enrollment_delete' pk=e.pk %}" method="post">
@@ -165,9 +310,12 @@
             {% endfor %}
         </div>
         {% else %}
-        <p class="my-trainings__hint">У вас нет заявок на тренировки. <a href="{% url 'training_list' %}">Выбрать тренировку</a>.</p>
+        <p class="my-trainings__hint">У вас нет собственных записей на тренировки к другим тренерам. <a href="{% url 'training_list' %}">Выбрать тренировку</a>.</p>
         {% endif %}
     </section>
-
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script defer src="{% static 'js/my_trainings.js' %}"></script>
 {% endblock %}

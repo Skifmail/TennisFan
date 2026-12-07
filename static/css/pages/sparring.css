@@ -1323,7 +1323,7 @@ img.player-avatar.sparring-card__avatar {
 
 .sparring-flag--junior {
     background: rgb(245 158 11 / 16%);
-    color: #b45309;
+    color: #fbbf24;
     border: 1px solid rgb(245 158 11 / 38%);
 }
 
@@ -1458,6 +1458,306 @@ img.player-avatar.sparring-card__avatar {
 .sparring-card--single,
 .sparring-card--mine {
     height: 100%;
+}
+
+/* ==========================================================================
+   Единая сетка карточек ленты спаррингов (одиночные, парные/командные, детские)
+   ========================================================================== */
+
+.sparring-card--feed > .card-body.sparring-card__inner {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1.125rem 1.25rem;
+    min-height: 0;
+    min-width: 0;
+}
+
+/* Верхняя строка: флаги слева + бейдж даты «ДОБАВЛЕН dd.mm.yyyy» строго в правом верхнем углу */
+.sparring-card__top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0.4rem 0.65rem;
+    min-width: 0;
+}
+
+.sparring-card--feed .sparring-card__flags {
+    min-width: 0;
+    margin: 0;
+    gap: 0.35rem;
+}
+
+.sparring-card--feed .sparring-flag {
+    max-width: 100%;
+}
+
+.sparring-card__added {
+    justify-self: end;
+    align-self: start;
+    display: inline-flex;
+    align-items: center;
+    padding: 0.22rem 0.55rem;
+    border-radius: 999px;
+    border: 1px solid rgb(255 255 255 / 14%);
+    background: rgb(255 255 255 / 5%);
+    color: var(--color-text-muted);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    line-height: 1.2;
+    text-transform: uppercase;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.sparring-card--new .sparring-card__added {
+    border-color: rgb(199 255 0 / 35%);
+    background: rgb(199 255 0 / 8%);
+    color: var(--color-text);
+}
+
+/* Блок участника / состава команд */
+.sparring-card__identity {
+    min-width: 0;
+}
+
+.sparring-card__identity--person {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 48px;
+}
+
+.sparring-card__avatar-link {
+    display: inline-flex;
+    flex-shrink: 0;
+    border-radius: 50%;
+}
+
+.sparring-card__identity-meta {
+    min-width: 0;
+}
+
+.sparring-card--feed .sparring-card__headline {
+    margin: 0;
+    min-width: 0;
+}
+
+.sparring-card--feed .sparring-card__headline .player-name,
+.sparring-card--feed .sparring-card__junior-name {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.sparring-card__junior-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    border: 1px solid rgb(245 158 11 / 42%);
+    background: rgb(245 158 11 / 16%);
+    color: #fbbf24;
+    font-family: var(--font-heading);
+    font-size: 1.125rem;
+    font-weight: 700;
+    line-height: 1;
+    flex-shrink: 0;
+}
+
+/* Ростер парных и командных карточек */
+.sparring-card--pair .sparring-card__roster {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0;
+    padding: 0.65rem 0.75rem;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--color-border-light);
+    background: rgb(255 255 255 / 3%);
+}
+
+.sparring-card--pair .sparring-card__team-label {
+    margin: 0 0 0.35rem;
+    font-size: 0.6875rem;
+    letter-spacing: 0.05em;
+    color: var(--color-text-muted);
+}
+
+.sparring-card--pair .sparring-card__roster-vs {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid rgb(166 130 74 / 32%);
+    background: rgb(166 130 74 / 12%);
+    color: var(--color-primary);
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.sparring-card--pair .sparring-card__member {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem 0.5rem;
+}
+
+.sparring-card--pair .sparring-card__member-link {
+    flex: 1 1 7.5rem;
+    min-width: 0;
+}
+
+.sparring-card--pair .sparring-card__member .direct-message-action {
+    flex: 0 0 auto;
+    display: inline-flex;
+}
+
+.sparring-card--pair .sparring-card__member .direct-message-action .btn {
+    min-height: 28px;
+    padding: 0.2rem 0.55rem;
+    font-size: 0.72rem;
+    line-height: 1.2;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.sparring-card--pair .sparring-card__member--empty {
+    padding: 0.25rem 0;
+}
+
+/* Полноширинная полоса характеристик */
+.sparring-card--feed .sparring-card__chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    margin: 0;
+    min-width: 0;
+}
+
+/* Гибкая средняя зона: описание + детали без лишних разрывов */
+.sparring-card__body {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.sparring-card--feed .sparring-card__desc {
+    margin: 0;
+}
+
+.sparring-card--feed .sparring-card__details {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 0;
+    padding-left: 0.65rem;
+    border-left: 2px solid rgb(166 130 74 / 30%);
+}
+
+.sparring-card--feed .sparring-card__detail-line {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+/* Нижняя прижатая к краю зона действий и статуса */
+.sparring-card__footer {
+    margin-top: auto;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--color-border-light);
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    min-width: 0;
+}
+
+.sparring-card--feed .sparring-card__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--spacing-xs);
+    align-items: stretch;
+    justify-content: stretch;
+    width: 100%;
+}
+
+.sparring-card--feed .sparring-card__actions > *,
+.sparring-card--feed .sparring-card__actions .direct-message-action {
+    display: flex;
+    min-width: 0;
+    width: 100%;
+}
+
+.sparring-card--feed .sparring-card__actions > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+}
+
+.sparring-card--feed .sparring-card__actions .btn {
+    flex: 1 1 auto;
+    width: 100%;
+    height: auto;
+    min-width: 0;
+    min-height: 44px;
+    max-height: none;
+    padding: 6px 10px;
+    font-size: max(var(--font-size-xs), 12px);
+    line-height: 1.25;
+    white-space: normal;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+}
+
+.sparring-card--feed .sparring-card__actions .btn:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.sparring-card--feed .sparring-card__contact-panel {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+    gap: var(--spacing-sm);
+}
+
+@media (width <= 520px) {
+    .sparring-card--feed > .card-body.sparring-card__inner {
+        padding: 1rem;
+    }
+
+    .sparring-card--pair .sparring-card__roster {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.5rem;
+    }
+
+    .sparring-card--pair .sparring-card__roster-vs {
+        justify-self: start;
+    }
+}
+
+@media (width <= 360px) {
+    .sparring-card__top {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .sparring-card__added {
+        order: -1;
+        justify-self: end;
+    }
 }
 
 /* ==========================================================================

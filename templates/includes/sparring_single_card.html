@@ -1,92 +1,102 @@
 {% load skill_tags %}
-        <div class="card sparring-card sparring-card--single{% if entry.is_new %} sparring-card--new{% endif %}" id="sparring-{{ req.pk }}">
-            <div class="card-body sparring-card__inner">
-                <div class="sparring-card__flags">
-                    {% if entry.is_new %}
-                    <span class="sparring-flag sparring-flag--new">НОВЫЙ</span>
-                    {% endif %}
-                    <span class="sparring-flag sparring-flag--type">Одиночный 1×1</span>
-                    <span class="sparring-flag sparring-flag--recruiting">Идёт набор</span>
-                    <span class="sparring-flag sparring-flag--gender">{{ req.get_preferred_gender_display }}</span>
-                    {% if req.is_friendly %}
-                    <span class="sparring-flag sparring-flag--friendly" title="Результат не влияет на рейтинг">Дружеский</span>
-                    {% endif %}
-                    {% if req.has_responses %}
-                    <span class="sparring-flag sparring-flag--responses">Есть отклики</span>
-                    {% endif %}
-                </div>
-                <div class="sparring-card__layout">
-                    <div class="sparring-card__col sparring-card__col--avatar">
-                        <a href="{% url 'profile' pk=req.player.pk %}" aria-label="Профиль игрока {{ req.player }}">
-                            {% include 'includes/avatar.html' with avatar=req.player.avatar class="player-avatar sparring-card__avatar" %}
-                        </a>
-                    </div>
-                    <div class="sparring-card__col sparring-card__col--main">
-                        <div class="sparring-card__headline player-name-block">
-                            <a href="{% url 'profile' pk=req.player.pk %}" class="player-name">{{ req.player }}</a>
-                            {% include 'includes/subscription_badge.html' with tier=req.player.paid_subscription_tier %}
-                        </div>
-                        <div class="sparring-card__chips">
-                            {% if not entry.is_local and entry.distance_km != None %}
-                            <span class="sparring-card__distance">≈ {{ entry.distance_km|floatformat:0 }} км от вас</span>
-                            {% endif %}
-                            <span class="player-category sparring-card__chip">{{ req.player.get_skill_level_display }}</span>
-                            <span class="player-category sparring-card__chip sparring-card__chip--muted" title="Уровень силы (NTRP)">Сила {{ req.player.ntrp_level|floatformat:2 }}</span>
-                            <span class="player-category sparring-card__chip sparring-card__chip--muted" title="Рейтинг FAN">Рейтинг {{ req.player.total_points|floatformat:0 }}</span>
-                            {% if req.desired_category %}
-                            <span class="sparring-desired-category">Партнёр: {{ req.desired_categories_display }}</span>
-                            {% endif %}
-                            <span class="player-category sparring-card__chip sparring-card__chip--muted">{{ req.city }}</span>
-                        </div>
-                        <p class="sparring-card__desc text-secondary">{{ req.description }}</p>
-                        <div class="sparring-card__details">
-                            {% if req.preferred_days or req.preferred_time %}
-                            <span class="sparring-card__detail-line">
-                                {% if req.preferred_days %}{{ req.preferred_days }}{% endif %}
-                                {% if req.preferred_time %} · {{ req.preferred_time }}{% endif %}
-                            </span>
-                            {% endif %}
-                            {% if req.preferred_location %}
-                            <span class="sparring-card__detail-line">📍 {{ req.preferred_location }}</span>
-                            {% endif %}
-                            {% if req.desired_partner_age_min or req.desired_partner_age_max %}
-                            <span class="sparring-card__detail-line">
-                                Возраст партнёра:
-                                {% if req.desired_partner_age_min and req.desired_partner_age_max %}
-                                    {{ req.desired_partner_age_min }}–{{ req.desired_partner_age_max }} {{ req.desired_partner_age_max|years_suffix }}
-                                {% elif req.desired_partner_age_min %}
-                                    от {{ req.desired_partner_age_min }} {{ req.desired_partner_age_min|years_suffix }}
-                                {% elif req.desired_partner_age_max %}
-                                    до {{ req.desired_partner_age_max }} {{ req.desired_partner_age_max|years_suffix }}
-                                {% endif %}
-                            </span>
-                            {% endif %}
-                        </div>
-                    </div>
-                    <div class="sparring-card__col sparring-card__col--cta">
-                        <div class="sparring-card__actions">
-                            <a href="{% url 'profile' pk=req.player.pk %}" class="btn btn-outline btn-sm sparring-card__btn" title="Посмотреть матчи и статистику игрока">Профиль игрока</a>
-                            {% if user.is_authenticated and user.is_active and user.pk != req.player.user_id and req.player.user.is_active %}
-                            {% include 'includes/direct_message_button.html' with target_player=req.player compact=True button_label='Написать в чат' %}
-                            {% endif %}
-                            {% if user.is_authenticated and user.player.pk == req.player_id %}
-                            <a href="{% url 'sparring_edit' req.pk %}" class="btn btn-outline btn-sm sparring-card__btn">Редактировать</a>
-                            <a href="{% url 'sparring_my_requests' %}" class="btn btn-outline btn-sm sparring-card__btn">Мои заявки</a>
-                            {% elif entry.can_view_author_contacts or entry.has_pending_response or has_sparring_access %}
-                            <button type="button" class="btn btn-primary btn-sm sparring-card__btn sparring-respond-btn" data-respond-url="{% url 'sparring_respond' req.pk %}" aria-describedby="sparring-contact-status-{{ req.pk }}" data-id="{{ req.pk }}"{% if entry.can_view_author_contacts or entry.has_pending_response %} disabled{% endif %}>
-                                {% if entry.viewer_response.status == 'accepted' %}Матч создан{% elif entry.has_pending_response %}Отклик отправлен{% elif entry.viewer_response.status == 'rejected' or entry.viewer_response.status == 'expired' %}Откликнуться снова{% else %}Откликнуться{% endif %}
-                            </button>
-                            {% else %}
-                            <a href="{% url 'pricing' %}" class="btn btn-outline btn-sm sparring-card__btn sparring-btn--locked" title="Оформите подписку, чтобы откликаться на заявки">Нужна подписка</a>
-                            {% endif %}
-                        </div>
-                    </div>
-                </div>
-                {% if not user.is_authenticated or user.player.pk != req.player_id %}
-                <div class="sparring-card__contact-panel">
-                    <p class="sparring-card__contact-status" id="sparring-contact-status-{{ req.pk }}" role="status" aria-atomic="true">{% if entry.viewer_response.status == 'accepted' %}Ваш отклик принят, матч создан. Контакты автора открыты.{% elif entry.has_pending_response %}Отклик отправлен. Контакты автора откроются после создания матча.{% if req.confirmation_hours_left %} Автор должен ответить в течение {{ req.confirmation_hours_left }} ч, иначе матч создастся автоматически.{% endif %}{% elif entry.viewer_response.status == 'rejected' %}Ваш отклик отклонён. Чтобы откликнуться снова, нажмите кнопку.{% elif entry.viewer_response.status == 'expired' %}Срок отклика истёк. Откликнитесь снова, чтобы участвовать.{% else %}Чтобы увидеть контакты автора, нужно создать матч: отправьте отклик и дождитесь подтверждения.{% endif %}</p>
-                    <div class="sparring-card__author-contacts" data-author-contacts>{% if entry.can_view_author_contacts %}{% include 'sparring/_author_contacts.html' with contacts=entry.author_contacts only %}{% endif %}</div>
-                </div>
+<article class="card sparring-card sparring-card--feed sparring-card--single{% if entry.is_new %} sparring-card--new{% endif %}" id="sparring-{{ req.pk }}">
+    <div class="card-body sparring-card__inner">
+        <div class="sparring-card__top">
+            <div class="sparring-card__flags">
+                {% if entry.is_new %}
+                <span class="sparring-flag sparring-flag--new">НОВЫЙ</span>
+                {% endif %}
+                <span class="sparring-flag sparring-flag--type">Одиночный 1×1</span>
+                <span class="sparring-flag sparring-flag--recruiting">Идёт набор</span>
+                <span class="sparring-flag sparring-flag--gender">{{ req.get_preferred_gender_display }}</span>
+                {% if req.is_friendly %}
+                <span class="sparring-flag sparring-flag--friendly" title="Результат не влияет на рейтинг">Дружеский</span>
+                {% endif %}
+                {% if req.has_responses %}
+                <span class="sparring-flag sparring-flag--responses">Есть отклики</span>
                 {% endif %}
             </div>
+            <time class="sparring-card__added" datetime="{{ req.created_at|date:'Y-m-d' }}">ДОБАВЛЕН {{ req.created_at|date:"d.m.Y" }}</time>
         </div>
+        <div class="sparring-card__identity sparring-card__identity--person">
+            <a href="{% url 'profile' pk=req.player.pk %}" class="sparring-card__avatar-link" aria-label="Профиль игрока {{ req.player }}">
+                {% include 'includes/avatar.html' with avatar=req.player.avatar class="player-avatar sparring-card__avatar" %}
+            </a>
+            <div class="sparring-card__identity-meta">
+                <div class="sparring-card__headline player-name-block">
+                    <a href="{% url 'profile' pk=req.player.pk %}" class="player-name">{{ req.player }}</a>
+                    {% include 'includes/subscription_badge.html' with tier=req.player.paid_subscription_tier %}
+                </div>
+            </div>
+        </div>
+        <div class="sparring-card__chips">
+            {% if not entry.is_local and entry.distance_km != None %}
+            <span class="sparring-card__distance">≈ {{ entry.distance_km|floatformat:0 }} км от вас</span>
+            {% endif %}
+            <span class="player-category sparring-card__chip">{{ req.player.get_skill_level_display }}</span>
+            <span class="player-category sparring-card__chip sparring-card__chip--muted" title="Уровень силы (NTRP)">Сила {{ req.player.ntrp_level|floatformat:2 }}</span>
+            <span class="player-category sparring-card__chip sparring-card__chip--muted" title="Рейтинг FAN">Рейтинг {{ req.player.total_points|floatformat:0 }}</span>
+            {% if req.desired_category %}
+            <span class="sparring-desired-category">Партнёр: {{ req.desired_categories_display }}</span>
+            {% endif %}
+            <span class="player-category sparring-card__chip sparring-card__chip--muted">{{ req.city }}</span>
+        </div>
+        <div class="sparring-card__body">
+            {% if req.description %}
+            <p class="sparring-card__desc text-secondary">{{ req.description }}</p>
+            {% endif %}
+            {% if req.preferred_days or req.preferred_time or req.preferred_location or req.desired_partner_age_min or req.desired_partner_age_max %}
+            <div class="sparring-card__details">
+                {% if req.preferred_days or req.preferred_time %}
+                <span class="sparring-card__detail-line">
+                    {% if req.preferred_days %}{{ req.preferred_days }}{% endif %}{% if req.preferred_days and req.preferred_time %} · {% endif %}{% if req.preferred_time %}{{ req.preferred_time }}{% endif %}
+                </span>
+                {% endif %}
+                {% if req.preferred_location %}
+                <span class="sparring-card__detail-line">📍 {{ req.preferred_location }}</span>
+                {% endif %}
+                {% if req.desired_partner_age_min or req.desired_partner_age_max %}
+                <span class="sparring-card__detail-line">
+                    Возраст партнёра:
+                    {% if req.desired_partner_age_min and req.desired_partner_age_max %}
+                        {{ req.desired_partner_age_min }}–{{ req.desired_partner_age_max }} {{ req.desired_partner_age_max|years_suffix }}
+                    {% elif req.desired_partner_age_min %}
+                        от {{ req.desired_partner_age_min }} {{ req.desired_partner_age_min|years_suffix }}
+                    {% elif req.desired_partner_age_max %}
+                        до {{ req.desired_partner_age_max }} {{ req.desired_partner_age_max|years_suffix }}
+                    {% endif %}
+                </span>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+        <div class="sparring-card__footer">
+            <div class="sparring-card__actions">
+                <a href="{% url 'profile' pk=req.player.pk %}" class="btn btn-outline btn-sm sparring-card__btn" title="Посмотреть матчи и статистику игрока">Профиль игрока</a>
+                {% if user.is_authenticated and user.is_active and user.pk != req.player.user_id and req.player.user.is_active %}
+                {% include 'includes/direct_message_button.html' with target_player=req.player compact=True button_label='Написать в чат' %}
+                {% endif %}
+                {% if user.is_authenticated and user.player.pk == req.player_id %}
+                <a href="{% url 'sparring_edit' req.pk %}" class="btn btn-outline btn-sm sparring-card__btn">Редактировать</a>
+                <a href="{% url 'sparring_my_requests' %}" class="btn btn-outline btn-sm sparring-card__btn">Мои заявки</a>
+                {% elif entry.can_view_author_contacts or entry.has_pending_response or has_sparring_access %}
+                <button type="button" class="btn btn-primary btn-sm sparring-card__btn sparring-respond-btn" data-respond-url="{% url 'sparring_respond' req.pk %}" aria-describedby="sparring-contact-status-{{ req.pk }}" data-id="{{ req.pk }}"{% if entry.can_view_author_contacts or entry.has_pending_response %} disabled{% endif %}>
+                    {% if entry.viewer_response.status == 'accepted' %}Матч создан{% elif entry.has_pending_response %}Отклик отправлен{% elif entry.viewer_response.status == 'rejected' or entry.viewer_response.status == 'expired' %}Откликнуться снова{% else %}Откликнуться{% endif %}
+                </button>
+                {% else %}
+                <a href="{% url 'pricing' %}" class="btn btn-outline btn-sm sparring-card__btn sparring-btn--locked" title="Оформите подписку, чтобы откликаться на заявки">Нужна подписка</a>
+                {% endif %}
+            </div>
+            {% if not user.is_authenticated or user.player.pk != req.player_id %}
+            <div class="sparring-card__contact-panel">
+                <p class="sparring-card__contact-status" id="sparring-contact-status-{{ req.pk }}" role="status" aria-atomic="true">{% if entry.viewer_response.status == 'accepted' %}Ваш отклик принят, матч создан. Контакты автора открыты.{% elif entry.has_pending_response %}Отклик отправлен. Контакты автора откроются после создания матча.{% if req.confirmation_hours_left %} Автор должен ответить в течение {{ req.confirmation_hours_left }} ч, иначе матч создастся автоматически.{% endif %}{% elif entry.viewer_response.status == 'rejected' %}Ваш отклик отклонён. Чтобы откликнуться снова, нажмите кнопку.{% elif entry.viewer_response.status == 'expired' %}Срок отклика истёк. Откликнитесь снова, чтобы участвовать.{% else %}Чтобы увидеть контакты автора, нужно создать матч: отправьте отклик и дождитесь подтверждения.{% endif %}</p>
+                <div class="sparring-card__author-contacts" data-author-contacts>{% if entry.can_view_author_contacts %}{% include 'sparring/_author_contacts.html' with contacts=entry.author_contacts only %}{% endif %}</div>
+            </div>
+            {% else %}
+            <div class="sparring-card__contact-panel">
+                <p class="sparring-card__contact-status">Это ваша заявка. Отклики и управление доступны в разделе «Мои заявки».</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</article>

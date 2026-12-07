@@ -505,3 +505,40 @@ def test_feed_full_list_highlights_only_recent_entries(
     html = response.content.decode()
     assert "catalog-new-banner" not in html
     assert html.count("sparring-flag--new") == 1
+
+
+def test_feed_cards_share_unified_layout_and_show_added_date_badge(
+    client: Client,
+    viewer: Player,
+) -> None:
+    """Карточки всех форматов используют единую сетку и показывают бейдж «ДОБАВЛЕН dd.mm.yyyy»."""
+    single_dt = timezone.make_aware(
+        timezone.datetime(2026, 3, 14, 10, 0, 0),
+        timezone.get_current_timezone(),
+    )
+    pair_dt = timezone.make_aware(
+        timezone.datetime(2026, 4, 5, 12, 0, 0),
+        timezone.get_current_timezone(),
+    )
+    junior_dt = timezone.make_aware(
+        timezone.datetime(2026, 5, 21, 15, 30, 0),
+        timezone.get_current_timezone(),
+    )
+
+    single = _single(viewer, viewer.city, description="Одиночная заявка")
+    SparringRequest.objects.filter(pk=single.pk).update(created_at=single_dt)
+    pair = _double(viewer, viewer.city, team=True)
+    DoublesMatchRequest.objects.filter(pk=pair.pk).update(created_at=pair_dt)
+    junior = _junior(viewer.user, viewer.city)
+    JuniorSparringRequest.objects.filter(pk=junior.pk).update(created_at=junior_dt)
+
+    response = client.get(reverse("sparring_list"), secure=True)
+
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert html.count("sparring-card--feed") == 3
+    assert html.count("sparring-card__top") == 3
+    assert html.count("sparring-card__footer") == 3
+    assert "ДОБАВЛЕН 14.03.2026" in html
+    assert "ДОБАВЛЕН 05.04.2026" in html
+    assert "ДОБАВЛЕН 21.05.2026" in html

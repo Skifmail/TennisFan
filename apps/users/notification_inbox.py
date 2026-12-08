@@ -7,11 +7,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from apps.tournaments.postpayment import phone_to_tel_href
 from apps.users.models import Notification
 
 _CALLBACK_PHONE_RE = re.compile(r"Тел\.:\s*([+\d][\d\s\-()]{6,22})")
+_INBOX_SELF_PATH = "/users/notifications"
 
 KIND_LABELS: dict[str, str] = {
     "sparring": "Спарринг",
@@ -108,6 +110,23 @@ def notification_action_label(kind: str) -> str:
     return "Перейти"
 
 
+def _is_self_inbox_url(url: str) -> bool:
+    """Проверить, ведёт ли ссылка на саму страницу ленты уведомлений.
+
+    Args:
+        url: Проверенная ссылка уведомления.
+
+    Returns:
+        bool: True, если переход откроет текущую страницу ``/users/notifications/``.
+    """
+    parsed = urlsplit(url)
+    return (
+        parsed.path.rstrip("/") == _INBOX_SELF_PATH
+        and not parsed.query
+        and not parsed.fragment
+    )
+
+
 def safe_notification_url(url: str) -> str:
     """Оставить только относительный путь или обычную http(s)-ссылку.
 
@@ -119,10 +138,10 @@ def safe_notification_url(url: str) -> str:
     """
     cleaned = url.strip()
     if cleaned.startswith("/") and not cleaned.startswith("//"):
-        return cleaned
+        return "" if _is_self_inbox_url(cleaned) else cleaned
     lowered = cleaned.casefold()
     if lowered.startswith("https://") or lowered.startswith("http://"):
-        return cleaned
+        return "" if _is_self_inbox_url(cleaned) else cleaned
     return ""
 
 

@@ -11,6 +11,7 @@ from typing import Any, cast
 
 from django.conf import settings
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils.html import escape, strip_tags
 
 from apps.notifications.infrastructure.email import EventEmail as EmailMultiAlternatives
@@ -80,6 +81,14 @@ def _should_send_telegram(
     )
 
 
+def _safe_club_reverse(view_name: str, **kwargs: Any) -> str:
+    """Возвращает относительный URL клубного раздела либо пустую строку."""
+    try:
+        return str(reverse(view_name, kwargs=kwargs or None))
+    except Exception:
+        return ""
+
+
 def _send_club_email(
     subject: str,
     template_name: str,
@@ -88,6 +97,8 @@ def _send_club_email(
     *,
     event_key: str,
     email_allowed: bool = True,
+    notification_url: str = "",
+    notification_message: str = "",
 ) -> bool:
     """
     Отправляет HTML-письмо клубного раздела.
@@ -99,6 +110,8 @@ def _send_club_email(
         recipient_email: email получателя.
         event_key: Явный ключ события.
         email_allowed: Прежнее ограничение клубного email.
+        notification_url: Относительный адрес раздела для ЛК и push.
+        notification_message: Текст уведомления для ЛК и push.
 
     Returns:
         True при успешной отправке.
@@ -113,6 +126,8 @@ def _send_club_email(
             to=[recipient_email],
             event_key=event_key,
             delivery_allowed=email_allowed,
+            notification_url=notification_url,
+            notification_message=notification_message,
         )
         msg.attach_alternative(html_body, "text/html")
         msg.outbound_category = "clubs"
@@ -200,6 +215,8 @@ def send_club_invite_email(
             },
             recipient_email=player_email,
             event_key="club.invited",
+            notification_url=_safe_club_reverse("clubs:invitations_list"),
+            notification_message=f"Приглашение в клуб «{club.name}».",
         )
     except Exception:
         logger.exception("send_club_invite_email failed | club=%s", club.pk)
@@ -247,6 +264,11 @@ def send_fee_reminder_notifications(
                 recipient_email=member.user.email,
                 event_key="club.fee_reminder",
                 email_allowed=bool(_should_send_email(config, ms)),
+                notification_url=_safe_club_reverse("clubs:my_fees"),
+                notification_message=(
+                    f"Напоминание о взносе в клуб «{club.name}»: "
+                    f"{amount} ₽ ({period_label}), осталось {days_left} дн."
+                ),
             )
         except Exception:
             logger.exception("send_fee_reminder email failed | member=%s", member.pk)
@@ -306,6 +328,11 @@ def send_fee_overdue_notifications(
                 recipient_email=member.user.email,
                 event_key="club.fee_overdue",
                 email_allowed=bool(_should_send_email(config, ms)),
+                notification_url=_safe_club_reverse("clubs:my_fees"),
+                notification_message=(
+                    f"Просрочка взноса в клубе «{club.name}»: "
+                    f"{amount} ₽ ({period_label})."
+                ),
             )
         except Exception:
             logger.exception("send_fee_overdue email failed | member=%s", member.pk)
@@ -359,6 +386,10 @@ def send_fee_paid_notification(
                 recipient_email=member.user.email,
                 event_key="club.fee_paid",
                 email_allowed=bool(_should_send_email(config, ms)),
+                notification_url=_safe_club_reverse("clubs:my_fees"),
+                notification_message=(
+                    f"Взнос в клуб «{club.name}» оплачен: {amount} ₽ ({period_label})."
+                ),
             )
         except Exception:
             logger.exception("send_fee_paid email failed | member=%s", member.pk)
@@ -417,6 +448,12 @@ def send_subscription_expiring_notifications(
                     recipient_email=admin_member.user.email,
                     event_key="club.subscription_expiring",
                     email_allowed=bool(_should_send_email(config, ms)),
+                    notification_url=_safe_club_reverse(
+                        "clubs:subscription", slug=club.slug
+                    ),
+                    notification_message=(
+                        f"Подписка клуба «{club.name}» истекает через {days_left} дн."
+                    ),
                 )
             except Exception:
                 logger.exception(
@@ -479,6 +516,12 @@ def send_new_member_notification(
                     recipient_email=admin_member.user.email,
                     event_key="club.new_member",
                     email_allowed=bool(_should_send_email(config, ms)),
+                    notification_url=_safe_club_reverse(
+                        "clubs:members_list", slug=club.slug
+                    ),
+                    notification_message=(
+                        f"Новый участник клуба «{club.name}»: {member_name}."
+                    ),
                 )
             except Exception:
                 logger.exception(
@@ -604,6 +647,13 @@ def send_debtors_summary(
                     recipient_email=admin_member.user.email,
                     event_key="club.debtors",
                     email_allowed=bool(_should_send_email(config, ms)),
+                    notification_url=_safe_club_reverse(
+                        "clubs:fees_payments", slug=club.slug
+                    ),
+                    notification_message=(
+                        f"Сводка должников клуба «{club.name}» ({period_label}): "
+                        f"не оплатили {len(debtors)} чел."
+                    ),
                 )
             except Exception:
                 logger.exception(
@@ -670,6 +720,13 @@ def send_tournament_reminder(
                 recipient_email=member.user.email,
                 event_key="club.tournament_reminder",
                 email_allowed=bool(_should_send_email(config, ms)),
+                notification_url=(
+                    tournament_url or _safe_club_reverse("clubs:my_tournaments")
+                ),
+                notification_message=(
+                    f"Напоминание о клубном турнире «{tournament_name}»: "
+                    f"начало {start_info}."
+                ),
             )
         except Exception:
             logger.exception(
@@ -700,6 +757,25 @@ def _get_club_managers_and_admins(club: Club) -> list[ClubMember]:
     )
 
 
+def _club_tournament_manage_path(tournament) -> str:
+    """Относительный путь редактирования клубного турнира.
+
+    Args:
+        tournament: Модель Tournament с привязанным клубом.
+
+    Returns:
+        str: Относительный путь или пустая строка.
+    """
+    club = getattr(tournament, "club", None)
+    if club is None or not getattr(tournament, "pk", None):
+        return ""
+    return _safe_club_reverse(
+        "clubs:tournament_edit",
+        slug=club.slug,
+        tournament_id=tournament.pk,
+    )
+
+
 def _club_tournament_manage_url(tournament) -> str:
     """Абсолютный URL редактирования клубного турнира.
 
@@ -709,20 +785,8 @@ def _club_tournament_manage_url(tournament) -> str:
     Returns:
         str: Абсолютный URL или пустая строка.
     """
-    from django.conf import settings
-    from django.urls import reverse
-
-    club = getattr(tournament, "club", None)
-    if club is None or not getattr(tournament, "pk", None):
-        return ""
-    try:
-        path = str(
-            reverse(
-                "clubs:tournament_edit",
-                kwargs={"slug": club.slug, "tournament_id": tournament.pk},
-            )
-        )
-    except Exception:
+    path = _club_tournament_manage_path(tournament)
+    if not path:
         return ""
     base = (getattr(settings, "SITE_URL", None) or "").rstrip("/")
     if not base:
@@ -756,6 +820,7 @@ def send_tournament_min_fill_to_club(tournament) -> None:
         label = "участников"
 
     max_str = str(max_required) if max_required is not None else "—"
+    manage_path = _club_tournament_manage_path(tournament)
     manage_url = _club_tournament_manage_url(tournament)
     tournament_name = getattr(tournament, "name", "") or "—"
 
@@ -785,6 +850,11 @@ def send_tournament_min_fill_to_club(tournament) -> None:
                     event_key="club.tournament_min_fill",
                     email_allowed=bool(
                         _should_send_email(config, ms) and member.user.email
+                    ),
+                    notification_url=manage_path,
+                    notification_message=(
+                        f"В клубном турнире «{tournament_name}» набран минимальный "
+                        f"состав ({current} {label})."
                     ),
                 )
             except Exception:
@@ -839,6 +909,7 @@ def send_tournament_insufficient_to_club(tournament) -> None:
 
     deadline = getattr(tournament, "registration_deadline", None)
     deadline_str = deadline.strftime("%d.%m.%Y %H:%M") if deadline else "—"
+    manage_path = _club_tournament_manage_path(tournament)
     manage_url = _club_tournament_manage_url(tournament)
     tournament_name = getattr(tournament, "name", "") or "—"
 
@@ -868,6 +939,11 @@ def send_tournament_insufficient_to_club(tournament) -> None:
                     event_key="club.tournament_insufficient",
                     email_allowed=bool(
                         _should_send_email(config, ms) and member.user.email
+                    ),
+                    notification_url=manage_path,
+                    notification_message=(
+                        f"Недобор в клубном турнире «{tournament_name}» "
+                        f"({current} из {min_required} {label}). Продлите дедлайн."
                     ),
                 )
             except Exception:
@@ -919,6 +995,7 @@ def send_tournament_auto_cancelled_to_club(tournament) -> None:
         min_required = getattr(tournament, "min_participants", None) or 0
         label = "участников"
 
+    manage_path = _club_tournament_manage_path(tournament)
     manage_url = _club_tournament_manage_url(tournament)
     tournament_name = getattr(tournament, "name", "") or "—"
 
@@ -944,6 +1021,10 @@ def send_tournament_auto_cancelled_to_club(tournament) -> None:
                     event_key="club.tournament_cancelled",
                     email_allowed=bool(
                         _should_send_email(config, ms) and member.user.email
+                    ),
+                    notification_url=manage_path,
+                    notification_message=(
+                        f"Клубный турнир «{tournament_name}» отменён из-за недобора."
                     ),
                 )
             except Exception:

@@ -42,6 +42,13 @@ class SafeNotificationUrlTestCase(TestCase):
         self.assertEqual(safe_notification_url("javascript:alert(1)"), "")
         self.assertEqual(safe_notification_url("//evil.example/phish"), "")
 
+    def test_drops_self_inbox_url(self) -> None:
+        self.assertEqual(safe_notification_url("/users/notifications/"), "")
+        self.assertEqual(
+            safe_notification_url("https://tennisfan.ru/users/notifications/"),
+            "",
+        )
+
 
 class NotificationsPageTestCase(TestCase):
     """Страница помечает прочитанным и показывает новую запись в этой отрисовке."""
@@ -68,6 +75,19 @@ class NotificationsPageTestCase(TestCase):
         self.assertContains(response, note.message)
         note.refresh_from_db()
         self.assertTrue(note.is_read)
+
+    def test_self_link_hides_go_button(self) -> None:
+        Notification.objects.create(
+            user=self.user,
+            message="Пароль изменён. Подробности доступны в личном кабинете.",
+            url="/users/notifications/",
+            is_read=False,
+        )
+
+        response = self.client.get(reverse("notifications"), follow=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "inbox-card__go")
 
     def test_empty_state(self) -> None:
         response = self.client.get(reverse("notifications"), follow=True)

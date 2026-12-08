@@ -15,10 +15,13 @@ from django.db.models import QuerySet
 from django.urls import NoReverseMatch, reverse
 
 from apps.core.activity import (
+    actor_verb,
     doubles_sparring_noun,
+    inflect_activity_description,
     log_activity,
     normalize_event_type,
     player_user,
+    resolve_actor_gender,
 )
 from apps.core.models import PlatformActivityEvent
 
@@ -68,6 +71,7 @@ class Command(BaseCommand):
         self._backfill_photos()
         self._backfill_fancoin()
         self._backfill_subscription_cancellations()
+        self._sync_gender_descriptions()
         created_after = PlatformActivityEvent.objects.count()
         self.stdout.write(
             self.style.SUCCESS(
@@ -86,10 +90,16 @@ class Command(BaseCommand):
             user = player_user(player)
             if user is None:
                 continue
+            registered_verb = actor_verb(
+                user,
+                "Зарегистрировался",
+                "Зарегистрировалась",
+                player=player,
+            )
             log_activity(
                 event_type=EventType.REGISTRATION,
                 actor=user,
-                description="Зарегистрировался на платформе",
+                description=f"{registered_verb} на платформе",
                 target_url=_safe_reverse("admin:users_user_change", object_id=user.pk),
                 dedupe_key=f"player:{player.pk}",
                 created_at=getattr(player, "created_at", None),
@@ -138,13 +148,20 @@ class Command(BaseCommand):
         for proposal in proposals.iterator():
             match = proposal.match
             match_url = _safe_reverse("match_detail", pk=match.pk) if match else ""
+            proposer_user = player_user(proposal.proposer)
+            proposed_verb = actor_verb(
+                proposer_user,
+                "Внёс",
+                "Внесла",
+                player=proposal.proposer,
+            )
             log_activity(
                 event_type=EventType.MATCH_RESULT_PROPOSED,
-                actor=player_user(proposal.proposer),
+                actor=proposer_user,
                 description=(
-                    f"Внёс результат матча: {match}"
+                    f"{proposed_verb} результат матча: {match}"
                     if match
-                    else "Внёс результат матча"
+                    else f"{proposed_verb} результат матча"
                 ),
                 target_url=match_url,
                 dedupe_key=f"proposal_made:{proposal.pk}",
@@ -153,10 +170,11 @@ class Command(BaseCommand):
             made += 1
             if proposal.status == Match.ProposalStatus.ACCEPTED:
                 confirmer = None
+                confirmer_player = None
                 try:
                     proposer_user_id = getattr(proposal.proposer, "user_id", None)
                     others = [
-                        p.user
+                        p
                         for p in get_match_participants(match)
                         if p
                         and not getattr(p, "is_bye", False)
@@ -164,16 +182,24 @@ class Command(BaseCommand):
                         and p.user_id != proposer_user_id
                     ]
                     if len(others) == 1:
-                        confirmer = others[0]
+                        confirmer_player = others[0]
+                        confirmer = confirmer_player.user
                 except Exception:  # noqa: BLE001
                     confirmer = None
+                    confirmer_player = None
+                confirmed_verb = actor_verb(
+                    confirmer,
+                    "Подтвердил",
+                    "Подтвердила",
+                    player=confirmer_player,
+                )
                 log_activity(
                     event_type=EventType.MATCH_RESULT_CONFIRMED,
                     actor=confirmer,
                     description=(
-                        f"Подтвердил результат матча: {match}"
+                        f"{confirmed_verb} результат матча: {match}"
                         if match
-                        else "Подтвердил результат матча"
+                        else f"{confirmed_verb} результат матча"
                     ),
                     target_url=match_url,
                     dedupe_key=f"proposal_confirmed:{proposal.pk}",
@@ -259,10 +285,11 @@ class Command(BaseCommand):
             user = player_user(req.player)
             if user is None:
                 continue
+            created_verb = actor_verb(user, "Создал", "Создала", player=req.player)
             log_activity(
                 event_type=EventType.SPARRING_CREATED,
                 actor=user,
-                description=f"Создал заявку на спарринг ({req.city})",
+                description=f"{created_verb} заявку на спарринг ({req.city})",
                 target_url=sparring_url,
                 dedupe_key=f"sparring_request:{req.pk}",
                 created_at=getattr(req, "created_at", None),
@@ -279,13 +306,19 @@ class Command(BaseCommand):
             except Exception:  # noqa: BLE001
                 owner_name = ""
             if user is not None:
+                applied_verb = actor_verb(
+                    user,
+                    "Откликнулся",
+                    "Откликнулась",
+                    player=resp.respondent,
+                )
                 log_activity(
                     event_type=EventType.SPARRING_APPLIED,
                     actor=user,
                     description=(
-                        f"Откликнулся на спарринг игрока {owner_name}".strip()
+                        f"{applied_verb} на спарринг игрока {owner_name}".strip()
                         if owner_name
-                        else "Откликнулся на спарринг"
+                        else f"{applied_verb} на спарринг"
                     ),
                     target_url=sparring_url,
                     dedupe_key=f"sparring_response:{resp.pk}",
@@ -293,7 +326,14 @@ class Command(BaseCommand):
                 )
                 counters["responses"] += 1
             if resp.status == SparringResponse.ResponseStatus.ACCEPTED:
-                owner_user = player_user(getattr(resp.sparring_request, "player", None))
+                owner_player = getattr(resp.sparring_request, "player", None)
+                owner_user = player_user(owner_player)
+                approved_verb = actor_verb(
+                    owner_user,
+                    "Одобрил",
+                    "Одобрила",
+                    player=owner_player,
+                )
                 respondent_name = ""
                 try:
                     respondent_name = resp.respondent.get_display_name()
@@ -303,9 +343,9 @@ class Command(BaseCommand):
                     event_type=EventType.SPARRING_APPROVED,
                     actor=owner_user,
                     description=(
-                        f"Одобрил отклик игрока {respondent_name} на свой спарринг".strip()
+                        f"{approved_verb} отклик игрока {respondent_name} на свой спарринг".strip()
                         if respondent_name
-                        else "Одобрил отклик на свой спарринг"
+                        else f"{approved_verb} отклик на свой спарринг"
                     ),
                     target_url=sparring_url,
                     dedupe_key=f"sparring_response_approved:{resp.pk}",
@@ -319,6 +359,9 @@ class Command(BaseCommand):
             user = player_user(inv.inviter)
             if user is None:
                 continue
+            invited_verb = actor_verb(
+                user, "Пригласил", "Пригласила", player=inv.inviter
+            )
             invitee_name = ""
             try:
                 invitee_name = inv.invitee.get_display_name()
@@ -328,9 +371,9 @@ class Command(BaseCommand):
                 event_type=EventType.SPARRING_INVITED,
                 actor=user,
                 description=(
-                    f"Пригласил игрока {invitee_name} на спарринг".strip()
+                    f"{invited_verb} игрока {invitee_name} на спарринг".strip()
                     if invitee_name
-                    else "Пригласил игрока на спарринг"
+                    else f"{invited_verb} игрока на спарринг"
                 ),
                 target_url=sparring_url,
                 dedupe_key=f"sparring_invitation:{inv.pk}",
@@ -344,11 +387,17 @@ class Command(BaseCommand):
             user = player_user(dreq.created_by)
             if user is None:
                 continue
+            created_verb = actor_verb(
+                user,
+                "Создал",
+                "Создала",
+                player=dreq.created_by,
+            )
             kind = str(getattr(dreq, "kind", "") or "")
             log_activity(
                 event_type=EventType.DOUBLES_CREATED,
                 actor=user,
-                description=f"Создал {doubles_sparring_noun(kind)}",
+                description=f"{created_verb} {doubles_sparring_noun(kind)}",
                 target_url=sparring_url,
                 metadata={"sparring_kind": kind},
                 dedupe_key=f"doubles_request:{dreq.pk}",
@@ -367,10 +416,16 @@ class Command(BaseCommand):
             noun = doubles_sparring_noun(kind)
             user = player_user(join.created_by)
             if user is not None:
+                submitted_verb = actor_verb(
+                    user,
+                    "Подал",
+                    "Подала",
+                    player=join.created_by,
+                )
                 log_activity(
                     event_type=EventType.DOUBLES_JOIN_REQUESTED,
                     actor=user,
-                    description=f"Подал заявку в {noun}",
+                    description=f"{submitted_verb} заявку в {noun}",
                     target_url=sparring_url,
                     metadata={"sparring_kind": kind},
                     dedupe_key=f"doubles_join:{join.pk}",
@@ -378,20 +433,28 @@ class Command(BaseCommand):
                 )
                 counters["joins"] += 1
             if join.status == DoublesJoinRequestStatus.ACCEPTED:
+                owner_player = None
                 owner_user = None
                 applicant_name = ""
                 try:
-                    owner_user = player_user(join.match_request.created_by)
+                    owner_player = join.match_request.created_by
+                    owner_user = player_user(owner_player)
                     applicant_name = join.created_by.get_display_name()
                 except Exception:  # noqa: BLE001
                     pass
+                approved_verb = actor_verb(
+                    owner_user,
+                    "Одобрил",
+                    "Одобрила",
+                    player=owner_player,
+                )
                 log_activity(
                     event_type=EventType.DOUBLES_JOIN_APPROVED,
                     actor=owner_user,
                     description=(
-                        f"Одобрил заявку игрока {applicant_name} в {noun}".strip()
+                        f"{approved_verb} заявку игрока {applicant_name} в {noun}".strip()
                         if applicant_name
-                        else f"Одобрил заявку в {noun}"
+                        else f"{approved_verb} заявку в {noun}"
                     ),
                     target_url=sparring_url,
                     metadata={"sparring_kind": kind},
@@ -418,13 +481,16 @@ class Command(BaseCommand):
 
         requested = 0
         rejected = 0
-        for req in ClubJoinRequest.objects.select_related("club", "user").iterator():
+        for req in ClubJoinRequest.objects.select_related(
+            "club", "user", "user__player"
+        ).iterator():
             club = req.club
             club_url = _safe_reverse("club_public_detail", slug=club.slug)
+            submitted_verb = actor_verb(req.user, "Подал", "Подала")
             log_activity(
                 event_type=EventType.CLUB_JOIN_REQUESTED,
                 actor=req.user,
-                description=f"Подал заявку в клуб «{club.name}»",
+                description=f"{submitted_verb} заявку в клуб «{club.name}»",
                 target_url=club_url,
                 metadata={"club_id": club.pk},
                 dedupe_key=f"club_join_req:{req.pk}",
@@ -447,14 +513,15 @@ class Command(BaseCommand):
         joined = 0
         for member in (
             ClubMember.objects.filter(status=ClubMemberStatus.ACTIVE)
-            .select_related("club", "user")
+            .select_related("club", "user", "user__player")
             .iterator()
         ):
             club = member.club
+            joined_verb = actor_verb(member.user, "Вступил", "Вступила")
             log_activity(
                 event_type=EventType.CLUB_JOINED,
                 actor=member.user,
-                description=f"Вступил в клуб «{club.name}»",
+                description=f"{joined_verb} в клуб «{club.name}»",
                 target_url=_safe_reverse("club_public_detail", slug=club.slug),
                 metadata={"club_id": club.pk, "role": member.role},
                 dedupe_key=f"club_member:{member.pk}",
@@ -475,14 +542,17 @@ class Command(BaseCommand):
         )
 
         applications = 0
-        for app in CoachApplication.objects.select_related("applicant_user").iterator():
+        for app in CoachApplication.objects.select_related(
+            "applicant_user", "applicant_user__player"
+        ).iterator():
+            submitted_verb = actor_verb(app.applicant_user, "Подал", "Подала")
             log_activity(
                 event_type=EventType.COACH_APPLICATION,
                 actor=app.applicant_user,
                 actor_name=(
                     "" if app.applicant_user_id else (app.applicant_name or "")
                 ),
-                description=f"Подал заявку на тренера ({app.city})",
+                description=f"{submitted_verb} заявку на тренера ({app.city})",
                 target_url=_safe_reverse("training_list"),
                 dedupe_key=f"coach_application:{app.pk}",
                 created_at=getattr(app, "created_at", None),
@@ -490,14 +560,17 @@ class Command(BaseCommand):
             applications += 1
 
         trainings = 0
-        for training in Training.objects.select_related("coach__user").iterator():
+        for training in Training.objects.select_related(
+            "coach__user", "coach__user__player"
+        ).iterator():
             coach = training.coach
             coach_user = getattr(coach, "user", None) if coach else None
+            published_verb = actor_verb(coach_user, "Опубликовал", "Опубликовала")
             log_activity(
                 event_type=EventType.TRAINING_PUBLISHED,
                 actor=coach_user,
                 actor_name="" if coach_user else (getattr(coach, "name", "") or ""),
-                description=f"Опубликовал тренировку «{training.title}»",
+                description=f"{published_verb} тренировку «{training.title}»",
                 target_url=_safe_reverse("training_detail", slug=training.slug),
                 dedupe_key=f"training:{training.pk}",
                 created_at=getattr(training, "created_at", None),
@@ -509,15 +582,21 @@ class Command(BaseCommand):
             "player__user", "training"
         ).iterator():
             user = player_user(enroll.player)
+            enrolled_verb = actor_verb(
+                user,
+                "Записался",
+                "Записалась",
+                player=enroll.player,
+            )
             title = getattr(enroll.training, "title", "")
             log_activity(
                 event_type=EventType.TRAINING_ENROLLED,
                 actor=user,
                 actor_name="" if user else (enroll.full_name or ""),
                 description=(
-                    f"Записался на тренировку «{title}»"
+                    f"{enrolled_verb} на тренировку «{title}»"
                     if title
-                    else "Записался на тренировку"
+                    else f"{enrolled_verb} на тренировку"
                 ),
                 target_url=_safe_reverse("training_list"),
                 dedupe_key=f"training_enrollment:{enroll.pk}",
@@ -547,6 +626,12 @@ class Command(BaseCommand):
             "author__user", "content_type"
         ).iterator():
             user = player_user(comment.author)
+            commented_verb = actor_verb(
+                user,
+                "Оставил",
+                "Оставила",
+                player=comment.author,
+            )
             try:
                 model_name = comment.content_type.model
             except Exception:  # noqa: BLE001
@@ -555,7 +640,7 @@ class Command(BaseCommand):
             log_activity(
                 event_type=EventType.COMMENT_ADDED,
                 actor=user,
-                description=f"Оставил комментарий к {target_label}",
+                description=f"{commented_verb} комментарий к {target_label}",
                 metadata={"target_model": model_name, "object_id": comment.object_id},
                 dedupe_key=f"comment:{comment.pk}",
                 created_at=getattr(comment, "created_at", None),
@@ -578,10 +663,17 @@ class Command(BaseCommand):
             gallery_url = _safe_reverse(
                 "tournament_gallery_detail", slug=tournament.slug
             ) or _safe_reverse("tournament_detail", slug=tournament.slug)
+            actor = player_user(photo.uploaded_by)
+            added_verb = actor_verb(
+                actor,
+                "Добавил",
+                "Добавила",
+                player=photo.uploaded_by,
+            )
             log_activity(
                 event_type=EventType.PHOTO_ADDED,
-                actor=player_user(photo.uploaded_by),
-                description=f"Добавил фото в турнир «{tournament.name}»",
+                actor=actor,
+                description=f"{added_verb} фото в турнир «{tournament.name}»",
                 target_url=gallery_url,
                 metadata={"tournament_id": tournament.pk, "photo_id": photo.pk},
                 dedupe_key=f"tournament_photo:{photo.pk}",
@@ -621,14 +713,15 @@ class Command(BaseCommand):
         count = 0
         for sub in (
             UserSubscription.objects.filter(cancelled_at__isnull=False)
-            .select_related("user")
+            .select_related("user", "user__player")
             .iterator()
         ):
             stamp = int(sub.cancelled_at.timestamp())
+            cancelled_verb = actor_verb(sub.user, "Отменил", "Отменила")
             log_activity(
                 event_type=EventType.SUBSCRIPTION_CANCELLED,
                 actor=sub.user,
-                description="Отменил подписку (действует до конца оплаченного периода)",
+                description=f"{cancelled_verb} подписку (действует до конца оплаченного периода)",
                 target_url=_safe_reverse(
                     "admin:subscriptions_usersubscription_change", object_id=sub.pk
                 ),
@@ -637,3 +730,28 @@ class Command(BaseCommand):
             )
             count += 1
         self.stdout.write(f"  Отмены подписок: обработано {count}")
+
+    def _sync_gender_descriptions(self) -> None:
+        """Обновить род глаголов в уже существующих записях журнала по полу игрока."""
+        to_update: list[PlatformActivityEvent] = []
+        qs = PlatformActivityEvent.objects.filter(
+            actor__player__gender__in=["female", "male"]
+        ).select_related("actor", "actor__player")
+        for event in qs.iterator(chunk_size=1000):
+            gender = resolve_actor_gender(event.actor)
+            current = event.description or ""
+            updated = inflect_activity_description(
+                current,
+                gender=gender,
+                event_type=event.event_type,
+            )
+            if updated != current:
+                event.description = updated[:500]
+                to_update.append(event)
+        if to_update:
+            PlatformActivityEvent.objects.bulk_update(
+                to_update,
+                ["description"],
+                batch_size=500,
+            )
+        self.stdout.write(f"  Согласование по полу: обновлено {len(to_update)}")

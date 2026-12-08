@@ -13,14 +13,16 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from django.db.models.signals import m2m_changed, post_save, pre_save
+from django.db.models.signals import m2m_changed, post_init, post_save, pre_save
 from django.urls import NoReverseMatch, reverse
 
 from apps.core.activity import (
+    actor_verb,
     doubles_sparring_noun,
     log_activity,
     normalize_event_type,
     player_user,
+    sync_actor_activity_descriptions,
 )
 from apps.core.models import PlatformActivityEvent
 
@@ -91,23 +93,48 @@ def register() -> None:
     from apps.users.models import Player
 
     # ------------------------------------------------------------------
-    # Регистрация пользователя (создание профиля игрока)
+    # Регистрация пользователя (создание профиля игрока) и смена пола
     # ------------------------------------------------------------------
+    def on_player_init(sender, instance, **kwargs):
+        instance._loaded_gender = getattr(instance, "gender", "")
+
     def on_player_created(sender, instance, created, **kwargs):
-        if not created or getattr(instance, "is_bye", False):
+        if getattr(instance, "is_bye", False):
+            return
+        if not created:
+            old_gender = getattr(instance, "_loaded_gender", None)
+            new_gender = getattr(instance, "gender", "")
+            instance._loaded_gender = new_gender
+            if new_gender != old_gender and new_gender in {"female", "male"}:
+                sync_actor_activity_descriptions(
+                    getattr(instance, "user_id", None),
+                    new_gender,
+                )
             return
         user = player_user(instance)
         if user is None:
             return
+        registered_verb = actor_verb(
+            user,
+            "Зарегистрировался",
+            "Зарегистрировалась",
+            player=instance,
+        )
         log_activity(
             event_type=EventType.REGISTRATION,
             actor=user,
-            description="Зарегистрировался на платформе",
+            description=f"{registered_verb} на платформе",
             target_url=_safe_reverse("admin:users_user_change", object_id=user.pk),
             dedupe_key=f"player:{instance.pk}",
             created_at=getattr(instance, "created_at", None),
         )
 
+    post_init.connect(
+        on_player_init,
+        sender=Player,
+        dispatch_uid="activity_player_init",
+        weak=False,
+    )
     post_save.connect(
         on_player_created,
         sender=Player,
@@ -176,16 +203,23 @@ def register() -> None:
         match = instance.match
         match_url = _safe_reverse("match_detail", pk=match.pk) if match else ""
         if created:
+            proposer_user = player_user(instance.proposer)
+            proposed_verb = actor_verb(
+                proposer_user,
+                "Внёс",
+                "Внесла",
+                player=instance.proposer,
+            )
             score_text = format_proposal_score(instance)
             result_text = instance.get_result_display()
             log_activity(
                 event_type=EventType.MATCH_RESULT_PROPOSED,
-                actor=player_user(instance.proposer),
+                actor=proposer_user,
                 description=(
-                    f"Внёс результат матча: {match}. "
+                    f"{proposed_verb} результат матча: {match}. "
                     f"Выбор: {result_text}. Счёт: {score_text}"
                     if match
-                    else "Внёс результат матча"
+                    else f"{proposed_verb} результат матча"
                 ),
                 target_url=match_url,
                 dedupe_key=f"proposal_made:{instance.pk}",
@@ -196,13 +230,14 @@ def register() -> None:
             and getattr(instance, "_confirmed_by_user", None) is not None
         ):
             confirmer = instance._confirmed_by_user
+            confirmed_verb = actor_verb(confirmer, "Подтвердил", "Подтвердила")
             log_activity(
                 event_type=EventType.MATCH_RESULT_CONFIRMED,
                 actor=confirmer,
                 description=(
-                    f"Подтвердил результат матча: {match}"
+                    f"{confirmed_verb} результат матча: {match}"
                     if match
-                    else "Подтвердил результат матча"
+                    else f"{confirmed_verb} результат матча"
                 ),
                 target_url=match_url,
                 dedupe_key=f"proposal_confirmed:{instance.pk}",
@@ -283,10 +318,11 @@ def register() -> None:
         user = player_user(instance.player)
         if user is None:
             return
+        created_verb = actor_verb(user, "Создал", "Создала", player=instance.player)
         log_activity(
             event_type=EventType.SPARRING_CREATED,
             actor=user,
-            description=f"Создал заявку на спарринг ({instance.city})",
+            description=f"{created_verb} заявку на спарринг ({instance.city})",
             target_url=_safe_reverse("sparring_list"),
             dedupe_key=f"sparring_request:{instance.pk}",
             created_at=getattr(instance, "created_at", None),
@@ -309,20 +345,33 @@ def register() -> None:
         if created:
             user = player_user(instance.respondent)
             if user is not None:
+                applied_verb = actor_verb(
+                    user,
+                    "Откликнулся",
+                    "Откликнулась",
+                    player=instance.respondent,
+                )
                 log_activity(
                     event_type=EventType.SPARRING_APPLIED,
                     actor=user,
                     description=(
-                        f"Откликнулся на спарринг игрока {owner_name}".strip()
+                        f"{applied_verb} на спарринг игрока {owner_name}".strip()
                         if owner_name
-                        else "Откликнулся на спарринг"
+                        else f"{applied_verb} на спарринг"
                     ),
                     target_url=_safe_reverse("sparring_list"),
                     dedupe_key=f"sparring_response:{instance.pk}",
                     created_at=getattr(instance, "created_at", None),
                 )
         if instance.status == SparringResponse.ResponseStatus.ACCEPTED:
-            owner_user = player_user(getattr(request, "player", None))
+            owner_player = getattr(request, "player", None)
+            owner_user = player_user(owner_player)
+            approved_verb = actor_verb(
+                owner_user,
+                "Одобрил",
+                "Одобрила",
+                player=owner_player,
+            )
             respondent_name = ""
             try:
                 respondent_name = instance.respondent.get_display_name()
@@ -332,15 +381,22 @@ def register() -> None:
                 event_type=EventType.SPARRING_APPROVED,
                 actor=owner_user,
                 description=(
-                    f"Одобрил отклик игрока {respondent_name} на свой спарринг".strip()
+                    f"{approved_verb} отклик игрока {respondent_name} на свой спарринг".strip()
                     if respondent_name
-                    else "Одобрил отклик на свой спарринг"
+                    else f"{approved_verb} отклик на свой спарринг"
                 ),
                 target_url=_safe_reverse("sparring_list"),
                 dedupe_key=f"sparring_response_approved:{instance.pk}",
             )
         if instance.status == SparringResponse.ResponseStatus.REJECTED:
-            owner_user = player_user(getattr(request, "player", None))
+            owner_player = getattr(request, "player", None)
+            owner_user = player_user(owner_player)
+            rejected_verb = actor_verb(
+                owner_user,
+                "Отклонил",
+                "Отклонила",
+                player=owner_player,
+            )
             respondent_name = ""
             try:
                 respondent_name = instance.respondent.get_display_name()
@@ -350,9 +406,9 @@ def register() -> None:
                 event_type=EventType.SPARRING_REJECTED,
                 actor=owner_user,
                 description=(
-                    f"Отклонил отклик игрока {respondent_name} на свой спарринг".strip()
+                    f"{rejected_verb} отклик игрока {respondent_name} на свой спарринг".strip()
                     if respondent_name
-                    else "Отклонил отклик на свой спарринг"
+                    else f"{rejected_verb} отклик на свой спарринг"
                 ),
                 target_url=_safe_reverse("sparring_list"),
                 dedupe_key=f"sparring_response_rejected:{instance.pk}",
@@ -371,6 +427,9 @@ def register() -> None:
         user = player_user(instance.inviter)
         if user is None:
             return
+        invited_verb = actor_verb(
+            user, "Пригласил", "Пригласила", player=instance.inviter
+        )
         invitee_name = ""
         try:
             invitee_name = instance.invitee.get_display_name()
@@ -380,9 +439,9 @@ def register() -> None:
             event_type=EventType.SPARRING_INVITED,
             actor=user,
             description=(
-                f"Пригласил игрока {invitee_name} на спарринг".strip()
+                f"{invited_verb} игрока {invitee_name} на спарринг".strip()
                 if invitee_name
-                else "Пригласил игрока на спарринг"
+                else f"{invited_verb} игрока на спарринг"
             ),
             target_url=_safe_reverse("sparring_list"),
             dedupe_key=f"sparring_invitation:{instance.pk}",
@@ -405,12 +464,18 @@ def register() -> None:
         user = player_user(instance.created_by)
         if user is None:
             return
+        created_verb = actor_verb(
+            user,
+            "Создал",
+            "Создала",
+            player=instance.created_by,
+        )
         kind = str(getattr(instance, "kind", "") or "")
         noun = doubles_sparring_noun(kind)
         log_activity(
             event_type=EventType.DOUBLES_CREATED,
             actor=user,
-            description=f"Создал {noun}",
+            description=f"{created_verb} {noun}",
             target_url=_safe_reverse("sparring_list"),
             metadata={"sparring_kind": kind},
             dedupe_key=f"doubles_request:{instance.pk}",
@@ -434,50 +499,72 @@ def register() -> None:
         if created:
             user = player_user(instance.created_by)
             if user is not None:
+                submitted_verb = actor_verb(
+                    user,
+                    "Подал",
+                    "Подала",
+                    player=instance.created_by,
+                )
                 log_activity(
                     event_type=EventType.DOUBLES_JOIN_REQUESTED,
                     actor=user,
-                    description=f"Подал заявку в {noun}",
+                    description=f"{submitted_verb} заявку в {noun}",
                     target_url=_safe_reverse("sparring_list"),
                     metadata={"sparring_kind": kind},
                     dedupe_key=f"doubles_join:{instance.pk}",
                     created_at=getattr(instance, "created_at", None),
                 )
         if instance.status == DoublesJoinRequestStatus.ACCEPTED:
+            owner_player = None
             owner_user = None
             applicant_name = ""
             try:
-                owner_user = player_user(instance.match_request.created_by)
+                owner_player = instance.match_request.created_by
+                owner_user = player_user(owner_player)
                 applicant_name = instance.created_by.get_display_name()
             except Exception:  # noqa: BLE001
                 pass
+            approved_verb = actor_verb(
+                owner_user,
+                "Одобрил",
+                "Одобрила",
+                player=owner_player,
+            )
             log_activity(
                 event_type=EventType.DOUBLES_JOIN_APPROVED,
                 actor=owner_user,
                 description=(
-                    f"Одобрил заявку игрока {applicant_name} в {noun}".strip()
+                    f"{approved_verb} заявку игрока {applicant_name} в {noun}".strip()
                     if applicant_name
-                    else f"Одобрил заявку в {noun}"
+                    else f"{approved_verb} заявку в {noun}"
                 ),
                 target_url=_safe_reverse("sparring_list"),
                 metadata={"sparring_kind": kind},
                 dedupe_key=f"doubles_join_approved:{instance.pk}",
             )
         if instance.status == DoublesJoinRequestStatus.REJECTED:
+            owner_player = None
             owner_user = None
             applicant_name = ""
             try:
-                owner_user = player_user(instance.match_request.created_by)
+                owner_player = instance.match_request.created_by
+                owner_user = player_user(owner_player)
                 applicant_name = instance.created_by.get_display_name()
             except Exception:  # noqa: BLE001
                 pass
+            rejected_verb = actor_verb(
+                owner_user,
+                "Отклонил",
+                "Отклонила",
+                player=owner_player,
+            )
             log_activity(
                 event_type=EventType.DOUBLES_JOIN_REJECTED,
                 actor=owner_user,
                 description=(
-                    f"Отклонил заявку игрока {applicant_name} в {noun}".strip()
+                    f"{rejected_verb} заявку игрока {applicant_name} в {noun}".strip()
                     if applicant_name
-                    else f"Отклонил заявку в {noun}"
+                    else f"{rejected_verb} заявку в {noun}"
                 ),
                 target_url=_safe_reverse("sparring_list"),
                 metadata={"sparring_kind": kind},
@@ -498,10 +585,11 @@ def register() -> None:
         club = instance.club
         club_url = _safe_reverse("club_public_detail", slug=club.slug) if club else ""
         if created:
+            submitted_verb = actor_verb(instance.user, "Подал", "Подала")
             log_activity(
                 event_type=EventType.CLUB_JOIN_REQUESTED,
                 actor=instance.user,
-                description=f"Подал заявку в клуб «{club.name}»",
+                description=f"{submitted_verb} заявку в клуб «{club.name}»",
                 target_url=club_url,
                 metadata={"club_id": club.pk},
                 dedupe_key=f"club_join_req:{instance.pk}",
@@ -528,10 +616,11 @@ def register() -> None:
         if instance.status != ClubMemberStatus.ACTIVE:
             return
         club = instance.club
+        joined_verb = actor_verb(instance.user, "Вступил", "Вступила")
         log_activity(
             event_type=EventType.CLUB_JOINED,
             actor=instance.user,
-            description=f"Вступил в клуб «{club.name}»",
+            description=f"{joined_verb} в клуб «{club.name}»",
             target_url=(
                 _safe_reverse("club_public_detail", slug=club.slug) if club else ""
             ),
@@ -554,13 +643,14 @@ def register() -> None:
     def on_coach_application_created(sender, instance, created, **kwargs):
         if not created:
             return
+        submitted_verb = actor_verb(instance.applicant_user, "Подал", "Подала")
         log_activity(
             event_type=EventType.COACH_APPLICATION,
             actor=instance.applicant_user,
             actor_name=(
                 "" if instance.applicant_user_id else (instance.applicant_name or "")
             ),
-            description=f"Подал заявку на тренера ({instance.city})",
+            description=f"{submitted_verb} заявку на тренера ({instance.city})",
             target_url=_safe_reverse("training_list"),
             dedupe_key=f"coach_application:{instance.pk}",
             created_at=getattr(instance, "created_at", None),
@@ -578,11 +668,12 @@ def register() -> None:
             return
         coach = instance.coach
         coach_user = getattr(coach, "user", None) if coach else None
+        published_verb = actor_verb(coach_user, "Опубликовал", "Опубликовала")
         log_activity(
             event_type=EventType.TRAINING_PUBLISHED,
             actor=coach_user,
             actor_name="" if coach_user else (getattr(coach, "name", "") or ""),
-            description=f"Опубликовал тренировку «{instance.title}»",
+            description=f"{published_verb} тренировку «{instance.title}»",
             target_url=_safe_reverse("training_detail", slug=instance.slug),
             dedupe_key=f"training:{instance.pk}",
             created_at=getattr(instance, "created_at", None),
@@ -599,6 +690,12 @@ def register() -> None:
         if not created:
             return
         user = player_user(instance.player)
+        enrolled_verb = actor_verb(
+            user,
+            "Записался",
+            "Записалась",
+            player=instance.player,
+        )
         title = ""
         try:
             title = instance.training.title
@@ -609,9 +706,9 @@ def register() -> None:
             actor=user,
             actor_name="" if user else (instance.full_name or ""),
             description=(
-                f"Записался на тренировку «{title}»"
+                f"{enrolled_verb} на тренировку «{title}»"
                 if title
-                else "Записался на тренировку"
+                else f"{enrolled_verb} на тренировку"
             ),
             target_url=_safe_reverse("training_list"),
             dedupe_key=f"training_enrollment:{instance.pk}",
@@ -642,6 +739,7 @@ def register() -> None:
         if not created:
             return
         user = player_user(instance.author)
+        commented_verb = actor_verb(user, "Оставил", "Оставила", player=instance.author)
         model_name = ""
         try:
             model_name = instance.content_type.model
@@ -651,7 +749,7 @@ def register() -> None:
         log_activity(
             event_type=EventType.COMMENT_ADDED,
             actor=user,
-            description=f"Оставил комментарий к {target_label}",
+            description=f"{commented_verb} комментарий к {target_label}",
             metadata={"target_model": model_name, "object_id": instance.object_id},
             dedupe_key=f"comment:{instance.pk}",
             created_at=getattr(instance, "created_at", None),
@@ -711,10 +809,11 @@ def register() -> None:
         old_cancelled = getattr(instance, "_old_cancelled_at", None)
         if instance.cancelled_at and not old_cancelled:
             stamp = int(instance.cancelled_at.timestamp())
+            cancelled_verb = actor_verb(instance.user, "Отменил", "Отменила")
             log_activity(
                 event_type=EventType.SUBSCRIPTION_CANCELLED,
                 actor=instance.user,
-                description="Отменил подписку (действует до конца оплаченного периода)",
+                description=f"{cancelled_verb} подписку (действует до конца оплаченного периода)",
                 target_url=_safe_reverse(
                     "admin:subscriptions_usersubscription_change",
                     object_id=instance.pk,
@@ -748,11 +847,13 @@ def register() -> None:
         gallery_url = _safe_reverse(
             "tournament_gallery_detail", slug=tournament.slug
         ) or _safe_reverse("tournament_detail", slug=tournament.slug)
-        actor = player_user(getattr(instance, "uploaded_by", None))
+        uploader = getattr(instance, "uploaded_by", None)
+        actor = player_user(uploader)
+        added_verb = actor_verb(actor, "Добавил", "Добавила", player=uploader)
         log_activity(
             event_type=EventType.PHOTO_ADDED,
             actor=actor,
-            description=f"Добавил фото в турнир «{tournament.name}»",
+            description=f"{added_verb} фото в турнир «{tournament.name}»",
             target_url=gallery_url,
             metadata={"tournament_id": tournament.pk, "photo_id": instance.pk},
             dedupe_key=f"tournament_photo:{instance.pk}",

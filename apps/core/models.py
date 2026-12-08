@@ -1011,26 +1011,56 @@ class PlatformActivityEvent(models.Model):
         }
         return labels.get(self.event_type, str(self.get_event_type_display()))
 
+    def _actor_gender(self) -> str:
+        """Определить пол действующего лица без лишних обращений к БД.
+
+        Returns:
+            str: ``"female"``, ``"male"`` либо пустая строка.
+        """
+        if not self.actor_id and "actor" not in self._state.fields_cache:
+            return ""
+        from apps.core.activity import resolve_actor_gender
+
+        try:
+            return resolve_actor_gender(self.actor)
+        except Exception:  # noqa: BLE001
+            return ""
+
     def get_feed_description(self) -> str:
-        """Вернуть описание события с согласованным видом спарринга.
+        """Вернуть описание события с согласованным видом спарринга и полом игрока.
 
         Старые записи создания выглядят как «парный спарринг (Командный
-        спарринг)». Для ленты это сворачивается в одну формулировку.
+        спарринг)». Для ленты это сворачивается в одну формулировку, а ведущий
+        глагол согласуется с полом игрока.
 
         Returns:
             str: Текст описания.
         """
+        from apps.core.activity import inflect_activity_description
+
         kind = self.sparring_kind()
         if self.event_type == self.EventType.DOUBLES_CREATED and kind == "team":
-            return "Создал командный спарринг"
-        if self.event_type == self.EventType.DOUBLES_CREATED and kind == "classic":
-            return "Создал парный спарринг"
-        return str(self.description or "")
+            base = "Создал командный спарринг"
+        elif self.event_type == self.EventType.DOUBLES_CREATED and kind == "classic":
+            base = "Создал парный спарринг"
+        else:
+            base = str(self.description or "")
+        return inflect_activity_description(
+            base,
+            gender=self._actor_gender(),
+            event_type=self.event_type,
+        )
 
     def get_public_feed_description(self) -> str:
         """Вернуть публичный текст, скрывая выбранную тренировку в старых и новых записях."""
         if self.event_type == self.EventType.TRAINING_ENROLLED:
-            return "Записался на тренировку"
+            from apps.core.activity import inflect_activity_description
+
+            return inflect_activity_description(
+                "Записался на тренировку",
+                gender=self._actor_gender(),
+                event_type=self.event_type,
+            )
         return self.get_feed_description()
 
     def get_actor_display(self) -> str:

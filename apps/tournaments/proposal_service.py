@@ -790,7 +790,7 @@ def resolve_result_proposal(
     proposal_id: int, player: Player, *, accept: bool
 ) -> MatchResultProposal:
     """Обработать старую заявку только свежим соперником, сохранив историю отклонения."""
-    from apps.core.activity import log_activity
+    from apps.core.activity import actor_verb, log_activity
     from apps.core.models import PlatformActivityEvent
     from apps.telegram_bot.notifications import notify_proposal_rejected
 
@@ -829,16 +829,17 @@ def resolve_result_proposal(
     else:
         proposal.status = Match.ProposalStatus.REJECTED
         proposal.save(update_fields=["status"])
+        rejected_verb = actor_verb(player.user, "Отклонил", "Отклонила", player=player)
         log_activity(
             event_type=PlatformActivityEvent.EventType.MATCH_RESULT_REJECTED,
             actor=player.user,
-            description=f"Отклонил результат матча: {match}",
+            description=f"{rejected_verb} результат матча: {match}",
             target_url=reverse("match_detail", args=[match.pk]),
             dedupe_key=f"proposal_rejected:{proposal.pk}",
         )
         create_notification(
             user=proposal.proposer.user,
-            message=f"{player} отклонил результат матча. Введите свой результат.",
+            message=f"{player} {rejected_verb.lower()} результат матча. Введите свой результат.",
             url=reverse("my_matches"),
             event_key="match.proposal_updated",
         )

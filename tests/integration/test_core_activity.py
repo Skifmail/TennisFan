@@ -836,3 +836,283 @@ class PlatformActivityFeedTestCase(TestCase):
         self.assertContains(
             home, reverse("platform_activity_announce_delete", args=[event.pk])
         )
+
+    def test_female_player_activity_events_use_feminine_verbs_everywhere(self) -> None:
+        """Для игроков женского пола глаголы в ленте, на главной и в CSV стоят в женском роде."""
+        from django.core.management import call_command
+
+        from apps.clubs.models import ClubMember, ClubMemberRole, ClubMemberStatus
+        from apps.sparring.models import (
+            DoublesMatchKind,
+            DoublesMatchRequest,
+            SparringRequest,
+            SparringResponse,
+        )
+        from apps.tournaments.models import Match, MatchResultProposal
+        from apps.tournaments.proposal_service import resolve_result_proposal
+        from apps.users.models import Gender
+
+        masha_user = User.objects.create_user(
+            email="masha-female@test.local",
+            password="testpass123",
+            first_name="Маша",
+            last_name="Савастьянова",
+        )
+        masha = Player.objects.create(user=masha_user, gender=Gender.FEMALE)
+
+        anna_user = User.objects.create_user(
+            email="anna-deferred-gender@test.local",
+            password="testpass123",
+            first_name="Анна",
+            last_name="Поздняя",
+        )
+        anna = Player.objects.create(user=anna_user, gender="")
+
+        ivan_user = User.objects.create_user(
+            email="ivan-male@test.local",
+            password="testpass123",
+            first_name="Иван",
+            last_name="Соперников",
+        )
+        ivan = Player.objects.create(user=ivan_user, gender=Gender.MALE)
+
+        reg_masha = PlatformActivityEvent.objects.get(dedupe_key=f"player:{masha.pk}")
+        self.assertEqual(reg_masha.description, "Зарегистрировалась на платформе")
+
+        # Игрок указал женский пол уже после создания профиля (например после OAuth).
+        reg_anna = PlatformActivityEvent.objects.get(dedupe_key=f"player:{anna.pk}")
+        self.assertEqual(reg_anna.description, "Зарегистрировался на платформе")
+        anna.gender = Gender.FEMALE
+        anna.save(update_fields=["gender"])
+        reg_anna.refresh_from_db()
+        self.assertEqual(reg_anna.description, "Зарегистрировалась на платформе")
+
+        # Спарринг и парный/командный спарринг
+        sparring_req = SparringRequest.objects.create(player=masha, city="Москва")
+        sparring_resp = SparringResponse.objects.create(
+            sparring_request=sparring_req,
+            respondent=anna,
+        )
+        sparring_resp.status = SparringResponse.ResponseStatus.ACCEPTED
+        sparring_resp.save(update_fields=["status"])
+
+        doubles_req = DoublesMatchRequest.objects.create(
+            created_by=masha,
+            city="Москва",
+            kind=DoublesMatchKind.TEAM,
+        )
+
+        self.assertEqual(
+            PlatformActivityEvent.objects.get(
+                dedupe_key=f"sparring_request:{sparring_req.pk}"
+            ).description,
+            "Создала заявку на спарринг (Москва)",
+        )
+        self.assertIn(
+            "Откликнулась на спарринг",
+            PlatformActivityEvent.objects.get(
+                dedupe_key=f"sparring_response:{sparring_resp.pk}"
+            ).description,
+        )
+        self.assertIn(
+            "Одобрила отклик",
+            PlatformActivityEvent.objects.get(
+                dedupe_key=f"sparring_response_approved:{sparring_resp.pk}"
+            ).description,
+        )
+        doubles_event = PlatformActivityEvent.objects.get(
+            dedupe_key=f"doubles_request:{doubles_req.pk}"
+        )
+        self.assertEqual(doubles_event.description, "Создала командный спарринг")
+        self.assertEqual(
+            doubles_event.get_feed_description(), "Создала командный спарринг"
+        )
+
+        # Клуб и запись на тренировку
+        club = Club.objects.create(
+            name="Женский корт",
+            slug="female-court",
+            city="Москва",
+            address="ул. Теннисная, 2",
+            email="female-court@test.local",
+            admin_name="Админ",
+        )
+        join_req = ClubJoinRequest.objects.create(club=club, user=masha_user)
+        member = ClubMember.objects.create(
+            club=club,
+            user=masha_user,
+            role=ClubMemberRole.PLAYER,
+            status=ClubMemberStatus.ACTIVE,
+        )
+        self.assertEqual(
+            PlatformActivityEvent.objects.get(
+                dedupe_key=f"club_join_req:{join_req.pk}"
+            ).description,
+            "Подала заявку в клуб «Женский корт»",
+        )
+        self.assertEqual(
+            PlatformActivityEvent.objects.get(
+                dedupe_key=f"club_member:{member.pk}"
+            ).description,
+            "Вступила в клуб «Женский корт»",
+        )
+
+        training_event = PlatformActivityEvent.objects.create(
+            event_type=PlatformActivityEvent.EventType.TRAINING_ENROLLED,
+            actor=masha_user,
+            actor_name="Маша Савастьянова",
+            description="Записался на тренировку «Секретный корт»",
+            target_url="/training/secret/",
+        )
+        self.assertEqual(
+            training_event.get_public_feed_description(),
+            "Записалась на тренировку",
+        )
+
+        # Результаты матча: внесение, отклонение, подтверждение
+        tournament = Tournament.objects.create(
+            name="Весенний турнир",
+            slug="spring-gender-cup",
+            city="Москва",
+            start_date=date.today(),
+            format=TournamentFormat.SINGLE_ELIMINATION,
+            status=TournamentStatus.ACTIVE,
+        )
+        match = Match.objects.create(
+            tournament=tournament,
+            round_name="1/2",
+            round_index=1,
+            round_order=1,
+            player1=masha,
+            player2=anna,
+        )
+        proposal1 = MatchResultProposal.objects.create(
+            match=match,
+            proposer=masha,
+            result=Match.ResultChoice.WIN,
+            player1_set1=6,
+            player2_set1=4,
+            player1_set2=6,
+            player2_set2=3,
+        )
+        self.assertTrue(
+            PlatformActivityEvent.objects.get(
+                dedupe_key=f"proposal_made:{proposal1.pk}"
+            ).description.startswith("Внесла результат матча:")
+        )
+        resolve_result_proposal(proposal1.pk, anna, accept=False)
+        self.assertTrue(
+            PlatformActivityEvent.objects.get(
+                dedupe_key=f"proposal_rejected:{proposal1.pk}"
+            ).description.startswith("Отклонила результат матча:")
+        )
+
+        match2 = Match.objects.create(
+            tournament=tournament,
+            round_name="Финал",
+            round_index=2,
+            round_order=1,
+            player1=ivan,
+            player2=masha,
+        )
+        proposal2 = MatchResultProposal.objects.create(
+            match=match2,
+            proposer=ivan,
+            result=Match.ResultChoice.WIN,
+            player1_set1=6,
+            player2_set1=2,
+            player1_set2=6,
+            player2_set2=2,
+        )
+        self.assertTrue(
+            PlatformActivityEvent.objects.get(
+                dedupe_key=f"proposal_made:{proposal2.pk}"
+            ).description.startswith("Внёс результат матча:")
+        )
+        proposal2.status = Match.ProposalStatus.ACCEPTED
+        proposal2._confirmed_by_user = masha_user
+        proposal2.save(update_fields=["status"])
+        self.assertTrue(
+            PlatformActivityEvent.objects.get(
+                dedupe_key=f"proposal_confirmed:{proposal2.pk}"
+            ).description.startswith("Подтвердила результат матча:")
+        )
+
+        # Историческая запись с мужским глаголом исправляется и при рендере, и через backfill
+        PlatformActivityEvent.objects.filter(pk=reg_masha.pk).update(
+            description="Зарегистрировался на платформе"
+        )
+        home = self.client.get(reverse("home"))
+        self.assertEqual(home.status_code, 200)
+        self.assertContains(home, "Зарегистрировалась на платформе")
+        self.assertContains(home, "Записалась на тренировку")
+        self.assertContains(home, "Создала командный спарринг")
+
+        call_command("backfill_platform_activity")
+        reg_masha.refresh_from_db()
+        self.assertEqual(reg_masha.description, "Зарегистрировалась на платформе")
+
+        self.client.force_login(self.staff)
+        csv_resp = self.client.get(reverse("platform_activity_export"))
+        self.assertEqual(csv_resp.status_code, 200)
+        self.assertIn(
+            "Зарегистрировалась на платформе",
+            csv_resp.content.decode("utf-8"),
+        )
+
+    def test_migration_fixes_historical_female_activity_descriptions(self) -> None:
+        """Миграция 0041 обновляет мужские глаголы в БД только у игроков женского пола."""
+        from importlib import import_module
+
+        from django.apps import apps as django_apps
+
+        from apps.users.models import Gender
+
+        migration_mod = import_module(
+            "apps.core.migrations.0041_fix_activity_descriptions_by_gender"
+        )
+        female_user = User.objects.create_user(
+            email="mig-female@test.local",
+            password="testpass123",
+            first_name="Елена",
+            last_name="Миграция",
+        )
+        Player.objects.create(user=female_user, gender=Gender.FEMALE)
+        male_user = User.objects.create_user(
+            email="mig-male@test.local",
+            password="testpass123",
+            first_name="Дмитрий",
+            last_name="Миграция",
+        )
+        Player.objects.create(user=male_user, gender=Gender.MALE)
+
+        female_event = PlatformActivityEvent.objects.create(
+            event_type=PlatformActivityEvent.EventType.COMMENT_ADDED,
+            actor=female_user,
+            actor_name="Елена Миграция",
+            description="Оставил комментарий к матчу",
+        )
+        PlatformActivityEvent.objects.filter(pk=female_event.pk).update(
+            description="Оставил комментарий к матчу"
+        )
+        announce_event = PlatformActivityEvent.objects.create(
+            event_type=PlatformActivityEvent.EventType.ADMIN_ANNOUNCEMENT,
+            actor=female_user,
+            actor_name="Елена Миграция",
+            description="Создал важный анонс турнира",
+        )
+        male_event = PlatformActivityEvent.objects.create(
+            event_type=PlatformActivityEvent.EventType.COMMENT_ADDED,
+            actor=male_user,
+            actor_name="Дмитрий Миграция",
+            description="Оставил комментарий к матчу",
+        )
+
+        migration_mod.fix_female_activity_descriptions(django_apps, None)
+
+        female_event.refresh_from_db()
+        announce_event.refresh_from_db()
+        male_event.refresh_from_db()
+        self.assertEqual(female_event.description, "Оставила комментарий к матчу")
+        self.assertEqual(announce_event.description, "Создал важный анонс турнира")
+        self.assertEqual(male_event.description, "Оставил комментарий к матчу")

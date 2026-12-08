@@ -19,6 +19,7 @@ class EventEmail(EmailMultiAlternatives):
         event_key: Явный код события, не тема или текст письма.
         capture_event: Создавать ли ЛК/push для почтового источника.
         notification_url: Относительный адрес раздела с подробностями для ЛК и push.
+        notification_message: Явный текст уведомления ЛК, если нужен вместо шаблонного.
     """
 
     outbound_category: str = ""
@@ -31,6 +32,7 @@ class EventEmail(EmailMultiAlternatives):
         capture_event: bool = True,
         delivery_allowed: bool = True,
         notification_url: str = "",
+        notification_message: str = "",
         **kwargs: Any,
     ) -> None:
         """Создаёт письмо с прежними аргументами Django.
@@ -41,6 +43,7 @@ class EventEmail(EmailMultiAlternatives):
             capture_event: Выключено у уже сформированной ручной рассылки.
             delivery_allowed: Дополнительное прежнее ограничение почтового канала.
             notification_url: Относительный адрес раздела с подробностями для ЛК и push.
+            notification_message: Явный текст уведомления ЛК, если нужен вместо шаблонного.
             **kwargs: Прежние именованные параметры письма.
 
         Raises:
@@ -52,6 +55,7 @@ class EventEmail(EmailMultiAlternatives):
         self.capture_event = capture_event
         self.delivery_allowed = delivery_allowed
         self.notification_url = notification_url
+        self.notification_message = notification_message
         super().__init__(*args, **kwargs)
 
     def send(self, fail_silently: bool = False) -> int:
@@ -76,6 +80,7 @@ class EventEmail(EmailMultiAlternatives):
                     self.event_key,
                     user,
                     url=self.notification_url,
+                    message=self.notification_message,
                 )
             consent = preferences(user.pk)[1] if user else True
             if (

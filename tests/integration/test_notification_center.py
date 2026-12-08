@@ -141,10 +141,121 @@ def test_email_event_when_notification_url_set_should_link_there(
         to=[recipient.email],
         event_key="training.enrollment",
         notification_url=reverse("my_trainings"),
+        notification_message="Новая заявка на тренировку.",
     ).send()
 
     note = Notification.objects.get(user=recipient, event_key="training.enrollment")
     assert note.url == reverse("my_trainings")
+    assert note.message == "Новая заявка на тренировку."
+
+
+def test_club_new_member_notification_links_to_club_members_list(
+    client: Client,
+) -> None:
+    """Уведомление админу о новом участнике ведёт в список участников клуба."""
+    from apps.clubs.models import ClubMember, ClubMemberRole, ClubMemberStatus
+    from apps.clubs.notifications import send_new_member_notification
+    from tests.support.factories import make_club, make_user
+
+    club = make_club(name="Альфа-теннис", slug="alfa-tennis-notif")
+    admin_user = make_user(email="club-admin-notif@example.test")
+    member_user = make_user(
+        email="new-member-notif@example.test",
+        first_name="Иван",
+        last_name="Петров",
+    )
+    ClubMember.objects.create(
+        club=club,
+        user=admin_user,
+        role=ClubMemberRole.ADMIN,
+        status=ClubMemberStatus.ACTIVE,
+    )
+    new_member = ClubMember.objects.create(
+        club=club,
+        user=member_user,
+        role=ClubMemberRole.PLAYER,
+        status=ClubMemberStatus.ACTIVE,
+    )
+
+    send_new_member_notification(club, new_member)
+
+    note = Notification.objects.get(user=admin_user, event_key="club.new_member")
+    expected_url = reverse("clubs:members_list", kwargs={"slug": club.slug})
+    assert note.url == expected_url
+    assert "Альфа-теннис" in note.message
+    assert "Иван Петров" in note.message
+
+    client.force_login(admin_user)
+    inbox_response = client.get(reverse("notifications"), follow=True)
+    assert inbox_response.status_code == 200
+    assert f'href="{expected_url}"' in inbox_response.content.decode()
+
+    target_response = client.get(note.url)
+    assert target_response.status_code == 200
+
+
+def test_club_new_member_migration_fixes_legacy_self_links() -> None:
+    """Миграция чинит уже созданные уведомления о новом участнике со ссылкой на ленту."""
+    from importlib import import_module
+    from types import SimpleNamespace
+
+    from django.apps import apps as django_apps
+    from django.db import connection
+
+    from apps.clubs.models import ClubMember, ClubMemberRole, ClubMemberStatus
+    from tests.support.factories import make_club, make_user
+
+    migration = import_module(
+        "apps.clubs.migrations.0023_fix_club_new_member_notification_url"
+    )
+    schema_editor = SimpleNamespace(connection=connection)
+    single_admin = make_user(email="single-club-admin@example.test")
+    multi_admin = make_user(email="multi-club-admin@example.test")
+    club_one = make_club(name="Клуб 1", slug="mig-club-1")
+    club_two = make_club(name="Клуб 2", slug="mig-club-2")
+
+    ClubMember.objects.create(
+        club=club_one,
+        user=single_admin,
+        role=ClubMemberRole.ADMIN,
+        status=ClubMemberStatus.ACTIVE,
+    )
+    for club in (club_one, club_two):
+        ClubMember.objects.create(
+            club=club,
+            user=multi_admin,
+            role=ClubMemberRole.ADMIN,
+            status=ClubMemberStatus.ACTIVE,
+        )
+
+    single_note = Notification.objects.create(
+        user=single_admin,
+        event_key="club.new_member",
+        message="Новый участник клуба. Подробности доступны в личном кабинете.",
+        url="/users/notifications/",
+    )
+    multi_note = Notification.objects.create(
+        user=multi_admin,
+        event_key="club.new_member",
+        message="Новый участник клуба. Подробности доступны в личном кабинете.",
+        url="/users/notifications/",
+    )
+
+    migration.forwards(django_apps, schema_editor)
+
+    single_note.refresh_from_db()
+    multi_note.refresh_from_db()
+    assert single_note.url == reverse(
+        "clubs:members_list", kwargs={"slug": club_one.slug}
+    )
+    assert multi_note.url == reverse("clubs:my_clubs")
+
+    migration.backwards(django_apps, schema_editor)
+
+    single_note.refresh_from_db()
+    multi_note.refresh_from_db()
+    assert single_note.url == "/users/notifications/"
+    assert multi_note.url == "/users/notifications/"
 
 
 def test_push_when_transaction_rolls_back_should_not_escape(recipient: User) -> None:

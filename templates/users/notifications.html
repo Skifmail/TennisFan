@@ -59,6 +59,9 @@
                 <span class="inbox-card__clock">{{ card.created_at|date:"H:i" }}</span>
             </time>
             <div class="inbox-card__action">
+                {% if card.call_href %}
+                <a class="inbox-card__go" href="{{ card.call_href }}">{{ card.call_label }}</a>
+                {% endif %}
                 {% if card.url %}
                 <a class="inbox-card__go" href="{{ card.url }}">{{ card.action_label }}</a>
                 {% endif %}

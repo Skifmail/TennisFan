@@ -2841,3 +2841,210 @@ class SeasonArchive(models.Model):
 
     def __str__(self) -> str:
         return f"{self.player}: {self.final_points} очков, место {self.final_rank or '?'} ({self.season_name} {self.season_year})"
+
+
+class TournamentOutreachStatus(models.TextChoices):
+    """Статус коммуникации с игроком по конкретному турниру."""
+
+    THINKING = "thinking", "Думает"
+    CALLBACK = "callback", "Перезвонить"
+    PROMISED = "promised", "Обещал сыграть"
+    NO_ANSWER = "no_answer", "Не дозвонился"
+    DECLINED = "declined", "Отказался"
+    WRONG_DATES = "wrong_dates", "Не подходят даты"
+    BUSY_INJURY = "busy_injury", "Занят / травма"
+
+
+POSSIBLE_OUTREACH_STATUSES: frozenset[str] = frozenset(
+    {
+        "thinking",
+        "callback",
+        "promised",
+    }
+)
+
+DECLINED_OUTREACH_STATUSES: frozenset[str] = frozenset(
+    {
+        "declined",
+        "wrong_dates",
+        "busy_injury",
+    }
+)
+
+
+class TournamentOutreachActionType(models.TextChoices):
+    """Тип события в истории CRM-взаимодействий по турниру."""
+
+    CALL = "call", "Звонок"
+    STATUS_CHANGE = "status_change", "Смена статуса"
+    CALLBACK_SCHEDULED = "callback_scheduled", "Назначен перезвон"
+    NOTE_UPDATE = "note_update", "Заметка"
+    ADDED_PARTICIPANT = "added_participant", "Добавлен в участники"
+    REMOVED_PARTICIPANT = "removed_participant", "Убран из участников"
+
+
+class TournamentPlayerOutreach(models.Model):
+    """Текущее состояние прозвона, статуса и заметки по игроку в рамках турнира."""
+
+    tournament = models.ForeignKey(
+        Tournament,
+        on_delete=models.CASCADE,
+        related_name="outreach_records",
+        verbose_name="Турнир",
+    )
+    player = models.ForeignKey(
+        Player,
+        on_delete=models.CASCADE,
+        related_name="tournament_outreach_records",
+        verbose_name="Игрок",
+    )
+    status = models.CharField(
+        "Статус",
+        max_length=32,
+        choices=TournamentOutreachStatus.choices,
+        blank=True,
+        default="",
+        db_index=True,
+    )
+    callback_date = models.DateField(
+        "Дата перезвона",
+        null=True,
+        blank=True,
+        db_index=True,
+    )
+    callback_reminder_sent_at = models.DateTimeField(
+        "Напоминание о перезвоне отправлено",
+        null=True,
+        blank=True,
+    )
+    note = models.TextField("Заметка", blank=True, default="")
+    last_called_at = models.DateTimeField(
+        "Дата последнего звонка",
+        null=True,
+        blank=True,
+        db_index=True,
+    )
+    last_called_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="tournament_outreach_calls",
+        verbose_name="Кто звонил",
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="tournament_outreach_updates",
+        verbose_name="Последний редактор",
+    )
+    created_at = models.DateTimeField("Создано", auto_now_add=True)
+    updated_at = models.DateTimeField("Обновлено", auto_now=True)
+
+    class Meta:
+        verbose_name = "Статус игрока в турнире (CRM)"
+        verbose_name_plural = "Статусы игроков в турнирах (CRM)"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "player"],
+                name="unique_tournament_player_outreach",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["status", "callback_date", "callback_reminder_sent_at"],
+                name="tour_outreach_callback_idx",
+            ),
+            models.Index(
+                fields=["player", "-updated_at"],
+                name="tour_outreach_player_upd_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        status_label = self.get_status_display() if self.status else "Без статуса"
+        return f"{self.tournament.name} — {self.player} ({status_label})"
+
+    @property
+    def bucket(self) -> str:
+        """Вернуть логическую колонку виджета для данного статуса."""
+        if self.status in POSSIBLE_OUTREACH_STATUSES:
+            return "possible"
+        if self.status in DECLINED_OUTREACH_STATUSES:
+            return "declined"
+        return "available"
+
+
+class TournamentOutreachLog(models.Model):
+    """Журнал всех действий администратора с игроком по турнирам для CRM."""
+
+    outreach = models.ForeignKey(
+        TournamentPlayerOutreach,
+        on_delete=models.CASCADE,
+        related_name="logs",
+        null=True,
+        blank=True,
+        verbose_name="Карточка прозвона",
+    )
+    tournament = models.ForeignKey(
+        Tournament,
+        on_delete=models.CASCADE,
+        related_name="outreach_logs",
+        verbose_name="Турнир",
+    )
+    player = models.ForeignKey(
+        Player,
+        on_delete=models.CASCADE,
+        related_name="outreach_logs",
+        verbose_name="Игрок",
+    )
+    action_type = models.CharField(
+        "Действие",
+        max_length=32,
+        choices=TournamentOutreachActionType.choices,
+        db_index=True,
+    )
+    status_after = models.CharField(
+        "Статус после действия",
+        max_length=32,
+        choices=TournamentOutreachStatus.choices,
+        blank=True,
+        default="",
+    )
+    callback_date = models.DateField(
+        "Дата перезвона",
+        null=True,
+        blank=True,
+    )
+    note = models.TextField("Заметка / комментарий", blank=True, default="")
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="tournament_outreach_actions",
+        verbose_name="Администратор",
+    )
+    created_at = models.DateTimeField("Дата и время", auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = "Запись CRM-истории турнира"
+        verbose_name_plural = "CRM-история по турнирам"
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(
+                fields=["player", "-created_at"],
+                name="tour_outreach_log_player_idx",
+            ),
+            models.Index(
+                fields=["tournament", "player", "-created_at"],
+                name="tour_outreach_log_tour_pl_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return (
+            f"{self.player} · {self.tournament.name} · {self.get_action_type_display()}"
+        )

@@ -676,3 +676,12 @@ class SocialAuthFlow(models.Model):
     expires_at: "models.DateTimeField[datetime, datetime]" = models.DateTimeField(
         db_index=True
     )
+
+
+class PlayerCRM(Player):
+    """Прокси-модель игрока для раздела «CRM база клиентов» в админке пользователей."""
+
+    class Meta:
+        proxy = True
+        verbose_name = "Клиент (CRM)"
+        verbose_name_plural = "CRM база клиентов"

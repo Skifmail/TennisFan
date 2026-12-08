@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -11,7 +12,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import QuerySet
-from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import path, reverse
 from django.utils import timezone
@@ -26,6 +27,15 @@ from apps.tournaments.forms import TournamentFormatForm
 from apps.users.models import Player, SkillLevel, User
 from apps.users.skill_levels import skill_with_ntrp
 
+from .crm_service import (
+    apply_pending_outreach_payload,
+    log_participant_membership_changes,
+    outreach_status_options,
+    record_player_call,
+    serialize_outreach,
+    serialize_tournament_outreach_map,
+    update_player_outreach,
+)
 from .entry_payment import RegistrationPaymentError, confirm_onsite_payment
 from .fan import generate_bracket
 from .models import (
@@ -795,6 +805,145 @@ class TournamentGeoAdminMixin:
             ),
         )
 
+    def _outreach_client_payload(self, obj: Tournament | None) -> dict[str, Any]:
+        """Собрать конфигурацию и текущие CRM-данные для виджета участников турнира."""
+        meta = self.model._meta  # type: ignore[attr-defined]
+        url_prefix = f"admin:{meta.app_label}_{meta.model_name}"
+        crm_template = reverse("admin:users_playercrm_change", args=[0])
+        if obj is not None and obj.pk:
+            return {
+                "tournament_id": obj.pk,
+                "records": serialize_tournament_outreach_map(obj),
+                "statuses": outreach_status_options(),
+                "call_url": reverse(f"{url_prefix}_outreach_call", args=[obj.pk]),
+                "update_url": reverse(f"{url_prefix}_outreach_update", args=[obj.pk]),
+                "crm_url_template": crm_template,
+            }
+        return {
+            "tournament_id": None,
+            "records": {},
+            "statuses": outreach_status_options(),
+            "call_url": "",
+            "update_url": "",
+            "crm_url_template": crm_template,
+        }
+
+    def get_urls(self) -> list[Any]:
+        """Добавить защищённые admin-эндпоинты CRM-взаимодействий по турниру."""
+        meta = self.model._meta  # type: ignore[attr-defined]
+        prefix = f"{meta.app_label}_{meta.model_name}"
+        admin_site = self.admin_site  # type: ignore[attr-defined]
+        custom_urls = [
+            path(
+                "<path:object_id>/outreach/call/",
+                admin_site.admin_view(self.outreach_call_view),
+                name=f"{prefix}_outreach_call",
+            ),
+            path(
+                "<path:object_id>/outreach/update/",
+                admin_site.admin_view(self.outreach_update_view),
+                name=f"{prefix}_outreach_update",
+            ),
+        ]
+        return custom_urls + cast(list[Any], super().get_urls())  # type: ignore[misc]
+
+    @staticmethod
+    def _parse_json_body(request: HttpRequest) -> dict[str, Any]:
+        """Разобрать JSON-тело POST-запроса CRM-виджета."""
+        if not request.body:
+            return {}
+        try:
+            data = json.loads(request.body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("Некорректный формат JSON-запроса.") from exc
+        if not isinstance(data, dict):
+            raise ValueError("Ожидался JSON-объект.")
+        return data
+
+    @method_decorator(require_POST)
+    def outreach_call_view(self, request: HttpRequest, object_id: str) -> JsonResponse:
+        """Зафиксировать звонок игроку из карточки турнира."""
+        tournament = get_object_or_404(Tournament, pk=object_id)
+        if not self.has_change_permission(request, tournament):  # type: ignore[attr-defined]
+            raise PermissionDenied
+        try:
+            data = self._parse_json_body(request)
+            player_id = int(data.get("player_id", 0))
+        except (TypeError, ValueError) as exc:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+        player = get_object_or_404(Player, pk=player_id)
+        record = record_player_call(
+            tournament,
+            player,
+            actor=cast(User, request.user),
+        )
+        return JsonResponse({"ok": True, "record": serialize_outreach(record)})
+
+    @method_decorator(require_POST)
+    def outreach_update_view(
+        self, request: HttpRequest, object_id: str
+    ) -> JsonResponse:
+        """Сохранить статус, дату перезвона и/или заметку по игроку в турнире."""
+        tournament = get_object_or_404(Tournament, pk=object_id)
+        if not self.has_change_permission(request, tournament):  # type: ignore[attr-defined]
+            raise PermissionDenied
+        try:
+            data = self._parse_json_body(request)
+            player_id = int(data.get("player_id", 0))
+        except (TypeError, ValueError) as exc:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+        player = get_object_or_404(Player, pk=player_id)
+        try:
+            record = update_player_outreach(
+                tournament,
+                player,
+                actor=cast(User, request.user),
+                status=data["status"] if "status" in data else None,
+                callback_date=data.get("callback_date"),
+                callback_date_provided="callback_date" in data,
+                note=data["note"] if "note" in data else None,
+            )
+        except ValueError as exc:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+        return JsonResponse({"ok": True, "record": serialize_outreach(record)})
+
+    def save_related(
+        self,
+        request: HttpRequest,
+        form: forms.ModelForm,
+        formsets: Any,
+        change: bool,
+    ) -> None:
+        """Сохранить отложенные CRM-данные при создании турнира и логировать состав участников."""
+        tournament = cast(Tournament, form.instance)
+        previous_ids: set[int] = (
+            set(tournament.participants.values_list("pk", flat=True))
+            if change and tournament.pk
+            else set()
+        )
+        super().save_related(request, form, formsets, change)  # type: ignore[misc]
+
+        raw_pending = (request.POST.get("outreach_pending_payload") or "").strip()
+        if raw_pending:
+            try:
+                pending_payload = json.loads(raw_pending)
+            except json.JSONDecodeError:
+                pending_payload = {}
+            if isinstance(pending_payload, dict) and pending_payload:
+                apply_pending_outreach_payload(
+                    tournament,
+                    pending_payload,
+                    actor=cast(User, request.user),
+                )
+
+        current_ids = set(tournament.participants.values_list("pk", flat=True))
+        log_participant_membership_changes(
+            tournament,
+            added_player_ids=current_ids - previous_ids,
+            removed_player_ids=previous_ids - current_ids,
+            actor=cast(User, request.user),
+        )
+
     def changeform_view(
         self,
         request: HttpRequest,
@@ -802,7 +951,7 @@ class TournamentGeoAdminMixin:
         form_url: str = "",
         extra_context: dict[str, Any] | None = None,
     ) -> HttpResponse:
-        """Добавить справочник площадок в контекст формы турнира.
+        """Добавить справочник площадок и CRM-данные в контекст формы турнира.
 
         Args:
             request: HTTP-запрос админки.
@@ -815,6 +964,8 @@ class TournamentGeoAdminMixin:
         """
         extra_context = extra_context or {}
         extra_context["geo_areas_payload"] = geo_areas_client_payload()
+        obj = self.get_object(request, object_id) if object_id is not None else None  # type: ignore[attr-defined]
+        extra_context["outreach_payload"] = self._outreach_client_payload(obj)
         return super().changeform_view(  # type: ignore[misc]
             request, object_id, form_url, extra_context
         )

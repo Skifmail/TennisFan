@@ -802,6 +802,7 @@ class NotificationAdmin(admin.ModelAdmin):
 
 
 _CRM_STATUS_TONES: dict[str, tuple[str, str, str]] = {
+    "participating": ("#15803d", "rgba(22, 163, 74, 0.14)", "rgba(22, 163, 74, 0.35)"),
     "thinking": ("#b45309", "rgba(217, 119, 6, 0.14)", "rgba(217, 119, 6, 0.35)"),
     "callback": ("#c2410c", "rgba(234, 88, 12, 0.14)", "rgba(234, 88, 12, 0.35)"),
     "promised": ("#15803d", "rgba(22, 163, 74, 0.14)", "rgba(22, 163, 74, 0.35)"),

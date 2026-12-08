@@ -30,7 +30,9 @@ from apps.users.skill_levels import skill_with_ntrp
 
 from .crm_service import (
     apply_pending_outreach_payload,
+    clear_participating_status,
     log_participant_membership_changes,
+    mark_players_participating,
     notify_players_added_by_admin,
     outreach_status_options,
     record_player_call,
@@ -941,6 +943,18 @@ class TournamentGeoAdminMixin:
         current_ids = set(tournament.participants.values_list("pk", flat=True))
         added_ids = current_ids - previous_ids
         removed_ids = previous_ids - current_ids
+        if added_ids:
+            mark_players_participating(
+                tournament,
+                added_ids,
+                actor=cast(User, request.user),
+            )
+        if removed_ids:
+            clear_participating_status(
+                tournament,
+                removed_ids,
+                actor=cast(User, request.user),
+            )
         log_participant_membership_changes(
             tournament,
             added_player_ids=added_ids,

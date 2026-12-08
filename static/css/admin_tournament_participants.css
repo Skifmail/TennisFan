@@ -284,6 +284,17 @@
     cursor: pointer;
 }
 
+.tournament-player-picker [hidden] {
+    display: none !important;
+}
+
+.tpp-status-select[data-status="participating"] {
+    border-color: rgba(22, 163, 74, 0.55);
+    background: rgba(22, 163, 74, 0.12);
+    color: #15803d;
+    font-weight: 600;
+}
+
 .tpp-status-select[data-status="thinking"],
 .tpp-status-select[data-status="callback"],
 .tpp-status-select[data-status="promised"] {

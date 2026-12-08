@@ -2846,6 +2846,7 @@ class SeasonArchive(models.Model):
 class TournamentOutreachStatus(models.TextChoices):
     """Статус коммуникации с игроком по конкретному турниру."""
 
+    PARTICIPATING = "participating", "Участвует"
     THINKING = "thinking", "Думает"
     CALLBACK = "callback", "Перезвонить"
     PROMISED = "promised", "Обещал сыграть"
@@ -2970,6 +2971,8 @@ class TournamentPlayerOutreach(models.Model):
     @property
     def bucket(self) -> str:
         """Вернуть логическую колонку виджета для данного статуса."""
+        if self.status == TournamentOutreachStatus.PARTICIPATING:
+            return "selected"
         if self.status in POSSIBLE_OUTREACH_STATUSES:
             return "possible"
         if self.status in DECLINED_OUTREACH_STATUSES:

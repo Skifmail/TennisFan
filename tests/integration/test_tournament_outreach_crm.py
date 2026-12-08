@@ -15,6 +15,7 @@ from django.utils import timezone
 from apps.notifications.models import Delivery, EventPolicy, NotificationPreference
 from apps.tournaments.crm_service import (
     apply_pending_outreach_payload,
+    clear_participating_status,
     notify_players_added_by_admin,
     record_player_call,
     send_due_callback_reminders,
@@ -435,3 +436,43 @@ def test_unsaved_redirect_helper_validates_target_url(
     )
     evil_req.user = admin_user
     assert model_admin._safe_unsaved_redirect(evil_req) is None
+
+
+@pytest.mark.django_db
+def test_participating_status_auto_set_on_registration_and_cleared_on_removal(
+    admin_user: User,
+    player_ivan: Player,
+    tournaments_pair: tuple[Tournament, Tournament],
+) -> None:
+    """При добавлении в турнир (вручную или сам) ставится «Участвует» и сбрасывается перезвон."""
+    from apps.tournaments.models import TournamentTeam
+
+    t1, t2 = tournaments_pair
+    tomorrow = timezone.localdate() + timedelta(days=1)
+
+    # Ранее игрок был в статусе «Перезвонить»
+    update_player_outreach(
+        t1,
+        player_ivan,
+        actor=admin_user,
+        status=TournamentOutreachStatus.CALLBACK,
+        callback_date=tomorrow,
+        callback_date_provided=True,
+    )
+
+    # Игрок регистрируется сам или добавляется в participants -> сигнал ставит «Участвует»
+    t1.participants.add(player_ivan)
+    rec1 = TournamentPlayerOutreach.objects.get(tournament=t1, player=player_ivan)
+    assert rec1.status == TournamentOutreachStatus.PARTICIPATING
+    assert rec1.callback_date is None
+
+    # Парный турнир через TournamentTeam тоже автоматически ставит «Участвует»
+    TournamentTeam.objects.create(tournament=t2, player1=player_ivan)
+    rec2 = TournamentPlayerOutreach.objects.get(tournament=t2, player=player_ivan)
+    assert rec2.status == TournamentOutreachStatus.PARTICIPATING
+
+    # При удалении из участников статус «Участвует» очищается
+    cleared = clear_participating_status(t1, {player_ivan.pk}, actor=admin_user)
+    assert cleared == 1
+    rec1.refresh_from_db()
+    assert rec1.status == ""

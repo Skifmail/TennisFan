@@ -367,7 +367,7 @@ def _build_platform_activity_queryset(
     activity_to = _parse(activity_to_raw)
     is_filtered = bool(activity_q or activity_type or activity_from or activity_to)
 
-    qs = PlatformActivityEvent.objects.select_related("actor")
+    qs = PlatformActivityEvent.objects.select_related("actor", "actor__player")
     if activity_q:
         qs = _filter_platform_activity_by_name(qs, activity_q)
     if activity_type:
@@ -1619,7 +1619,7 @@ def platform_activity_export(request: HttpRequest) -> HttpResponse:
                 event.get_actor_display(),
                 event.actor_role or "",
                 event.get_event_type_display(),
-                event.description or "",
+                event.get_feed_description(),
                 event.amount if event.amount is not None else "",
                 event.currency if event.amount is not None else "",
             ]

@@ -33,6 +33,195 @@ HOME_ACTIVITY_SEEN_MAX_AGE = 60 * 60 * 24 * 365
 
 ActivityEventType = str | PlatformActivityEvent.EventType | tuple[str, ...]
 
+#: Пары ведущих глаголов описания события: (мужской род, женский род).
+_ACTIVITY_VERB_PAIRS: tuple[tuple[str, str], ...] = (
+    ("Зарегистрировался", "Зарегистрировалась"),
+    ("Внёс", "Внесла"),
+    ("Подтвердил", "Подтвердила"),
+    ("Отклонил", "Отклонила"),
+    ("Создал", "Создала"),
+    ("Откликнулся", "Откликнулась"),
+    ("Одобрил", "Одобрила"),
+    ("Пригласил", "Пригласила"),
+    ("Подал", "Подала"),
+    ("Вступил", "Вступила"),
+    ("Опубликовал", "Опубликовала"),
+    ("Записался", "Записалась"),
+    ("Оставил", "Оставила"),
+    ("Отменил", "Отменила"),
+    ("Добавил", "Добавила"),
+)
+
+#: Альтернативные написания мужского рода (например без «ё») -> женский род.
+_ACTIVITY_LEGACY_MALE_VERBS: tuple[tuple[str, str], ...] = (("Внес", "Внесла"),)
+
+#: Типы событий, текст которых никогда не склоняется по полу игрока.
+_NON_INFLECTED_EVENT_TYPES: frozenset[str] = frozenset(
+    {
+        str(PlatformActivityEvent.EventType.ADMIN_ANNOUNCEMENT),
+        *(str(et) for et in PlatformActivityEvent.PAYMENT_EVENT_TYPES),
+    }
+)
+
+
+def _replace_leading_verb(text: str, source: str, target: str) -> str | None:
+    """Заменить ведущий глагол в строке описания при совпадении по границе слова.
+
+    Args:
+        text: Исходный текст описания события.
+        source: Искомый ведущий глагол.
+        target: Новый глагол для подстановки.
+
+    Returns:
+        str | None: Обновлённая строка либо ``None``, если глагол не совпал.
+    """
+    if text == source:
+        return target
+    prefix = f"{source} "
+    if text.startswith(prefix):
+        return f"{target}{text[len(source) :]}"
+    return None
+
+
+def resolve_actor_gender(
+    user: User | None = None,
+    *,
+    player: Player | None = None,
+) -> str:
+    """Определить пол игрока (``female``, ``male`` или пустая строка).
+
+    Args:
+        user: Пользователь платформы или ``None``.
+        player: Профиль игрока, если он уже известен вызывающему коду.
+
+    Returns:
+        str: ``"female"``, ``"male"`` либо ``""``, если пол не указан.
+    """
+    target_player = player
+    if target_player is None and user is not None:
+        try:
+            target_player = getattr(user, "player", None)
+        except Exception:  # noqa: BLE001
+            target_player = None
+    if target_player is None or getattr(target_player, "is_bye", False):
+        return ""
+    raw_gender = str(getattr(target_player, "gender", "") or "").strip().lower()
+    if raw_gender in {"female", "male"}:
+        return raw_gender
+    return ""
+
+
+def actor_verb(
+    user: User | None,
+    male: str,
+    female: str,
+    *,
+    player: Player | None = None,
+) -> str:
+    """Выбрать форму глагола прошедшего времени по полу игрока.
+
+    Если пол не указан или мужской, возвращается форма мужского рода.
+
+    Args:
+        user: Пользователь, совершивший действие.
+        male: Глагол мужского рода (например «Внёс»).
+        female: Глагол женского рода (например «Внесла»).
+        player: Профиль игрока, если уже загружен.
+
+    Returns:
+        str: Согласованная по полу форма глагола.
+    """
+    if resolve_actor_gender(user, player=player) == "female":
+        return female
+    return male
+
+
+def inflect_activity_description(
+    description: str,
+    *,
+    gender: str,
+    event_type: ActivityEventType = "",
+) -> str:
+    """Согласовать ведущий глагол описания события ленты с полом игрока.
+
+    Ручные объявления администратора и описания оплат не изменяются. При
+    неизвестном поле (``gender == ""``) исходный текст сохраняется как есть.
+
+    Args:
+        description: Текст описания действия.
+        gender: Пол игрока (``"female"``, ``"male"`` или ``""``).
+        event_type: Тип события (необязательно).
+
+    Returns:
+        str: Описание с согласованным глаголом.
+    """
+    if not description or gender not in {"female", "male"}:
+        return description
+    normalized_type = normalize_event_type(event_type) if event_type else ""
+    if normalized_type in _NON_INFLECTED_EVENT_TYPES:
+        return description
+
+    if gender == "female":
+        for male_verb, female_verb in (
+            *_ACTIVITY_VERB_PAIRS,
+            *_ACTIVITY_LEGACY_MALE_VERBS,
+        ):
+            replaced = _replace_leading_verb(description, male_verb, female_verb)
+            if replaced is not None:
+                return replaced
+        return description
+
+    for male_verb, female_verb in _ACTIVITY_VERB_PAIRS:
+        replaced = _replace_leading_verb(description, female_verb, male_verb)
+        if replaced is not None:
+            return replaced
+    return description
+
+
+def sync_actor_activity_descriptions(user_id: int | None, gender: str) -> int:
+    """Обновить сохранённые описания прошлых событий игрока при смене пола в профиле.
+
+    Args:
+        user_id: Идентификатор пользователя.
+        gender: Актуальный пол игрока (``"female"`` или ``"male"``).
+
+    Returns:
+        int: Количество обновлённых записей в журнале активности.
+    """
+    if not user_id or gender not in {"female", "male"}:
+        return 0
+    try:
+        events = list(
+            PlatformActivityEvent.objects.filter(actor_id=user_id).exclude(
+                event_type__in=_NON_INFLECTED_EVENT_TYPES
+            )
+        )
+        to_update: list[PlatformActivityEvent] = []
+        for event in events:
+            current = event.description or ""
+            updated = inflect_activity_description(
+                current,
+                gender=gender,
+                event_type=event.event_type,
+            )
+            if updated != current:
+                event.description = updated[:500]
+                to_update.append(event)
+        if to_update:
+            PlatformActivityEvent.objects.bulk_update(
+                to_update,
+                ["description"],
+                batch_size=500,
+            )
+        return len(to_update)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "Не удалось синхронизировать род событий активности для user_id=%s: %s",
+            user_id,
+            exc,
+        )
+        return 0
+
 
 def doubles_sparring_noun(kind: str) -> str:
     """Вернуть название вида спарринга для текста ленты.
@@ -175,6 +364,11 @@ def log_activity(
         resolved_role = (
             actor_role if actor_role is not None else resolve_actor_role(actor)
         )
+        normalized_description = inflect_activity_description(
+            description,
+            gender=resolve_actor_gender(actor),
+            event_type=event_type_value,
+        )
         amount_value: Decimal | None
         if amount is None:
             amount_value = None
@@ -188,7 +382,7 @@ def log_activity(
             "actor": actor,
             "actor_name": resolved_name,
             "actor_role": resolved_role,
-            "description": description[:500],
+            "description": normalized_description[:500],
             "amount": amount_value,
             "currency": currency or "RUB",
             "target_url": target_url[:500],

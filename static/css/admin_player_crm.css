@@ -304,7 +304,8 @@
     white-space: nowrap;
 }
 
-.crm-status--participant { background: rgba(22, 163, 74, 0.14); color: #15803d; border: 1px solid rgba(22, 163, 74, 0.3); }
+.crm-status--participant,
+.crm-status--participating { background: rgba(22, 163, 74, 0.14); color: #15803d; border: 1px solid rgba(22, 163, 74, 0.3); }
 .crm-status--thinking    { background: rgba(217, 119, 6, 0.14); color: #b45309; border: 1px solid rgba(217, 119, 6, 0.32); }
 .crm-status--callback    { background: rgba(234, 88, 12, 0.14); color: #c2410c; border: 1px solid rgba(234, 88, 12, 0.32); }
 .crm-status--promised    { background: rgba(22, 163, 74, 0.12); color: #15803d; border: 1px solid rgba(22, 163, 74, 0.28); }

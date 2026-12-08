@@ -39,7 +39,9 @@ def outreach_status_options() -> list[dict[str, str]]:
         {"value": "", "label": "Без статуса", "bucket": "available"},
     ]
     for code, label in TournamentOutreachStatus.choices:
-        if code in POSSIBLE_OUTREACH_STATUSES:
+        if code == TournamentOutreachStatus.PARTICIPATING:
+            bucket = "selected"
+        elif code in POSSIBLE_OUTREACH_STATUSES:
             bucket = "possible"
         elif code in DECLINED_OUTREACH_STATUSES:
             bucket = "declined"
@@ -360,6 +362,90 @@ def log_participant_membership_changes(
         )
     if logs:
         TournamentOutreachLog.objects.bulk_create(logs)
+
+
+@transaction.atomic
+def mark_players_participating(
+    tournament: Tournament,
+    player_ids: set[int] | list[int] | tuple[int, ...],
+    *,
+    actor: User | None = None,
+) -> int:
+    """Автоматически проставить статус «Участвует» добавленным в турнир игрокам.
+
+    Args:
+        tournament: Турнир, в который добавлены игроки.
+        player_ids: Идентификаторы добавленных игроков.
+        actor: Администратор (если добавлено вручную в админке).
+
+    Returns:
+        int: Количество обновлённых или созданных CRM-записей.
+    """
+    ids = {int(pid) for pid in player_ids if pid}
+    if not ids or not tournament.pk:
+        return 0
+
+    players = list(Player.objects.filter(pk__in=ids, is_bye=False))
+    if not players:
+        return 0
+
+    updated = 0
+    for player in players:
+        record, created = TournamentPlayerOutreach.objects.get_or_create(
+            tournament=tournament,
+            player=player,
+            defaults={
+                "status": TournamentOutreachStatus.PARTICIPATING,
+                "updated_by": actor,
+            },
+        )
+        if created:
+            updated += 1
+            continue
+        changed_fields: list[str] = []
+        if record.status != TournamentOutreachStatus.PARTICIPATING:
+            record.status = TournamentOutreachStatus.PARTICIPATING
+            changed_fields.append("status")
+        if record.callback_date is not None:
+            record.callback_date = None
+            changed_fields.append("callback_date")
+        if record.callback_reminder_sent_at is not None:
+            record.callback_reminder_sent_at = None
+            changed_fields.append("callback_reminder_sent_at")
+        if actor is not None and record.updated_by_id != actor.pk:
+            record.updated_by = actor
+            changed_fields.append("updated_by")
+        if changed_fields:
+            changed_fields.append("updated_at")
+            record.save(update_fields=changed_fields)
+            updated += 1
+    return updated
+
+
+@transaction.atomic
+def clear_participating_status(
+    tournament: Tournament,
+    player_ids: set[int] | list[int] | tuple[int, ...],
+    *,
+    actor: User | None = None,
+) -> int:
+    """Сбросить статус «Участвует» у игроков, удалённых из участников турнира."""
+    ids = {int(pid) for pid in player_ids if pid}
+    if not ids or not tournament.pk:
+        return 0
+    update_kwargs: dict[str, Any] = {
+        "status": "",
+        "updated_at": timezone.now(),
+    }
+    if actor is not None:
+        update_kwargs["updated_by"] = actor
+    return int(
+        TournamentPlayerOutreach.objects.filter(
+            tournament=tournament,
+            player_id__in=ids,
+            status=TournamentOutreachStatus.PARTICIPATING,
+        ).update(**update_kwargs)
+    )
 
 
 @transaction.atomic

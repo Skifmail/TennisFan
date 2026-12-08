@@ -1026,10 +1026,30 @@ def apply_proposal_on_admin_accept(sender, instance, created, **kwargs):
 
 
 @receiver(m2m_changed, sender=Tournament.participants.through)
-def on_tournament_participants_changed(sender, instance, action, **kwargs: Any) -> None:
-    """После добавления участников — прогресс режима «Старт после набора»."""
+def on_tournament_participants_changed(
+    sender, instance, action, reverse=False, pk_set=None, **kwargs: Any
+) -> None:
+    """После добавления участников — статус CRM «Участвует» и «Старт после набора»."""
     if action != "post_add":
         return
+
+    try:
+        from apps.tournaments.crm_service import mark_players_participating
+
+        if reverse and pk_set:
+            for tournament in Tournament.objects.filter(pk__in=pk_set):
+                mark_players_participating(tournament, {instance.pk})
+        elif not reverse and pk_set:
+            mark_players_participating(instance, set(pk_set))
+    except Exception:
+        logger.exception(
+            "CRM mark_players_participating failed for instance pk=%s",
+            getattr(instance, "pk", None),
+        )
+
+    if reverse:
+        return
+
     try:
         from apps.tournaments.start_after_fill import maybe_progress_start_after_fill
 
@@ -1043,11 +1063,30 @@ def on_tournament_participants_changed(sender, instance, action, **kwargs: Any) 
 
 @receiver(post_save, sender=TournamentTeam)
 def on_tournament_team_saved(sender, instance, **kwargs: Any) -> None:
-    """После комплектации пары — прогресс «Старт после набора»."""
-    if getattr(instance, "player2_id", None) is None:
-        return
+    """После сохранения команды — статус CRM «Участвует» и «Старт после набора»."""
     tournament = getattr(instance, "tournament", None)
     if tournament is None:
+        return
+    try:
+        from apps.tournaments.crm_service import mark_players_participating
+
+        team_player_ids = {
+            pid
+            for pid in (
+                getattr(instance, "player1_id", None),
+                getattr(instance, "player2_id", None),
+            )
+            if pid
+        }
+        if team_player_ids:
+            mark_players_participating(tournament, team_player_ids)
+    except Exception:
+        logger.exception(
+            "CRM mark_players_participating failed for doubles tournament pk=%s",
+            getattr(tournament, "pk", None),
+        )
+
+    if getattr(instance, "player2_id", None) is None:
         return
     try:
         from apps.tournaments.start_after_fill import maybe_progress_start_after_fill

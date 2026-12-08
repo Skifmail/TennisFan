@@ -7,6 +7,7 @@ document.addEventListener("DOMContentLoaded", () => {
         records: {},
         statuses: [
             { value: "", label: "Без статуса", bucket: "available" },
+            { value: "participating", label: "Участвует", bucket: "selected" },
             { value: "thinking", label: "Думает", bucket: "possible" },
             { value: "callback", label: "Перезвонить", bucket: "possible" },
             { value: "promised", label: "Обещал сыграть", bucket: "possible" },
@@ -189,7 +190,44 @@ document.addEventListener("DOMContentLoaded", () => {
         const getPlayerBucket = (option) => {
             if (option.selected) return "selected";
             const rec = getRecord(option.value);
-            return statusBucketMap.get(rec.status || "") || "available";
+            const bucket = statusBucketMap.get(rec.status || "") || "available";
+            return bucket === "selected" ? "available" : bucket;
+        };
+
+        const setLocalParticipating = (playerId, isParticipating) => {
+            const key = String(playerId);
+            const current = getRecord(key);
+            if (isParticipating) {
+                const updated = Object.assign({}, current, {
+                    status: "participating",
+                    status_label: statusLabelMap.get("participating") || "Участвует",
+                    bucket: "selected",
+                    callback_date: "",
+                    callback_date_label: "",
+                });
+                stateByPlayer.set(key, updated);
+                if (!config.tournament_id) {
+                    pendingByPlayer.set(
+                        key,
+                        Object.assign({}, pendingByPlayer.get(key) || {}, updated)
+                    );
+                    syncPendingInput();
+                }
+            } else if (current.status === "participating") {
+                const updated = Object.assign({}, current, {
+                    status: "",
+                    status_label: "",
+                    bucket: "available",
+                });
+                stateByPlayer.set(key, updated);
+                if (!config.tournament_id && pendingByPlayer.has(key)) {
+                    pendingByPlayer.set(
+                        key,
+                        Object.assign({}, pendingByPlayer.get(key), updated)
+                    );
+                    syncPendingInput();
+                }
+            }
         };
 
         const postJson = async (url, body) => {
@@ -344,7 +382,10 @@ document.addEventListener("DOMContentLoaded", () => {
             let limit = pageSize;
 
             const moveOptions = (options, toSelected) => {
-                for (const opt of options) opt.selected = toSelected;
+                for (const opt of options) {
+                    opt.selected = toSelected;
+                    setLocalParticipating(opt.value, toSelected);
+                }
                 select.dispatchEvent(new Event("change", { bubbles: true }));
             };
 
@@ -507,6 +548,10 @@ document.addEventListener("DOMContentLoaded", () => {
                     }
                     statusSelect.addEventListener("change", () => {
                         const newStatus = statusSelect.value;
+                        if (newStatus === "participating") {
+                            moveOptions([option], true);
+                            return;
+                        }
                         const patch = { status: newStatus };
                         if (newStatus === "callback" && !rec.callback_date) {
                             patch.callback_date = isoDateOffset(1);

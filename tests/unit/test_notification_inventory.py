@@ -105,6 +105,9 @@ def test_catalog_when_seed_migration_loaded_should_cover_all_current_events() ->
     crm_callback_migration = import_module(
         "apps.notifications.migrations.0023_tournament_crm_callback_reminder_event"
     )
+    added_by_admin_migration = import_module(
+        "apps.notifications.migrations.0024_tournament_added_by_admin_event"
+    )
     junior_migration = import_module("apps.juniors.migrations.0008_notification_policy")
     assert {
         row["key"]
@@ -117,6 +120,7 @@ def test_catalog_when_seed_migration_loaded_should_cover_all_current_events() ->
             *junior_sparring_migration.ROWS,
             *doubles_join_migration.ROWS,
             *crm_callback_migration.ROWS,
+            *added_by_admin_migration.ROWS,
             *support_migration.ROWS,
             *camp_migration.ROWS,
             *camp_followup_migration.ROWS,

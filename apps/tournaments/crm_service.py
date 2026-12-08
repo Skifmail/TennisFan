@@ -599,3 +599,112 @@ def send_due_callback_reminders(*, dry_run: bool = False) -> int:
             record.save(update_fields=["callback_reminder_sent_at", "updated_at"])
             sent_count += 1
     return sent_count
+
+
+def _format_tournament_dates(tournament: Tournament) -> str:
+    """Сформировать строку с датами проведения турнира."""
+    if tournament.start_date and tournament.end_date:
+        if tournament.start_date == tournament.end_date:
+            return str(tournament.start_date.strftime("%d.%m.%Y"))
+        return (
+            f"{tournament.start_date.strftime('%d.%m.%Y')} — "
+            f"{tournament.end_date.strftime('%d.%m.%Y')}"
+        )
+    if tournament.start_date:
+        return str(tournament.start_date.strftime("%d.%m.%Y"))
+    return ""
+
+
+def _send_added_by_admin_email(
+    tournament: Tournament,
+    player: Player,
+    *,
+    tournament_url: str,
+    tournament_dates: str,
+) -> None:
+    """Отправить игроку email-уведомление о добавлении в турнир администратором."""
+    email = (player.user.email or "").strip()
+    if not email:
+        return
+
+    player_name = (
+        player.user.first_name.strip() or player.user.get_full_name().strip() or email
+    )
+    context = {
+        "player_name": player_name,
+        "tournament_name": tournament.name,
+        "tournament_city": tournament.city or "",
+        "tournament_dates": tournament_dates,
+        "tournament_url": tournament_url,
+    }
+    subject = f"Вы добавлены в турнир «{tournament.name}»"
+    html_content = render_to_string("emails/tournament_added_by_admin.html", context)
+    text_content = strip_tags(html_content)
+    msg = EmailMultiAlternatives(
+        subject=subject,
+        body=text_content,
+        from_email=getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@tennisfan.ru"),
+        to=[email],
+        event_key="tournament.added_by_admin",
+        capture_event=False,
+    )
+    msg.attach_alternative(html_content, "text/html")
+    try:
+        msg.send(fail_silently=False)
+    except Exception:
+        logger.exception(
+            "Не удалось отправить email о добавлении в турнир {} игроку {}",
+            tournament.pk,
+            player.pk,
+        )
+
+
+def notify_players_added_by_admin(
+    tournament: Tournament,
+    added_player_ids: set[int],
+) -> int:
+    """Уведомить игроков, добавленных администратором в турнир (ЛК, push и email).
+
+    Args:
+        tournament: Сохранённый турнир.
+        added_player_ids: Множество ID игроков, добавленных при сохранении формы.
+
+    Returns:
+        int: Количество уведомлённых игроков.
+    """
+    if not added_player_ids:
+        return 0
+
+    players = list(
+        Player.objects.filter(
+            pk__in=added_player_ids,
+            is_bye=False,
+            user__is_active=True,
+        ).select_related("user")
+    )
+    if not players:
+        return 0
+
+    tournament_path = reverse("tournament_detail", args=[tournament.slug])
+    tournament_url = f"{_site_base_url()}{tournament_path}"
+    tournament_dates = _format_tournament_dates(tournament)
+    date_part = f" ({tournament_dates})" if tournament_dates else ""
+    message = (f"Администратор добавил вас в турнир «{tournament.name}»{date_part}.")[
+        :255
+    ]
+
+    for player in players:
+        create_notification(
+            event_key="tournament.added_by_admin",
+            user=player.user,
+            message=message,
+            url=tournament_path,
+        )
+        _send_added_by_admin_email(
+            tournament,
+            player,
+            tournament_url=tournament_url,
+            tournament_dates=tournament_dates,
+        )
+
+    return len(players)

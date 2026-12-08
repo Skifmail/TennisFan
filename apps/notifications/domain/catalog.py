@@ -194,6 +194,9 @@ EVENTS: Final[dict[str, EventDefinition]] = {
     "tournament.crm_callback_reminder": EventDefinition(
         "Напоминание перезвонить игроку", "Турниры", "inbox", False
     ),
+    "tournament.added_by_admin": EventDefinition(
+        "Добавление в турнир администратором", "Турниры", "inbox", False
+    ),
     "sparring.published": EventDefinition(
         "Новый спарринг в городе", "Спарринги", "inbox", False
     ),
@@ -400,6 +403,8 @@ PRODUCER_EVENTS: Final[dict[str, str]] = {
     "apps.tournaments.solo_teams:remove_solo_teams_from_doubles_tournament": "tournament.solo_removed",
     "apps.tournaments.crm_service:_notify_admins_callback_due": "tournament.crm_callback_reminder",
     "apps.tournaments.crm_service:_send_callback_reminder_email": "tournament.crm_callback_reminder",
+    "apps.tournaments.crm_service:notify_players_added_by_admin": "tournament.added_by_admin",
+    "apps.tournaments.crm_service:_send_added_by_admin_email": "tournament.added_by_admin",
     "apps.tournaments.utils:notify_participants_match_deadline_changed": "match.deadline_changed",
     "apps.tournaments.views:_do_add_partner": "tournament.partner_added",
     "apps.tournaments.views:_do_join_team": "tournament.team_joined",

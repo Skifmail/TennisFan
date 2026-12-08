@@ -672,4 +672,206 @@ document.addEventListener("DOMContentLoaded", () => {
         new MutationObserver(refreshAll).observe(select, { childList: true, subtree: true });
         refreshAll();
     }
+
+    // Контроль несохранённых изменений в карточке турнира
+    const primaryPicker = document.querySelector("select[data-player-picker]");
+    const tournamentForm = primaryPicker ? primaryPicker.closest("form") : null;
+    if (tournamentForm) {
+        let formDirty = false;
+        let isSubmitting = false;
+        let pendingHref = "";
+        let lastFocused = null;
+
+        const hasUnsavedDraftNote = () =>
+            Boolean(tournamentForm.querySelector(".tpp-note-editor"));
+
+        const hasPendingOutreach = () => {
+            const pending = tournamentForm.querySelector(
+                'input[name="outreach_pending_payload"]'
+            );
+            return Boolean(pending && pending.value);
+        };
+
+        const isDirty = () => formDirty || hasUnsavedDraftNote() || hasPendingOutreach();
+
+        const isIgnoredControl = (target) => {
+            if (!target || !(target instanceof HTMLElement)) return true;
+            if (target.closest(".participant-filters")) return true;
+            if (target.closest(".tpp-controls")) return true;
+            if (target.classList.contains("tpp-note-textarea")) return true;
+            if (target.name === "_unsaved_redirect_to") return true;
+            return false;
+        };
+
+        const markDirtyOnEvent = (ev) => {
+            const target = ev.target;
+            if (isIgnoredControl(target)) return;
+            if (
+                ev.isTrusted ||
+                (target instanceof HTMLElement &&
+                    target.matches("select[data-player-picker]"))
+            ) {
+                formDirty = true;
+            }
+        };
+
+        tournamentForm.addEventListener("input", markDirtyOnEvent, true);
+        tournamentForm.addEventListener("change", markDirtyOnEvent, true);
+
+        // Валидная отправка формы (через кнопки Django Admin или модалку) снимает блокировку
+        tournamentForm.addEventListener("submit", () => {
+            isSubmitting = true;
+        });
+
+        // Скрытое поле для безопасного редиректа после «Сохранить и перейти»
+        let redirectInput = tournamentForm.querySelector(
+            'input[name="_unsaved_redirect_to"]'
+        );
+        if (!redirectInput) {
+            redirectInput = el("input");
+            redirectInput.type = "hidden";
+            redirectInput.name = "_unsaved_redirect_to";
+            redirectInput.value = "";
+            tournamentForm.append(redirectInput);
+        }
+
+        // Если нажата обычная кнопка «Сохранить» — очищаем кастомный редирект
+        for (const submitBtn of tournamentForm.querySelectorAll(
+            'input[type="submit"], button[type="submit"]'
+        )) {
+            submitBtn.addEventListener("click", () => {
+                redirectInput.value = "";
+            });
+        }
+
+        // Модальное окно подтверждения выхода
+        const backdrop = el("div", "", "tpp-modal-backdrop");
+        backdrop.hidden = true;
+        backdrop.setAttribute("role", "dialog");
+        backdrop.setAttribute("aria-modal", "true");
+        backdrop.setAttribute("aria-labelledby", "tpp-unsaved-title");
+
+        const dialog = el("div", "", "tpp-modal-dialog");
+        const modalTitle = el("h3", "Несохранённые изменения", "tpp-modal-title");
+        modalTitle.id = "tpp-unsaved-title";
+        const modalText = el(
+            "p",
+            "В карточке турнира есть несохранённые изменения. Если выйти без сохранения, они будут потеряны, а добавленным игрокам не отправятся уведомления.",
+            "tpp-modal-text"
+        );
+
+        const modalActions = el("div", "", "tpp-modal-actions");
+
+        const closeModal = () => {
+            backdrop.classList.remove("is-open");
+            backdrop.hidden = true;
+            pendingHref = "";
+            if (lastFocused && typeof lastFocused.focus === "function") {
+                lastFocused.focus();
+            }
+            lastFocused = null;
+        };
+
+        const saveAndLeaveBtn = btn(
+            "Сохранить и перейти",
+            () => {
+                const targetUrl = pendingHref;
+                closeModal();
+                redirectInput.value = targetUrl;
+                if (typeof tournamentForm.requestSubmit === "function") {
+                    tournamentForm.requestSubmit();
+                } else {
+                    isSubmitting = true;
+                    tournamentForm.submit();
+                }
+            },
+            "tpp-modal-btn tpp-modal-btn--primary"
+        );
+
+        const leaveWithoutSavingBtn = btn(
+            "Выйти без сохранения",
+            () => {
+                const targetUrl = pendingHref;
+                isSubmitting = true;
+                closeModal();
+                if (targetUrl) {
+                    window.location.assign(targetUrl);
+                }
+            },
+            "tpp-modal-btn tpp-modal-btn--danger"
+        );
+
+        const stayBtn = btn(
+            "Вернуться к редактированию",
+            closeModal,
+            "tpp-modal-btn tpp-modal-btn--secondary"
+        );
+
+        modalActions.append(saveAndLeaveBtn, leaveWithoutSavingBtn, stayBtn);
+        dialog.append(modalTitle, modalText, modalActions);
+        backdrop.append(dialog);
+        document.body.append(backdrop);
+
+        const openModal = (href) => {
+            pendingHref = href;
+            lastFocused = document.activeElement;
+            backdrop.hidden = false;
+            requestAnimationFrame(() => {
+                backdrop.classList.add("is-open");
+                saveAndLeaveBtn.focus();
+            });
+        };
+
+        backdrop.addEventListener("click", (ev) => {
+            if (ev.target === backdrop) closeModal();
+        });
+
+        document.addEventListener("keydown", (ev) => {
+            if (ev.key === "Escape" && !backdrop.hidden) {
+                ev.preventDefault();
+                closeModal();
+            }
+        });
+
+        // Перехват кликов по ссылкам навигации (другие разделы админки, выход на сайт и т.д.)
+        document.addEventListener(
+            "click",
+            (ev) => {
+                if (isSubmitting || !isDirty()) return;
+                if (ev.defaultPrevented) return;
+                if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) {
+                    return;
+                }
+                const link = ev.target instanceof Element ? ev.target.closest("a[href]") : null;
+                if (!link) return;
+                if (link.closest(".tournament-player-picker") || link.closest(".tpp-modal-backdrop")) {
+                    return;
+                }
+                if (link.target && link.target.toLowerCase() === "_blank") return;
+                if (link.hasAttribute("download")) return;
+
+                const rawHref = (link.getAttribute("href") || "").trim();
+                if (
+                    !rawHref ||
+                    rawHref.startsWith("#") ||
+                    rawHref.startsWith("javascript:") ||
+                    rawHref.startsWith("tel:") ||
+                    rawHref.startsWith("mailto:")
+                ) {
+                    return;
+                }
+
+                ev.preventDefault();
+                openModal(link.href);
+            },
+            true
+        );
+
+        // Защита от закрытия вкладки / обновления страницы / кнопки «Назад»
+        window.addEventListener("beforeunload", (ev) => {
+            if (isSubmitting || !isDirty()) return;
+            ev.preventDefault();
+            ev.returnValue = "";
+        });
+    }
 });

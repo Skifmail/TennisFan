@@ -1,0 +1,28 @@
+<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; color: #1f2328; line-height: 1.5; max-width: 600px;">
+  <h2 style="margin: 0 0 12px; font-size: 18px; color: #0f172a;">Напоминание: нужно перезвонить игроку</h2>
+  <p style="margin: 0 0 14px;">Запланирован звонок по турниру <strong>{{ tournament_name }}</strong>.</p>
+  <div style="padding: 14px 16px; border: 1px solid #d0d7de; border-radius: 8px; background: #f8fafc; margin-bottom: 16px;">
+    <p style="margin: 0 0 6px;"><strong>Игрок:</strong> {{ player_name }}{% if player_city %} ({{ player_city }}){% endif %}</p>
+    <p style="margin: 0 0 6px;"><strong>Дата перезвона:</strong> {{ callback_date }}</p>
+    <p style="margin: 0 0 6px;">
+      <strong>Телефон:</strong>
+      {% if tel_href %}
+        <a href="{{ tel_href }}" style="color: #0b5cad; font-weight: 600; text-decoration: none;">{{ phone }}</a>
+      {% else %}
+        не указан
+      {% endif %}
+    </p>
+    {% if note %}
+      <p style="margin: 8px 0 0; padding-top: 8px; border-top: 1px solid #e2e8f0;">
+        <strong>Заметка:</strong><br>{{ note|linebreaksbr }}
+      </p>
+    {% endif %}
+  </div>
+  <p style="margin: 0 0 10px;">
+    {% if tel_href %}
+      <a href="{{ tel_href }}" style="display: inline-block; padding: 10px 16px; background: #16a34a; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: 600; margin-right: 8px;">Позвонить {{ phone }}</a>
+    {% endif %}
+    <a href="{{ tournament_url }}" style="display: inline-block; padding: 10px 16px; background: #0b5cad; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: 600; margin-right: 8px;">Открыть турнир</a>
+    <a href="{{ crm_url }}" style="display: inline-block; padding: 10px 16px; background: #f1f5f9; color: #0f172a; text-decoration: none; border-radius: 6px; font-weight: 600; border: 1px solid #cbd5e1;">Карточка CRM</a>
+  </p>
+</div>

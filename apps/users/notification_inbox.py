@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from apps.tournaments.postpayment import phone_to_tel_href
 from apps.users.models import Notification
+
+_CALLBACK_PHONE_RE = re.compile(r"Тел\.:\s*([+\d][\d\s\-()]{6,22})")
 
 KIND_LABELS: dict[str, str] = {
     "sparring": "Спарринг",
@@ -49,6 +53,22 @@ class InboxCard:
     kind_label: str
     was_unread: bool
     action_label: str
+    call_href: str = ""
+    call_label: str = ""
+
+
+def _extract_callback_phone(note: Notification) -> tuple[str, str]:
+    """Извлечь tel:-ссылку из уведомления-напоминания о перезвоне для быстрого набора."""
+    if note.event_key != "tournament.crm_callback_reminder":
+        return "", ""
+    match = _CALLBACK_PHONE_RE.search(note.message or "")
+    if not match:
+        return "", ""
+    phone = match.group(1).strip()
+    tel_href = phone_to_tel_href(phone)
+    if not tel_href:
+        return "", ""
+    return tel_href, f"Позвонить {phone}"
 
 
 def classify_notification(message: str) -> str:
@@ -119,18 +139,23 @@ def build_inbox_context(
     Returns:
         dict[str, Any]: Карточки, сводка и непустые группы для фильтра.
     """
-    cards = [
-        InboxCard(
-            message=note.message,
-            url=safe_notification_url(note.url),
-            created_at=note.created_at,
-            kind=(kind := classify_notification(note.message)),
-            kind_label=KIND_LABELS[kind],
-            was_unread=note.pk in unread_ids,
-            action_label=notification_action_label(kind),
+    cards = []
+    for note in notes:
+        kind = classify_notification(note.message)
+        call_href, call_label = _extract_callback_phone(note)
+        cards.append(
+            InboxCard(
+                message=note.message,
+                url=safe_notification_url(note.url),
+                created_at=note.created_at,
+                kind=kind,
+                kind_label=KIND_LABELS[kind],
+                was_unread=note.pk in unread_ids,
+                action_label=notification_action_label(kind),
+                call_href=call_href,
+                call_label=call_label,
+            )
         )
-        for note in notes
-    ]
     counts = {kind: 0 for kind in _KIND_ORDER}
     for card in cards:
         counts[card.kind] += 1

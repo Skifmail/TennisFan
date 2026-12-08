@@ -1,0 +1,453 @@
+/* Стили страницы CRM-карточки клиента в Django Admin */
+
+.crm-shell {
+    --crm-ease: cubic-bezier(0.23, 1, 0.32, 1);
+    --crm-bg: var(--body-bg, #ffffff);
+    --crm-bg-alt: var(--darkened-bg, #f8fafc);
+    --crm-border: var(--border-color, #d0d7de);
+    --crm-hairline: var(--hairline-color, #e5e7eb);
+    --crm-fg: var(--body-fg, #1f2328);
+    --crm-muted: var(--body-quiet-color, #656d76);
+
+    max-width: 78rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    margin-bottom: 2rem;
+}
+
+.crm-hero {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem;
+    padding: 1.15rem 1.3rem;
+    background: var(--crm-bg);
+    border: 1px solid var(--crm-border);
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.crm-hero-main {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    min-width: 0;
+}
+
+.crm-hero-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.crm-name {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: var(--crm-fg);
+    line-height: 1.2;
+}
+
+.crm-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.18rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.crm-pill--neutral {
+    background: var(--crm-bg-alt);
+    color: var(--crm-fg);
+    border: 1px solid var(--crm-border);
+}
+
+.crm-pill--level {
+    background: rgba(59, 130, 246, 0.12);
+    color: #1d4ed8;
+    border: 1px solid rgba(59, 130, 246, 0.3);
+}
+
+.crm-contacts-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    font-size: 0.85rem;
+}
+
+.crm-hero-links {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.crm-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.45rem 0.85rem;
+    border-radius: 7px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    text-decoration: none;
+    color: var(--crm-fg);
+    background: var(--crm-bg-alt);
+    border: 1px solid var(--crm-border);
+    transition: transform 140ms var(--crm-ease), border-color 140ms var(--crm-ease);
+}
+
+.crm-action-btn:active { transform: scale(0.97); }
+
+@media (hover: hover) and (pointer: fine) {
+    .crm-action-btn:hover {
+        border-color: var(--link-fg, #0b5cad);
+    }
+}
+
+.crm-action-btn--call {
+    color: #ffffff;
+    background: #16a34a;
+    border-color: #15803d;
+}
+
+.crm-meta-link {
+    color: var(--link-fg, #0b5cad);
+    text-decoration: none;
+    font-weight: 500;
+}
+
+.crm-meta-chip {
+    padding: 0.2rem 0.55rem;
+    border-radius: 6px;
+    background: var(--crm-bg-alt);
+    border: 1px solid var(--crm-hairline);
+    color: var(--crm-fg);
+    font-size: 0.8rem;
+}
+
+.crm-muted {
+    color: var(--crm-muted);
+    font-size: 0.82rem;
+}
+
+/* KPI */
+.crm-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.85rem;
+}
+
+.crm-kpi-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.9rem 1.05rem;
+    background: var(--crm-bg);
+    border: 1px solid var(--crm-border);
+    border-radius: 10px;
+}
+
+.crm-kpi-label {
+    font-size: 0.78rem;
+    color: var(--crm-muted);
+    font-weight: 500;
+}
+
+.crm-kpi-value {
+    font-size: 1.55rem;
+    font-weight: 700;
+    color: var(--crm-fg);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+}
+
+.crm-kpi-value--accent {
+    color: #c2410c;
+}
+
+/* Секции */
+.crm-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 1.1rem 1.25rem;
+    background: var(--crm-bg);
+    border: 1px solid var(--crm-border);
+    border-radius: 12px;
+}
+
+.crm-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.crm-section-title-group {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.crm-section h3 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--crm-fg);
+}
+
+.crm-section-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.6rem;
+    height: 1.35rem;
+    padding: 0 0.45rem;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: var(--crm-bg-alt);
+    border: 1px solid var(--crm-border);
+    color: var(--crm-fg);
+}
+
+/* Карточки турниров */
+.crm-tournament-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+    gap: 0.85rem;
+}
+
+.crm-tcard {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.85rem 0.95rem;
+    background: var(--crm-bg-alt);
+    border: 1px solid var(--crm-hairline);
+    border-radius: 9px;
+}
+
+.crm-tcard-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.crm-tcard-title {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--link-fg, #0b5cad);
+    text-decoration: none;
+    line-height: 1.3;
+}
+
+.crm-tcard-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    justify-content: flex-end;
+}
+
+.crm-tcard-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.8rem;
+    color: var(--crm-fg);
+}
+
+.crm-tcard-note {
+    font-size: 0.82rem;
+    line-height: 1.45;
+    color: var(--crm-fg);
+    background: var(--crm-bg);
+    border-left: 3px solid #3b82f6;
+    border-radius: 4px;
+    padding: 0.45rem 0.65rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.crm-cb-tag {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+    padding: 0.16rem 0.5rem;
+    border-radius: 6px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.crm-cb-tag--overdue  { background: rgba(220, 38, 38, 0.14); color: #b91c1c; }
+.crm-cb-tag--today    { background: rgba(234, 88, 12, 0.16); color: #c2410c; }
+.crm-cb-tag--upcoming { background: rgba(59, 130, 246, 0.12); color: #1d4ed8; }
+
+/* Статусные бейджи */
+.crm-status-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.14rem 0.52rem;
+    border-radius: 999px;
+    font-size: 0.73rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.crm-status--participant { background: rgba(22, 163, 74, 0.14); color: #15803d; border: 1px solid rgba(22, 163, 74, 0.3); }
+.crm-status--thinking    { background: rgba(217, 119, 6, 0.14); color: #b45309; border: 1px solid rgba(217, 119, 6, 0.32); }
+.crm-status--callback    { background: rgba(234, 88, 12, 0.14); color: #c2410c; border: 1px solid rgba(234, 88, 12, 0.32); }
+.crm-status--promised    { background: rgba(22, 163, 74, 0.12); color: #15803d; border: 1px solid rgba(22, 163, 74, 0.28); }
+.crm-status--no_answer   { background: rgba(100, 116, 139, 0.14); color: #475569; border: 1px solid rgba(100, 116, 139, 0.3); }
+.crm-status--declined,
+.crm-status--wrong_dates,
+.crm-status--busy_injury { background: rgba(220, 38, 38, 0.12); color: #b91c1c; border: 1px solid rgba(220, 38, 38, 0.3); }
+
+/* Лента хронологии */
+.crm-timeline-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.82rem;
+    color: var(--crm-muted);
+}
+
+.crm-timeline-filter select {
+    height: 2rem;
+    padding: 0.2rem 0.5rem;
+    border-radius: 6px;
+    border: 1px solid var(--crm-border);
+    background: var(--crm-bg);
+    color: var(--crm-fg);
+    font-size: 0.82rem;
+}
+
+.crm-timeline {
+    list-style: none;
+    margin: 0;
+    padding: 0 0 0 0.9rem;
+    border-left: 2px solid var(--crm-hairline);
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+
+.crm-timeline-item {
+    position: relative;
+    padding-left: 0.65rem;
+}
+
+.crm-timeline-dot {
+    position: absolute;
+    left: -1.32rem;
+    top: 0.45rem;
+    width: 0.65rem;
+    height: 0.65rem;
+    border-radius: 999px;
+    background: #64748b;
+    border: 2px solid var(--crm-bg);
+}
+
+.crm-action--call .crm-timeline-dot               { background: #16a34a; }
+.crm-action--callback_scheduled .crm-timeline-dot { background: #ea580c; }
+.crm-action--status_change .crm-timeline-dot      { background: #2563eb; }
+.crm-action--note_update .crm-timeline-dot        { background: #7c3aed; }
+.crm-action--added_participant .crm-timeline-dot  { background: #15803d; }
+.crm-action--removed_participant .crm-timeline-dot{ background: #dc2626; }
+
+.crm-timeline-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.65rem 0.85rem;
+    background: var(--crm-bg-alt);
+    border: 1px solid var(--crm-hairline);
+    border-radius: 8px;
+}
+
+.crm-timeline-top {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    font-size: 0.83rem;
+}
+
+.crm-action-tag {
+    display: inline-flex;
+    padding: 0.12rem 0.48rem;
+    border-radius: 5px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    background: rgba(100, 116, 139, 0.14);
+    color: var(--crm-fg);
+}
+
+.crm-action-tag--call               { background: rgba(22, 163, 74, 0.14); color: #15803d; }
+.crm-action-tag--callback_scheduled { background: rgba(234, 88, 12, 0.14); color: #c2410c; }
+.crm-action-tag--note_update        { background: rgba(124, 58, 237, 0.12); color: #6d28d9; }
+
+.crm-timeline-tournament {
+    font-weight: 600;
+    color: var(--link-fg, #0b5cad);
+    text-decoration: none;
+}
+
+.crm-cb-inline {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #c2410c;
+}
+
+.crm-timeline-time {
+    margin-left: auto;
+    font-size: 0.76rem;
+    color: var(--crm-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.crm-timeline-note {
+    margin: 0;
+    font-size: 0.83rem;
+    line-height: 1.45;
+    color: var(--crm-fg);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.crm-timeline-actor {
+    font-size: 0.74rem;
+    color: var(--crm-muted);
+}
+
+.crm-empty {
+    padding: 1.5rem 1rem;
+    text-align: center;
+    color: var(--crm-muted);
+    font-size: 0.86rem;
+    border: 1px dashed var(--crm-hairline);
+    border-radius: 8px;
+}
+
+@media (max-width: 900px) {
+    .crm-kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 560px) {
+    .crm-timeline-time {
+        margin-left: 0;
+        width: 100%;
+    }
+}

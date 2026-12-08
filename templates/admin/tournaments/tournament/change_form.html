@@ -2,4 +2,5 @@
 {% block extrahead %}
 {{ block.super }}
 {{ geo_areas_payload|json_script:"geo-areas-payload" }}
+{{ outreach_payload|json_script:"tournament-outreach-payload" }}
 {% endblock %}

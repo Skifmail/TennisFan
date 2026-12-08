@@ -1,0 +1,190 @@
+{% extends "admin/change_form.html" %}
+{% load static %}
+
+{% block content %}
+{% if crm %}
+<div class="crm-shell">
+    <!-- Шапка клиента -->
+    <header class="crm-hero">
+        <div class="crm-hero-main">
+            <div class="crm-hero-title-row">
+                <h2 class="crm-name">{{ crm.full_name }}</h2>
+                <span class="crm-pill crm-pill--neutral">{{ crm.city }}</span>
+                <span class="crm-pill crm-pill--level">{{ crm.skill_label }}</span>
+            </div>
+            <div class="crm-contacts-row">
+                {% if crm.tel_href %}
+                    <a href="{{ crm.tel_href }}" class="crm-action-btn crm-action-btn--call">
+                        Позвонить {{ crm.phone }}
+                    </a>
+                {% else %}
+                    <span class="crm-muted">Телефон не указан</span>
+                {% endif %}
+                {% if crm.email %}
+                    <a href="mailto:{{ crm.email }}" class="crm-meta-link">{{ crm.email }}</a>
+                {% endif %}
+                {% if crm.telegram %}
+                    <span class="crm-meta-chip">Telegram: {{ crm.telegram }}</span>
+                {% endif %}
+                {% if crm.whatsapp %}
+                    <span class="crm-meta-chip">WhatsApp: {{ crm.whatsapp }}</span>
+                {% endif %}
+            </div>
+        </div>
+        <div class="crm-hero-links">
+            <a href="{{ crm.player_admin_url }}" class="crm-action-btn">Карточка игрока</a>
+            <a href="{{ crm.user_admin_url }}" class="crm-action-btn">Аккаунт пользователя</a>
+        </div>
+    </header>
+
+    <!-- KPI-полоса -->
+    <section class="crm-kpi-grid" aria-label="Сводка по клиенту">
+        <div class="crm-kpi-card">
+            <span class="crm-kpi-label">Всего звонков</span>
+            <strong class="crm-kpi-value">{{ crm.kpis.total_calls }}</strong>
+        </div>
+        <div class="crm-kpi-card">
+            <span class="crm-kpi-label">Турниров в CRM</span>
+            <strong class="crm-kpi-value">{{ crm.kpis.tournaments_contacted }}</strong>
+        </div>
+        <div class="crm-kpi-card">
+            <span class="crm-kpi-label">Участий в турнирах</span>
+            <strong class="crm-kpi-value">{{ crm.kpis.tournaments_played }}</strong>
+        </div>
+        <div class="crm-kpi-card">
+            <span class="crm-kpi-label">Запланировано перезвонов</span>
+            <strong class="crm-kpi-value{% if crm.kpis.active_callbacks %} crm-kpi-value--accent{% endif %}">
+                {{ crm.kpis.active_callbacks }}
+            </strong>
+        </div>
+    </section>
+
+    <!-- Сводка по каждому турниру -->
+    <section class="crm-section">
+        <div class="crm-section-head">
+            <h3>Сводка по турнирам</h3>
+            <span class="crm-section-count">{{ crm.tournament_cards|length }}</span>
+        </div>
+
+        {% if crm.tournament_cards %}
+        <div class="crm-tournament-grid">
+            {% for card in crm.tournament_cards %}
+            <article class="crm-tcard">
+                <div class="crm-tcard-head">
+                    <a href="{{ card.tournament_url }}" class="crm-tcard-title">{{ card.tournament_name }}</a>
+                    <div class="crm-tcard-badges">
+                        {% if card.is_participant %}
+                            <span class="crm-status-pill crm-status--participant">Участник</span>
+                        {% endif %}
+                        {% if card.status %}
+                            <span class="crm-status-pill crm-status--{{ card.status }}">{{ card.status_label }}</span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <div class="crm-tcard-meta">
+                    {% if card.tournament_date %}
+                        <span>Дата турнира: <strong>{{ card.tournament_date|date:"d.m.Y" }}</strong></span>
+                    {% endif %}
+                    {% if card.last_called_at %}
+                        <span>
+                            Последний звонок:
+                            <strong>{{ card.last_called_at|date:"d.m.Y H:i" }}</strong>
+                            {% if card.last_called_by %} ({{ card.last_called_by }}){% endif %}
+                        </span>
+                    {% else %}
+                        <span class="crm-muted">Звонков по этому турниру не было</span>
+                    {% endif %}
+                    {% if card.callback_date %}
+                        <span class="crm-cb-tag crm-cb-tag--{{ card.callback_state }}">
+                            Перезвонить: {{ card.callback_date|date:"d.m.Y" }}
+                        </span>
+                    {% endif %}
+                </div>
+
+                {% if card.note %}
+                <div class="crm-tcard-note">{{ card.note }}</div>
+                {% endif %}
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="crm-empty">
+            По этому клиенту ещё не было звонков, статусов или заметок в турнирах.
+        </div>
+        {% endif %}
+    </section>
+
+    <!-- Полная хронология действий -->
+    <section class="crm-section">
+        <div class="crm-section-head">
+            <div class="crm-section-title-group">
+                <h3>Полная история действий (CRM-лента)</h3>
+                <span class="crm-section-count" id="crm-timeline-count">{{ crm.timeline_items|length }}</span>
+            </div>
+            {% if crm.timeline_tournaments %}
+            <div class="crm-timeline-filter">
+                <label for="crm-tournament-filter">Турнир:</label>
+                <select id="crm-tournament-filter">
+                    <option value="">Все турниры</option>
+                    {% for tid, tname in crm.timeline_tournaments %}
+                        <option value="{{ tid }}">{{ tname }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+        </div>
+
+        {% if crm.timeline_items %}
+        <ol class="crm-timeline" id="crm-timeline-list">
+            {% for item in crm.timeline_items %}
+            <li class="crm-timeline-item crm-action--{{ item.action_type }}" data-tournament-id="{{ item.tournament_id }}">
+                <div class="crm-timeline-dot" aria-hidden="true"></div>
+                <div class="crm-timeline-body">
+                    <div class="crm-timeline-top">
+                        <span class="crm-action-tag crm-action-tag--{{ item.action_type }}">{{ item.action_label }}</span>
+                        <a href="{{ item.tournament_url }}" class="crm-timeline-tournament">{{ item.tournament_name }}</a>
+                        {% if item.status_label %}
+                            <span class="crm-status-pill crm-status--{{ item.status_after }}">{{ item.status_label }}</span>
+                        {% endif %}
+                        {% if item.callback_date %}
+                            <span class="crm-cb-inline">на {{ item.callback_date|date:"d.m.Y" }}</span>
+                        {% endif %}
+                        <time class="crm-timeline-time">{{ item.created_at|date:"d.m.Y H:i" }}</time>
+                    </div>
+                    {% if item.note %}
+                        <p class="crm-timeline-note">{{ item.note }}</p>
+                    {% endif %}
+                    <div class="crm-timeline-actor">Администратор: {{ item.actor }}</div>
+                </div>
+            </li>
+            {% endfor %}
+        </ol>
+        {% else %}
+        <div class="crm-empty">История действий пока пуста.</div>
+        {% endif %}
+    </section>
+</div>
+
+<script>
+(function () {
+    const filter = document.getElementById("crm-tournament-filter");
+    const list = document.getElementById("crm-timeline-list");
+    const counter = document.getElementById("crm-timeline-count");
+    if (!filter || !list) return;
+    filter.addEventListener("change", function () {
+        const target = filter.value;
+        let visible = 0;
+        for (const item of list.querySelectorAll(".crm-timeline-item")) {
+            const match = !target || item.dataset.tournamentId === target;
+            item.hidden = !match;
+            if (match) visible += 1;
+        }
+        if (counter) counter.textContent = String(visible);
+    });
+})();
+</script>
+{% else %}
+{{ block.super }}
+{% endif %}
+{% endblock %}

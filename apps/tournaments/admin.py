@@ -18,6 +18,7 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.html import format_html, format_html_join
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.safestring import mark_safe
 from django.views.decorators.http import require_POST
 
@@ -30,6 +31,7 @@ from apps.users.skill_levels import skill_with_ntrp
 from .crm_service import (
     apply_pending_outreach_payload,
     log_participant_membership_changes,
+    notify_players_added_by_admin,
     outreach_status_options,
     record_player_call,
     serialize_outreach,
@@ -937,12 +939,58 @@ class TournamentGeoAdminMixin:
                 )
 
         current_ids = set(tournament.participants.values_list("pk", flat=True))
+        added_ids = current_ids - previous_ids
+        removed_ids = previous_ids - current_ids
         log_participant_membership_changes(
             tournament,
-            added_player_ids=current_ids - previous_ids,
-            removed_player_ids=previous_ids - current_ids,
+            added_player_ids=added_ids,
+            removed_player_ids=removed_ids,
             actor=cast(User, request.user),
         )
+        if added_ids:
+            notify_players_added_by_admin(tournament, added_ids)
+
+    def _safe_unsaved_redirect(
+        self, request: HttpRequest
+    ) -> HttpResponseRedirect | None:
+        """Вернуть безопасный редирект после «Сохранить и перейти» в модальном окне."""
+        target = (request.POST.get("_unsaved_redirect_to") or "").strip()
+        if not target:
+            return None
+        if url_has_allowed_host_and_scheme(
+            target,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        ):
+            return HttpResponseRedirect(target)
+        return None
+
+    def response_add(
+        self,
+        request: HttpRequest,
+        obj: Tournament,
+        post_url_continue: str | None = None,
+    ) -> HttpResponse:
+        """После сохранения нового турнира перейти по целевой ссылке, если она передана."""
+        response = cast(
+            HttpResponse,
+            super().response_add(request, obj, post_url_continue),  # type: ignore[misc]
+        )
+        custom_redirect = self._safe_unsaved_redirect(request)
+        return custom_redirect if custom_redirect is not None else response
+
+    def response_change(
+        self,
+        request: HttpRequest,
+        obj: Tournament,
+    ) -> HttpResponse:
+        """После сохранения изменений турнира перейти по целевой ссылке, если она передана."""
+        response = cast(
+            HttpResponse,
+            super().response_change(request, obj),  # type: ignore[misc]
+        )
+        custom_redirect = self._safe_unsaved_redirect(request)
+        return custom_redirect if custom_redirect is not None else response
 
     def changeform_view(
         self,

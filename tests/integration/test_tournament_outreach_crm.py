@@ -15,6 +15,7 @@ from django.utils import timezone
 from apps.notifications.models import Delivery, EventPolicy, NotificationPreference
 from apps.tournaments.crm_service import (
     apply_pending_outreach_payload,
+    notify_players_added_by_admin,
     record_player_call,
     send_due_callback_reminders,
     serialize_tournament_outreach_map,
@@ -332,3 +333,105 @@ def test_callback_reminders_send_email_inbox_and_push_with_tel_link(
     rec = TournamentPlayerOutreach.objects.get(tournament=t1, player=player_ivan)
     assert rec.callback_reminder_sent_at is None
     assert send_due_callback_reminders() == 1
+
+
+@pytest.mark.django_db
+@override_settings(
+    NOTIFICATION_CENTER_ENABLED=True,
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+)
+def test_added_by_admin_notifies_player_in_inbox_push_and_email(
+    player_ivan: Player,
+    tournaments_pair: tuple[Tournament, Tournament],
+) -> None:
+    """Добавленному администратором игроку уходят ЛК, push и email со ссылкой на турнир."""
+    t1, _ = tournaments_pair
+    EventPolicy.objects.update_or_create(
+        key="tournament.added_by_admin",
+        defaults={
+            "title": "Добавление в турнир администратором",
+            "group": "Турниры",
+            "email_enabled": True,
+            "push_enabled": True,
+            "inbox_enabled": True,
+        },
+    )
+    NotificationPreference.objects.update_or_create(
+        user=player_ivan.user,
+        defaults={"push_enabled": True, "email_enabled": True},
+    )
+
+    # Bye-игрок не должен получать уведомления
+    bye_user = User.objects.create_user(
+        email="bye-test@example.com",
+        password="strong-password-123",
+    )
+    bye_player = Player.objects.create(user=bye_user, is_bye=True)
+
+    mail.outbox.clear()
+    notified = notify_players_added_by_admin(t1, {player_ivan.pk, bye_player.pk})
+    assert notified == 1
+
+    # ЛК
+    notes = list(
+        Notification.objects.filter(
+            user=player_ivan.user, event_key="tournament.added_by_admin"
+        )
+    )
+    assert len(notes) == 1
+    assert t1.name in notes[0].message
+    assert notes[0].url == reverse("tournament_detail", args=[t1.slug])
+    assert not Notification.objects.filter(user=bye_user).exists()
+
+    # Push
+    assert Delivery.objects.filter(
+        user=player_ivan.user,
+        event_key="tournament.added_by_admin",
+        channel="push",
+    ).exists()
+
+    # Email
+    player_emails = [m for m in mail.outbox if player_ivan.user.email in m.to]
+    assert len(player_emails) == 1
+    html_alt = next(
+        (
+            body
+            for body, mimetype in player_emails[0].alternatives
+            if mimetype == "text/html"
+        ),
+        "",
+    )
+    assert t1.name in html_alt
+    assert reverse("tournament_detail", args=[t1.slug]) in html_alt
+
+
+@pytest.mark.django_db
+def test_unsaved_redirect_helper_validates_target_url(
+    admin_user: User,
+    tournaments_pair: tuple[Tournament, Tournament],
+) -> None:
+    """Редирект после «Сохранить и перейти» разрешает только безопасные внутренние URL."""
+    from django.contrib.admin.sites import site
+    from django.test import RequestFactory
+
+    t1, _ = tournaments_pair
+    model_admin = site._registry[Tournament]
+    rf = RequestFactory()
+
+    safe_req = rf.post(
+        reverse("admin:tournaments_tournament_change", args=[t1.pk]),
+        {"_unsaved_redirect_to": "/admin/users/playercrm/"},
+        secure=True,
+    )
+    safe_req.user = admin_user
+    resp_safe = model_admin._safe_unsaved_redirect(safe_req)
+    assert resp_safe is not None
+    assert resp_safe.url == "/admin/users/playercrm/"
+
+    evil_req = rf.post(
+        reverse("admin:tournaments_tournament_change", args=[t1.pk]),
+        {"_unsaved_redirect_to": "https://evil.example/phish"},
+        secure=True,
+    )
+    evil_req.user = admin_user
+    assert model_admin._safe_unsaved_redirect(evil_req) is None

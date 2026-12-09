@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
+from pathlib import Path
 
+from django.conf import settings
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -234,3 +237,20 @@ class HomeCityCountersTests(TestCase):
         self.assertContains(
             response, f'href="{reverse("sparring_list")}?new=1" class="hero-metric'
         )
+
+
+class HeroMetricBadgeStyleTests(SimpleTestCase):
+    """Бейдж новых событий на главной оформлен в цвет теннисного мяча."""
+
+    def test_hero_metric_badge_uses_tennis_ball_palette(self) -> None:
+        """В home.css и собранном style.min.css кружок бейджа цвета теннисного мяча."""
+        for rel_path in ("static/css/pages/home.css", "static/css/style.min.css"):
+            with self.subTest(path=rel_path):
+                css = (Path(settings.BASE_DIR) / rel_path).read_text(encoding="utf-8")
+                match = re.search(r"\.hero-metric__badge\s*\{(?P<body>[^}]*)\}", css)
+                self.assertIsNotNone(match)
+                assert match is not None
+                body = match.group("body")
+                self.assertIn("background: #c7ff00;", body)
+                self.assertIn("color: #041d13;", body)
+                self.assertNotIn("#e5383b", body)

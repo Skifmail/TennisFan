@@ -734,9 +734,7 @@ class Command(BaseCommand):
     def _sync_gender_descriptions(self) -> None:
         """Обновить род глаголов в уже существующих записях журнала по полу игрока."""
         to_update: list[PlatformActivityEvent] = []
-        qs = PlatformActivityEvent.objects.filter(
-            actor__player__gender__in=["female", "male"]
-        ).select_related("actor", "actor__player")
+        qs = PlatformActivityEvent.objects.select_related("actor", "actor__player")
         for event in qs.iterator(chunk_size=1000):
             gender = resolve_actor_gender(event.actor)
             current = event.description or ""

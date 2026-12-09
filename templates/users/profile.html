@@ -866,9 +866,9 @@
                                         {% endif %}
                                     {% endif %}
                                 </td>
-                                <td>{{ match.player1_set1|default:"—" }}</td>
-                                <td>{{ match.player1_set2|default:"—" }}</td>
-                                <td>{{ match.player1_set3|default:"—" }}</td>
+                                <td>{{ match.player1_set1|default_if_none:"—" }}</td>
+                                <td>{{ match.player1_set2|default_if_none:"—" }}</td>
+                                <td>{{ match.player1_set3|default_if_none:"—" }}</td>
                             </tr>
                             <tr class="{% if match.winner == match.player2 %}winner-row{% endif %}">
                                 <td class="player-cell">
@@ -883,9 +883,9 @@
                                         {% endif %}
                                     {% endif %}
                                 </td>
-                                <td>{{ match.player2_set1|default:"—" }}</td>
-                                <td>{{ match.player2_set2|default:"—" }}</td>
-                                <td>{{ match.player2_set3|default:"—" }}</td>
+                                <td>{{ match.player2_set1|default_if_none:"—" }}</td>
+                                <td>{{ match.player2_set2|default_if_none:"—" }}</td>
+                                <td>{{ match.player2_set3|default_if_none:"—" }}</td>
                             </tr>
                         </tbody>
                     </table>

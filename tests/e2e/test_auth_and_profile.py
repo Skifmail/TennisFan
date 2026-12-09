@@ -96,6 +96,41 @@ class GlobalProfileIsolationTestCase(TestCase):
             template_source,
         )
 
+    def test_profile_displays_zero_games_in_match_sets(self) -> None:
+        """В карточке матча профиля счёт 0 геймов в сете отображается как 0, а не прочерк."""
+        Match.objects.create(
+            match_type=Match.MatchType.SPARRING,
+            player1=self.player,
+            player2=self.opponent,
+            winner=self.opponent,
+            status=Match.MatchStatus.COMPLETED,
+            completed_datetime=timezone.now(),
+            deadline=timezone.now() + timedelta(days=1),
+            player1_set1=0,
+            player2_set1=6,
+            player1_set2=6,
+            player2_set2=0,
+            player1_set3=None,
+            player2_set3=None,
+        )
+
+        response = self.client.get(
+            reverse("profile", kwargs={"pk": self.player.pk}),
+            secure=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            "<td>0</td>\n                                <td>6</td>\n                                <td>—</td>",
+            html=True,
+        )
+        self.assertContains(
+            response,
+            "<td>6</td>\n                                <td>0</td>\n                                <td>—</td>",
+            html=True,
+        )
+
 
 class AuthEmailCaseInsensitiveLoginTestCase(TestCase):
     def setUp(self) -> None:

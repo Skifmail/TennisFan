@@ -143,24 +143,7 @@
 
         {% include 'sparring/_map_panel.html' with map_mode='tournaments' tournament_map_url=tournament_map_url sparring_map_url=sparring_map_url sparring_invite_map_url=sparring_invite_map_url map_hint='Турниры по городам на карте' map_aria='Карта турниров по городам' %}
 
-        {% if group_by_proximity %}
-            {% if tournaments and tournaments_page.number == 1 and not tournaments.0.is_local %}
-            <section class="tournaments-local-section">
-                <header class="tournaments-local-section__heading"><h2>Рядом с вами</h2><span>{{ viewer_city }}</span></header>
-                <p class="tournaments-empty">{% if is_new_only %}В вашем населённом пункте новых турниров за последние 7 дней пока нет.{% else %}В вашем населённом пункте подходящих турниров пока нет.{% endif %}</p>
-            </section>
-            {% endif %}
-            {% regroup tournaments by is_local as tournament_sections %}
-            {% for section in tournament_sections %}
-            <section class="tournaments-local-section{% if not section.grouper %} tournaments-local-section--other{% endif %}" aria-labelledby="tournaments-local-title-{{ forloop.counter }}">
-                <header class="tournaments-local-section__heading"><h2 id="tournaments-local-title-{{ forloop.counter }}">{% if section.grouper %}Рядом с вами{% else %}В других городах{% endif %}</h2>{% if section.grouper %}<span>{{ viewer_city }}</span>{% endif %}</header>
-                <div class="tournament-list">
-                    {% for tournament in section.list %}
-                        {% include 'includes/tournament_card.html' with tournament=tournament %}
-                    {% endfor %}
-                </div>
-            </section>
-            {% endfor %}
+        {% if has_feed_sections %}
             {% if not tournaments %}
             <div class="tournaments-empty">
                 <p>{% if is_new_only %}Новых турниров за последние 7 дней пока нет.{% else %}Турниры не найдены.{% endif %}</p>
@@ -168,6 +151,30 @@
                 <a href="{{ all_tournaments_url }}" class="btn btn-primary catalog-new-banner__empty-btn">Все турниры</a>
                 {% endif %}
             </div>
+            {% else %}
+                {% regroup tournaments by feed_section as tournament_sections %}
+                {% if group_by_proximity and tournaments_page.number == 1 and not has_local_in_feed and tournament_sections.0.grouper != 'participating' %}
+                <section class="tournaments-local-section">
+                    <header class="tournaments-local-section__heading"><h2>Рядом с вами</h2><span>{{ viewer_city }}</span></header>
+                    <p class="tournaments-empty">{% if is_new_only %}В вашем населённом пункте новых турниров за последние 7 дней пока нет.{% elif has_local_participating %}В вашем населённом пункте других подходящих турниров пока нет.{% else %}В вашем населённом пункте подходящих турниров пока нет.{% endif %}</p>
+                </section>
+                {% endif %}
+                {% for section in tournament_sections %}
+                <section class="tournaments-local-section{% if section.grouper == 'other' and group_by_proximity %} tournaments-local-section--other{% endif %}" aria-labelledby="tournaments-local-title-{{ forloop.counter }}">
+                    <header class="tournaments-local-section__heading"><h2 id="tournaments-local-title-{{ forloop.counter }}">{% if section.grouper == 'participating' %}Вы участвуете{% elif section.grouper == 'local' %}Рядом с вами{% elif group_by_proximity %}В других городах{% else %}Другие турниры{% endif %}</h2>{% if section.grouper == 'local' %}<span>{{ viewer_city }}</span>{% endif %}</header>
+                    <div class="tournament-list">
+                        {% for tournament in section.list %}
+                            {% include 'includes/tournament_card.html' with tournament=tournament %}
+                        {% endfor %}
+                    </div>
+                </section>
+                {% if section.grouper == 'participating' and group_by_proximity and tournaments_page.number == 1 and not has_local_in_feed %}
+                <section class="tournaments-local-section">
+                    <header class="tournaments-local-section__heading"><h2>Рядом с вами</h2><span>{{ viewer_city }}</span></header>
+                    <p class="tournaments-empty">{% if is_new_only %}В вашем населённом пункте новых турниров за последние 7 дней пока нет.{% elif has_local_participating %}В вашем населённом пункте других подходящих турниров пока нет.{% else %}В вашем населённом пункте подходящих турниров пока нет.{% endif %}</p>
+                </section>
+                {% endif %}
+                {% endfor %}
             {% endif %}
         {% else %}
         <div class="tournament-list">

@@ -380,10 +380,13 @@
     background: var(--tpp-surface);
 }
 
-.tournament-player-picker .tpp-btn--call {
+.tournament-player-picker .tpp-btn--call,
+.tournament-player-picker a.tpp-btn--call:link,
+.tournament-player-picker a.tpp-btn--call:visited {
     color: #15803d;
     background: rgba(22, 163, 74, 0.12);
     border-color: rgba(22, 163, 74, 0.35);
+    text-decoration: none;
 }
 
 .tournament-player-picker .tpp-btn--add {

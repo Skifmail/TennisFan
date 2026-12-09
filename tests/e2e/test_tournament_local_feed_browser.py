@@ -39,6 +39,13 @@ def test_tournament_sections_when_desktop_or_mobile_should_show_local_then_other
         region="Московская область",
         defaults={"lat": 55.6, "lng": 38.1},
     )
+    my_event = make_tournament(
+        name="Мой турнир в Москве",
+        slug="my-browser",
+        city="Москва",
+        status="upcoming",
+    )
+    my_event.participants.add(player)
     for name, slug, city in [
         ("Домашний турнир", "home-browser", "Раменское"),
         ("Турнир в Жуковском", "near-browser", "Жуковский"),
@@ -81,23 +88,31 @@ def test_tournament_sections_when_desktop_or_mobile_should_show_local_then_other
                     "document.documentElement.scrollWidth <= innerWidth"
                 )
                 sections = page.locator(".tournaments-local-section")
-                expect(sections).to_have_count(2)
+                expect(sections).to_have_count(3)
                 expect(
                     sections.nth(0).get_by_role(
+                        "heading", name="Вы участвуете", exact=True
+                    )
+                ).to_have_count(1)
+                expect(
+                    sections.nth(0).get_by_text("Мой турнир в Москве", exact=True)
+                ).to_have_count(1)
+                expect(
+                    sections.nth(1).get_by_role(
                         "heading", name="Рядом с вами", exact=True
                     )
                 ).to_have_count(1)
                 expect(
-                    sections.nth(0).get_by_text("Домашний турнир", exact=True)
+                    sections.nth(1).get_by_text("Домашний турнир", exact=True)
                 ).to_have_count(1)
                 expect(
-                    sections.nth(1).get_by_role(
+                    sections.nth(2).get_by_role(
                         "heading", name="В других городах", exact=True
                     )
                 ).to_have_count(1)
                 titles = (
-                    sections.nth(1)
-                    .locator(".tournament-card__title")
+                    sections.nth(2)
+                    .locator(".tournament-card__title-link")
                     .all_text_contents()
                 )
                 assert [title.strip() for title in titles] == [
@@ -106,7 +121,7 @@ def test_tournament_sections_when_desktop_or_mobile_should_show_local_then_other
                 ]
                 if width == 390:
                     sections.nth(0).get_by_role(
-                        "heading", name="Рядом с вами", exact=True
+                        "heading", name="Вы участвуете", exact=True
                     ).evaluate("element => element.scrollIntoView({block: 'center'})")
                     page.screenshot(
                         path="/tmp/tennison-tournament-local-v2.png",

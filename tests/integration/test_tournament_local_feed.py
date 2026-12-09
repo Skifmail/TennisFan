@@ -10,7 +10,13 @@ from django.utils import timezone
 from apps.core.home_city_counters import build_home_city_counters
 from apps.core.models import City
 from apps.core.sports import Sport
-from apps.tournaments.models import Tournament, TournamentStatus
+from apps.tournaments.models import (
+    Tournament,
+    TournamentStatus,
+    TournamentTeam,
+    TournamentVariant,
+    TournamentWithdrawal,
+)
 from apps.users.models import Player
 from tests.support.factories import make_player, make_tournament
 
@@ -190,3 +196,122 @@ def test_tournaments_full_list_highlights_only_recent_active_tournaments(
     html = response.content.decode()
     assert "catalog-new-banner" not in html
     assert html.count("tournament-card__new-badge") == 1
+
+
+def test_tournaments_when_player_participates_should_show_participating_before_local(
+    client: Client,
+    tournament_viewer: Player,
+) -> None:
+    """Турниры игрока идут в разделе «Вы участвуете» выше «Рядом с вами» без дублей."""
+    partner = make_player(email_suffix="doubles-partner")
+    local_open = _event("local-open", "Старт", status=str(TournamentStatus.UPCOMING))
+    near_open = _event("near-open", "Ближе", status=str(TournamentStatus.UPCOMING))
+    far_singles = make_tournament(
+        name="far-my-singles",
+        slug="far-my-singles",
+        city="Дальше",
+        status=str(TournamentStatus.UPCOMING),
+        max_participants=1,
+    )
+    far_singles.participants.add(tournament_viewer)
+
+    near_doubles = make_tournament(
+        name="near-my-doubles",
+        slug="near-my-doubles",
+        city="Ближе",
+        status=str(TournamentStatus.ACTIVE),
+        variant=str(TournamentVariant.DOUBLES),
+    )
+    TournamentTeam.objects.create(
+        tournament=near_doubles,
+        player1=partner,
+        player2=tournament_viewer,
+    )
+
+    withdrawn_event = _event(
+        "withdrawn-local", "Старт", status=str(TournamentStatus.ACTIVE)
+    )
+    withdrawn_event.participants.add(tournament_viewer)
+    TournamentWithdrawal.objects.create(
+        tournament=withdrawn_event,
+        player=tournament_viewer,
+    )
+
+    completed_my = _event(
+        "completed-my", "Дальше", status=str(TournamentStatus.COMPLETED)
+    )
+    completed_my.participants.add(tournament_viewer)
+
+    response = client.get(reverse("tournament_list"), secure=True)
+
+    assert response.status_code == 200
+    assert response.context["tournaments"] == [
+        near_doubles,
+        far_singles,
+        withdrawn_event,
+        local_open,
+        near_open,
+        completed_my,
+    ]
+    html = response.content.decode()
+    assert (
+        html.index("Вы участвуете")
+        < html.index("near-my-doubles")
+        < html.index("far-my-singles")
+        < html.index("Рядом с вами")
+        < html.index("local-open")
+        < html.index("В других городах")
+        < html.index("near-open")
+    )
+    assert html.count('class="tournament-card__title-link">near-my-doubles</a>') == 1
+    assert html.count('class="tournament-card__title-link">far-my-singles</a>') == 1
+    by_slug = {item.slug: item for item in response.context["tournaments"]}
+    assert by_slug["near-my-doubles"].card_action_label == "Вы участвуете"
+    assert by_slug["far-my-singles"].card_action_label == "Вы записаны"
+
+
+def test_tournaments_when_only_local_is_participating_should_keep_empty_local_section(
+    client: Client,
+    tournament_viewer: Player,
+) -> None:
+    """Если все местные турниры уже в «Вы участвуете», блок «Рядом с вами» остаётся ниже."""
+    my_local = _event("my-local-only", "Старт", status=str(TournamentStatus.UPCOMING))
+    my_local.participants.add(tournament_viewer)
+    other = _event("other-city-open", "Ближе", status=str(TournamentStatus.UPCOMING))
+
+    response = client.get(reverse("tournament_list"), secure=True)
+
+    assert response.context["tournaments"] == [my_local, other]
+    html = response.content.decode()
+    assert (
+        html.index("Вы участвуете")
+        < html.index("my-local-only")
+        < html.index("Рядом с вами")
+        < html.index("В вашем населённом пункте других подходящих турниров пока нет.")
+        < html.index("В других городах")
+        < html.index("other-city-open")
+    )
+
+
+def test_tournaments_when_player_without_city_participates_should_show_section_first(
+    client: Client,
+) -> None:
+    """Даже без города в профиле раздел «Вы участвуете» идёт первым."""
+    player = make_player(email_suffix="no-city-participant")
+    Player.objects.filter(pk=player.pk).update(city="")
+    client.force_login(player.user)
+
+    other = _event("other-event", "Дальше", status=str(TournamentStatus.ACTIVE))
+    mine = _event("my-event", "Дальше", status=str(TournamentStatus.UPCOMING))
+    mine.participants.add(player)
+
+    response = client.get(reverse("tournament_list"), secure=True)
+
+    assert response.context["tournaments"] == [mine, other]
+    html = response.content.decode()
+    assert (
+        html.index("Вы участвуете")
+        < html.index("my-event")
+        < html.index("Другие турниры")
+        < html.index("other-event")
+    )

@@ -68,7 +68,10 @@ from apps.core.metrika import (
 )
 from apps.core.text_search import filter_field_contains_ci
 from apps.notifications.services import create_notification
-from apps.tournaments.local_feed import rank_tournaments_near_player
+from apps.tournaments.local_feed import (
+    get_player_participating_tournament_ids,
+    rank_tournaments_near_player,
+)
 from apps.users.models import Player, SkillLevel, User
 
 from .cancel import (
@@ -531,30 +534,6 @@ def tournament_list(
         tournaments = tournaments.filter(club__slug=club_filter)
 
     tournaments = order_tournaments_active_first(tournaments)
-    viewer = (
-        getattr(request.user, "player", None) if request.user.is_authenticated else None
-    )
-    viewer_city = (getattr(viewer, "city", "") or "").strip()
-    group_by_proximity = bool(viewer_city) and not archive
-    ordered_tournaments = (
-        rank_tournaments_near_player(
-            tournaments.prefetch_related(None), viewer_city=viewer_city
-        )
-        if group_by_proximity
-        else tournaments
-    )
-    paginator = Paginator(ordered_tournaments, 20)
-    page_number = request.GET.get("page")
-    tournaments_page = paginator.get_page(page_number)
-    tournaments_page_list = list(tournaments_page.object_list)
-    if group_by_proximity:
-        prefetch_related_objects(
-            tournaments_page_list,
-            "participants__user",
-            "allowed_categories",
-            "teams__player1__user",
-            "teams__player2__user",
-        )
 
     current_player = None
     pending_join_club_ids: set[int] = set()
@@ -574,6 +553,59 @@ def tournament_list(
                 user=request.user,
                 status=ClubMemberStatus.ACTIVE,
             ).values_list("club_id", flat=True)
+        )
+
+    viewer_city = (getattr(current_player, "city", "") or "").strip()
+    participating_ids = (
+        get_player_participating_tournament_ids(current_player)
+        if not archive
+        else set()
+    )
+    group_by_proximity = bool(viewer_city) and not archive
+    use_ranked_feed = (group_by_proximity or bool(participating_ids)) and not archive
+    ordered_tournaments = (
+        rank_tournaments_near_player(
+            tournaments.prefetch_related(None),
+            viewer_city=viewer_city,
+            participating_ids=participating_ids,
+        )
+        if use_ranked_feed
+        else tournaments
+    )
+    has_participating_in_feed = (
+        any(getattr(item, "is_participating", False) for item in ordered_tournaments)
+        if isinstance(ordered_tournaments, list)
+        else False
+    )
+    has_local_in_feed = (
+        any(
+            getattr(item, "feed_section", "") == "local" for item in ordered_tournaments
+        )
+        if isinstance(ordered_tournaments, list)
+        else False
+    )
+    has_local_participating = (
+        any(
+            getattr(item, "is_participating", False)
+            and getattr(item, "is_local", False)
+            for item in ordered_tournaments
+        )
+        if isinstance(ordered_tournaments, list)
+        else False
+    )
+    has_feed_sections = group_by_proximity or has_participating_in_feed
+
+    paginator = Paginator(ordered_tournaments, 20)
+    page_number = request.GET.get("page")
+    tournaments_page = paginator.get_page(page_number)
+    tournaments_page_list = list(tournaments_page.object_list)
+    if use_ranked_feed:
+        prefetch_related_objects(
+            tournaments_page_list,
+            "participants__user",
+            "allowed_categories",
+            "teams__player1__user",
+            "teams__player2__user",
         )
 
     region_opts = region_options()
@@ -600,6 +632,7 @@ def tournament_list(
     from apps.tournaments.platform_home import get_tournament_public_status_label
 
     for tournament in tournaments_page_list:
+        tournament.is_participating = tournament.pk in participating_ids
         tournament.is_new = bool(
             not archive
             and tournament.status in ACTIVE_TOURNAMENT_STATUSES
@@ -631,6 +664,13 @@ def tournament_list(
             continue
         if tournament.status == TournamentStatus.CANCELLED:
             tournament.card_action_label = "Турнир отменён"
+            continue
+        if tournament.is_participating:
+            tournament.card_action_label = (
+                "Вы записаны"
+                if tournament.status == TournamentStatus.UPCOMING
+                else "Вы участвуете"
+            )
             continue
         if tournament.status != TournamentStatus.UPCOMING:
             tournament.card_action_label = "Регистрация закрыта"
@@ -761,6 +801,9 @@ def tournament_list(
         "tournaments": tournaments_page_list,
         "tournaments_page": tournaments_page,
         "group_by_proximity": group_by_proximity,
+        "has_feed_sections": has_feed_sections,
+        "has_local_in_feed": has_local_in_feed,
+        "has_local_participating": has_local_participating,
         "viewer_city": viewer_city,
         "current_city": city,
         "current_category": category,

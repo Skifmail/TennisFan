@@ -450,7 +450,8 @@
     margin-block: clamp(1.5rem, 2.6vw, 2.25rem);
 }
 
-.tournaments-local-section--other {
+.tournaments-local-section--other,
+.tournaments-local-section + .tournaments-local-section {
     padding-top: clamp(1.5rem, 2.6vw, 2.25rem);
     border-top: 1px solid var(--catalog-line);
 }

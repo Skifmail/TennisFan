@@ -103,9 +103,9 @@ def register() -> None:
             return
         if not created:
             old_gender = getattr(instance, "_loaded_gender", None)
-            new_gender = getattr(instance, "gender", "")
+            new_gender = getattr(instance, "gender", "") or ""
             instance._loaded_gender = new_gender
-            if new_gender != old_gender and new_gender in {"female", "male"}:
+            if new_gender != old_gender and new_gender in {"female", "male", ""}:
                 sync_actor_activity_descriptions(
                     getattr(instance, "user_id", None),
                     new_gender,

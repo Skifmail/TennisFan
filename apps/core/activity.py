@@ -33,27 +33,33 @@ HOME_ACTIVITY_SEEN_MAX_AGE = 60 * 60 * 24 * 365
 
 ActivityEventType = str | PlatformActivityEvent.EventType | tuple[str, ...]
 
-#: Пары ведущих глаголов описания события: (мужской род, женский род).
-_ACTIVITY_VERB_PAIRS: tuple[tuple[str, str], ...] = (
-    ("Зарегистрировался", "Зарегистрировалась"),
-    ("Внёс", "Внесла"),
-    ("Подтвердил", "Подтвердила"),
-    ("Отклонил", "Отклонила"),
-    ("Создал", "Создала"),
-    ("Откликнулся", "Откликнулась"),
-    ("Одобрил", "Одобрила"),
-    ("Пригласил", "Пригласила"),
-    ("Подал", "Подала"),
-    ("Вступил", "Вступила"),
-    ("Опубликовал", "Опубликовала"),
-    ("Записался", "Записалась"),
-    ("Оставил", "Оставила"),
-    ("Отменил", "Отменила"),
-    ("Добавил", "Добавила"),
+#: Тройки ведущих глаголов описания события: (мужской род, женский род, пол не указан).
+_ACTIVITY_VERBS: tuple[tuple[str, str, str], ...] = (
+    ("Зарегистрировался", "Зарегистрировалась", "Зарегистрировал(ся/ась)"),
+    ("Внёс", "Внесла", "Внёс(ла)"),
+    ("Подтвердил", "Подтвердила", "Подтвердил(а)"),
+    ("Отклонил", "Отклонила", "Отклонил(а)"),
+    ("Создал", "Создала", "Создал(а)"),
+    ("Откликнулся", "Откликнулась", "Откликнул(ся/ась)"),
+    ("Одобрил", "Одобрила", "Одобрил(а)"),
+    ("Пригласил", "Пригласила", "Пригласил(а)"),
+    ("Подал", "Подала", "Подал(а)"),
+    ("Вступил", "Вступила", "Вступил(а)"),
+    ("Опубликовал", "Опубликовала", "Опубликовал(а)"),
+    ("Записался", "Записалась", "Записал(ся/ась)"),
+    ("Оставил", "Оставила", "Оставил(а)"),
+    ("Отменил", "Отменила", "Отменил(а)"),
+    ("Добавил", "Добавила", "Добавил(а)"),
 )
 
-#: Альтернативные написания мужского рода (например без «ё») -> женский род.
-_ACTIVITY_LEGACY_MALE_VERBS: tuple[tuple[str, str], ...] = (("Внес", "Внесла"),)
+_NEUTRAL_VERB_BY_MALE: dict[str, str] = {
+    male: neutral for male, _female, neutral in _ACTIVITY_VERBS
+}
+
+#: Альтернативные написания мужского рода (например без «ё»): (вариант, муж, жен, нейтр).
+_ACTIVITY_LEGACY_VERBS: tuple[tuple[str, str, str, str], ...] = (
+    ("Внес", "Внёс", "Внесла", "Внёс(ла)"),
+)
 
 #: Типы событий, текст которых никогда не склоняется по полу игрока.
 _NON_INFLECTED_EVENT_TYPES: frozenset[str] = frozenset(
@@ -115,25 +121,33 @@ def actor_verb(
     user: User | None,
     male: str,
     female: str,
+    neutral: str | None = None,
     *,
     player: Player | None = None,
 ) -> str:
     """Выбрать форму глагола прошедшего времени по полу игрока.
 
-    Если пол не указан или мужской, возвращается форма мужского рода.
+    Если пол не указан, возвращается нейтральная форма со скобками
+    (например «Зарегистрировал(ся/ась)», «Внёс(ла)»).
 
     Args:
         user: Пользователь, совершивший действие.
         male: Глагол мужского рода (например «Внёс»).
         female: Глагол женского рода (например «Внесла»).
+        neutral: Форма для неуказанного пола (по умолчанию определяется по ``male``).
         player: Профиль игрока, если уже загружен.
 
     Returns:
         str: Согласованная по полу форма глагола.
     """
-    if resolve_actor_gender(user, player=player) == "female":
+    gender = resolve_actor_gender(user, player=player)
+    if gender == "female":
         return female
-    return male
+    if gender == "male":
+        return male
+    if neutral is not None:
+        return neutral
+    return _NEUTRAL_VERB_BY_MALE.get(male, male)
 
 
 def inflect_activity_description(
@@ -145,7 +159,8 @@ def inflect_activity_description(
     """Согласовать ведущий глагол описания события ленты с полом игрока.
 
     Ручные объявления администратора и описания оплат не изменяются. При
-    неизвестном поле (``gender == ""``) исходный текст сохраняется как есть.
+    неуказанном поле (``gender == ""``) подставляется нейтральная форма
+    вида «Зарегистрировал(ся/ась)» или «Внёс(ла)».
 
     Args:
         description: Текст описания действия.
@@ -155,26 +170,38 @@ def inflect_activity_description(
     Returns:
         str: Описание с согласованным глаголом.
     """
-    if not description or gender not in {"female", "male"}:
+    if not description or gender not in {"female", "male", ""}:
         return description
     normalized_type = normalize_event_type(event_type) if event_type else ""
     if normalized_type in _NON_INFLECTED_EVENT_TYPES:
         return description
 
-    if gender == "female":
-        for male_verb, female_verb in (
-            *_ACTIVITY_VERB_PAIRS,
-            *_ACTIVITY_LEGACY_MALE_VERBS,
-        ):
-            replaced = _replace_leading_verb(description, male_verb, female_verb)
+    for male_verb, female_verb, neutral_verb in _ACTIVITY_VERBS:
+        if gender == "female":
+            target = female_verb
+            sources: tuple[str, ...] = (male_verb, neutral_verb)
+        elif gender == "male":
+            target = male_verb
+            sources = (female_verb, neutral_verb)
+        else:
+            target = neutral_verb
+            sources = (male_verb, female_verb)
+        for source in sources:
+            replaced = _replace_leading_verb(description, source, target)
             if replaced is not None:
                 return replaced
-        return description
 
-    for male_verb, female_verb in _ACTIVITY_VERB_PAIRS:
-        replaced = _replace_leading_verb(description, female_verb, male_verb)
+    for legacy_verb, male_verb, female_verb, neutral_verb in _ACTIVITY_LEGACY_VERBS:
+        if gender == "female":
+            target = female_verb
+        elif gender == "male":
+            target = male_verb
+        else:
+            target = neutral_verb
+        replaced = _replace_leading_verb(description, legacy_verb, target)
         if replaced is not None:
             return replaced
+
     return description
 
 
@@ -183,12 +210,12 @@ def sync_actor_activity_descriptions(user_id: int | None, gender: str) -> int:
 
     Args:
         user_id: Идентификатор пользователя.
-        gender: Актуальный пол игрока (``"female"`` или ``"male"``).
+        gender: Актуальный пол игрока (``"female"``, ``"male"`` или ``""``).
 
     Returns:
         int: Количество обновлённых записей в журнале активности.
     """
-    if not user_id or gender not in {"female", "male"}:
+    if not user_id or gender not in {"female", "male", ""}:
         return 0
     try:
         events = list(

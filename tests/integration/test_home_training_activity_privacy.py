@@ -37,7 +37,7 @@ class HomeTrainingActivityPrivacyTests(TestCase):
                     self.client.force_login(user)
                 response = self.client.get(reverse("home"))
                 self.assertEqual(response.status_code, 200)
-                self.assertContains(response, "Записался на тренировку")
+                self.assertContains(response, "Записал(ся/ась) на тренировку")
                 self.assertContains(response, self.event.actor_name)
                 self.assertNotContains(response, "Закрытое занятие с тренером")
                 self.assertNotContains(response, self.training_url)
@@ -55,7 +55,7 @@ class HomeTrainingActivityPrivacyTests(TestCase):
                 )
                 description = html.split('<span class="home-activity__desc">', 1)[1]
                 description = description.split("</span>", 1)[0]
-                self.assertEqual(description.strip(), "Записался на тренировку")
+                self.assertEqual(description.strip(), "Записал(ся/ась) на тренировку")
                 self.assertNotIn("<a", description)
                 self.assertNotIn(self.description, html)
                 self.assertEqual(self.event.get_public_target_url(), "")
@@ -66,7 +66,8 @@ class HomeTrainingActivityPrivacyTests(TestCase):
             with self.subTest(description=description):
                 self.event.description = description
                 self.assertEqual(
-                    self.event.get_public_feed_description(), "Записался на тренировку"
+                    self.event.get_public_feed_description(),
+                    "Записал(ся/ась) на тренировку",
                 )
 
     def test_staff_dashboard_keeps_original_training_details(self) -> None:
@@ -74,7 +75,10 @@ class HomeTrainingActivityPrivacyTests(TestCase):
         self.client.force_login(self.staff)
         response = self.client.get(reverse("platform_dashboard"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, self.description)
+        self.assertContains(
+            response,
+            "Записал(ся/ась) на тренировку «Закрытое занятие с тренером»",
+        )
         self.assertContains(response, f'href="{self.training_url}"')
 
     def test_published_training_remains_public_and_linked(self) -> None:
@@ -86,7 +90,7 @@ class HomeTrainingActivityPrivacyTests(TestCase):
             target_url="/training/public-training/",
         )
         response = self.client.get(reverse("home"))
-        self.assertContains(response, event.description)
+        self.assertContains(response, "Опубликовал(а) тренировку «Открытое занятие»")
         self.assertContains(response, f'href="{event.target_url}"')
         self.assertEqual(
             event.get_public_feed_description(), event.get_feed_description()

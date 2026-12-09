@@ -381,8 +381,8 @@ class PlatformActivityFeedTestCase(TestCase):
         self.assertNotContains(response, "Сейчас на платформе")
         self.assertNotContains(response, "Лента активности")
         self.assertContains(response, "Никита Лентов")
-        self.assertContains(response, "Создал заявку на спарринг (Казань)")
-        self.assertContains(response, "Зарегистрировался на платформе")
+        self.assertContains(response, "Создал(а) заявку на спарринг (Казань)")
+        self.assertContains(response, "Зарегистрировал(ся/ась) на платформе")
         self.assertNotContains(response, "Секретный донат 777")
         self.assertNotContains(response, "Отклонил результат матча скрытно")
         self.assertNotContains(response, "777 ₽")
@@ -879,9 +879,12 @@ class PlatformActivityFeedTestCase(TestCase):
         reg_masha = PlatformActivityEvent.objects.get(dedupe_key=f"player:{masha.pk}")
         self.assertEqual(reg_masha.description, "Зарегистрировалась на платформе")
 
-        # Игрок указал женский пол уже после создания профиля (например после OAuth).
+        # Игрок без указанного пола сначала получает нейтральную форму со скобками,
+        # а после указания женского пола — женский род (и наоборот при очистке пола).
         reg_anna = PlatformActivityEvent.objects.get(dedupe_key=f"player:{anna.pk}")
-        self.assertEqual(reg_anna.description, "Зарегистрировался на платформе")
+        self.assertEqual(reg_anna.description, "Зарегистрировал(ся/ась) на платформе")
+        anna.gender = ""
+        anna.save(update_fields=["gender"])
         anna.gender = Gender.FEMALE
         anna.save(update_fields=["gender"])
         reg_anna.refresh_from_db()
@@ -1116,3 +1119,45 @@ class PlatformActivityFeedTestCase(TestCase):
         self.assertEqual(female_event.description, "Оставила комментарий к матчу")
         self.assertEqual(announce_event.description, "Создал важный анонс турнира")
         self.assertEqual(male_event.description, "Оставил комментарий к матчу")
+
+        migration_0042 = import_module(
+            "apps.core.migrations.0042_neutral_activity_descriptions_without_gender"
+        )
+        unknown_user = User.objects.create_user(
+            email="mig-unknown@test.local",
+            password="testpass123",
+            first_name="Олеся",
+            last_name="Безпола",
+        )
+        Player.objects.create(user=unknown_user, gender="")
+        unknown_reg = PlatformActivityEvent.objects.get(
+            actor=unknown_user,
+            event_type=PlatformActivityEvent.EventType.REGISTRATION,
+        )
+        PlatformActivityEvent.objects.filter(pk=unknown_reg.pk).update(
+            description="Зарегистрировался на платформе"
+        )
+        unknown_match = PlatformActivityEvent.objects.create(
+            event_type=PlatformActivityEvent.EventType.MATCH_RESULT_PROPOSED,
+            actor=unknown_user,
+            actor_name="Олеся Безпола",
+            description="Внёс результат матча: А vs Б",
+        )
+        PlatformActivityEvent.objects.filter(pk=unknown_match.pk).update(
+            description="Внёс результат матча: А vs Б"
+        )
+
+        migration_0042.fix_unspecified_gender_activity_descriptions(django_apps, None)
+
+        unknown_reg.refresh_from_db()
+        unknown_match.refresh_from_db()
+        female_event.refresh_from_db()
+        male_event.refresh_from_db()
+        announce_event.refresh_from_db()
+        self.assertEqual(
+            unknown_reg.description, "Зарегистрировал(ся/ась) на платформе"
+        )
+        self.assertEqual(unknown_match.description, "Внёс(ла) результат матча: А vs Б")
+        self.assertEqual(female_event.description, "Оставила комментарий к матчу")
+        self.assertEqual(male_event.description, "Оставил комментарий к матчу")
+        self.assertEqual(announce_event.description, "Создал важный анонс турнира")

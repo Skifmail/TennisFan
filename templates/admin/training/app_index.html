@@ -1,6 +1,10 @@
 {% extends "admin/app_index.html" %}
 {% load i18n static training_crm_tags %}
 
+{% block coltype %}colM{% endblock %}
+
+{% block content_title %}{% endblock %}
+
 {% block extrastyle %}
 {{ block.super }}
 <link rel="stylesheet" href="{% static 'admin/css/training_crm.css' %}">
@@ -16,14 +20,14 @@
     <section class="tcrm-hero">
         <div class="tcrm-hero-main">
             <div class="tcrm-hero-title-row">
-                <h2 class="tcrm-hero-name">Единый центр управления тренировками и клиентами</h2>
+                <h1 class="tcrm-hero-name">Единый центр управления тренировками и клиентами</h1>
                 {% if crm_dashboard.billing.tariffs_enabled %}
                 <span class="tcrm-pill tcrm-pill--blue">Платные тарифы активны · подписок: {{ crm_dashboard.kpis.active_subscriptions }}</span>
                 {% else %}
                 <span class="tcrm-pill tcrm-pill--green">Сейчас всё бесплатно для тренеров</span>
                 {% endif %}
             </div>
-            <span style="font-size:0.84rem;color:var(--body-quiet-color,#656d76);">
+            <span class="tcrm-hero-subtitle">
                 Клиенты с сайта и других площадок, расписание занятий, распределение заявок, модерация тренеров и гибкие тарифы в одном разделе.
             </span>
         </div>
@@ -43,7 +47,7 @@
     </section>
 
     <!-- Ключевые показатели -->
-    <section class="tcrm-kpi-grid" aria-label="Ключевые показатели CRM-тренировок">
+    <section class="tcrm-kpi-grid tcrm-kpi-grid--6" aria-label="Ключевые показатели CRM-тренировок">
         <a href="{% url 'admin:training_trainingenrollment_changelist' %}?assigned_at__isnull=True" class="tcrm-kpi-card{% if crm_dashboard.kpis.pending_enrollments > 0 %} tcrm-kpi-card--alert{% endif %}">
             <span class="tcrm-kpi-label">Ждут распределения</span>
             <strong class="tcrm-kpi-value{% if crm_dashboard.kpis.pending_enrollments > 0 %} tcrm-kpi-value--warn{% endif %}">
@@ -238,8 +242,41 @@
             {% endif %}
         </section>
     </div>
-</div>
-{% endif %}
 
+    {% if app_list %}
+    {% for app in app_list %}
+    <section class="tcrm-panel" aria-label="Все разделы {{ app.name }}">
+        <div class="tcrm-panel-head">
+            <h2 class="tcrm-panel-title">Все разделы и справочники «{{ app.name }}»</h2>
+        </div>
+        <div class="tcrm-dir-grid">
+            {% for model in app|order_training_crm_models %}
+                {% if not model.is_hub %}
+                <div class="tcrm-dir-card">
+                    <div class="tcrm-dir-card__main">
+                        {% if model.admin_url %}
+                        <a href="{{ model.admin_url }}" class="tcrm-dir-card__title">{{ model.name }}</a>
+                        {% else %}
+                        <span class="tcrm-dir-card__title">{{ model.name }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="tcrm-dir-card__actions">
+                        {% if model.add_url %}
+                        <a href="{{ model.add_url }}" class="tcrm-btn tcrm-btn--sm">+ Добавить</a>
+                        {% endif %}
+                        {% if model.admin_url %}
+                        <a href="{{ model.admin_url }}" class="tcrm-btn tcrm-btn--sm">Открыть →</a>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endif %}
+            {% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+    {% endif %}
+</div>
+{% else %}
 {{ block.super }}
+{% endif %}
 {% endblock %}

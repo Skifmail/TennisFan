@@ -145,6 +145,16 @@ def test_training_crm_pages_fit_viewport_and_preserve_contrast(
                     overflow <= 0
                 ), f"Overflow {overflow}px on {target_url} ({width}px, {theme})"
 
+            # На десктопе сводка CRM должна занимать всю рабочую область, а не узкие 600px Django dashboard
+            if width >= 1440:
+                hub_url = reverse("admin:app_list", kwargs={"app_label": "training"})
+                page.goto("https://testserver" + hub_url)
+                shell_width = page.locator(".tcrm-shell").first.bounding_box()
+                assert shell_width is not None
+                assert (
+                    shell_width["width"] >= 980
+                ), f"Expected full-width desktop CRM hub, got {shell_width['width']}px"
+
             # Проверка белого контрастного текста на кнопке звонка в карточке клиента
             client_card_url = reverse(
                 "admin:training_trainingcrmclient_change", args=[crm_client.pk]

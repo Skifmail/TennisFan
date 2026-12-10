@@ -17,7 +17,13 @@ from apps.courts.models import Court
 from apps.training.geo import advertised_training_courts
 from apps.users.models import SkillLevel
 
-from .models import Coach, CoachApplication, Training, TrainingEnrollment
+from .models import (
+    Coach,
+    CoachApplication,
+    Training,
+    TrainingCRMClient,
+    TrainingEnrollment,
+)
 from .widgets import MultiCheckboxWidget, SportCheckboxSelectMultiple, TypePricesWidget
 
 
@@ -197,7 +203,9 @@ class VenueSportCheckboxesMixin:
             raise forms.ValidationError("Выберите теннис, падел или оба вида спорта.")
         return venue_sport_from_codes(list(codes))
 
-    def _apply_sports(self, obj: Coach | CoachApplication | Training) -> None:
+    def _apply_sports(
+        self, obj: Coach | CoachApplication | Training | TrainingCRMClient
+    ) -> None:
         """Записать выбранный вид спорта в модель."""
         obj.sport = self.cleaned_data["sports"]
 
@@ -730,3 +738,48 @@ class CoachApplicationAdminForm(VenueSportCheckboxesMixin, forms.ModelForm):
         if commit:
             application.save()
         return application
+
+
+class TrainingCRMClientAdminForm(VenueSportCheckboxesMixin, forms.ModelForm):
+    """Форма карточки клиента в CRM тренировок с автоподстановкой данных игрока."""
+
+    sports = sports_form_field()
+
+    class Meta:
+        model = TrainingCRMClient
+        exclude = ("sport",)
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.fields["full_name"].required = False
+        self._add_sports_field()
+
+    def clean_max_contact(self) -> str:
+        """Нормализует контакт MAX как ссылку или номер телефона."""
+        return normalize_max_contact(self.cleaned_data.get("max_contact"))
+
+    def clean(self) -> dict[str, Any]:
+        """Подставить недостающие поля из привязанного игрока и проверить имя."""
+        cleaned: dict[str, Any] = super().clean() or {}
+        player = cleaned.get("player")
+        if player is not None:
+            from apps.training.crm_services import player_defaults_for_crm_client
+
+            defaults = player_defaults_for_crm_client(player)
+            for field_name, default_val in defaults.items():
+                if not str(cleaned.get(field_name) or "").strip() and default_val:
+                    cleaned[field_name] = default_val
+        if not str(cleaned.get("full_name") or "").strip():
+            self.add_error(
+                "full_name",
+                "Укажите имя клиента или выберите зарегистрированного игрока.",
+            )
+        return cleaned
+
+    def save(self, commit: bool = True) -> TrainingCRMClient:
+        """Сохранить карточку клиента с выбранным видом спорта."""
+        client: TrainingCRMClient = super().save(commit=False)
+        self._apply_sports(client)
+        if commit:
+            client.save()
+        return client

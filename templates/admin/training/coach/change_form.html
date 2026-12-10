@@ -1,0 +1,65 @@
+{% extends "admin/change_form.html" %}
+{% load static training_crm_tags %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/training_crm.css' %}">
+{% endblock %}
+
+{% block content %}
+{% training_crm_workspace_nav "coaches" %}
+
+{% if coach_crm %}
+<div class="tcrm-shell">
+    <header class="tcrm-hero">
+        <div class="tcrm-hero-main">
+            <div class="tcrm-hero-title-row">
+                <h2 class="tcrm-hero-name">{{ coach_crm.obj.name }}</h2>
+                {% if coach_crm.obj.is_active %}
+                <span class="tcrm-pill tcrm-pill--green">Опубликован на сайте</span>
+                {% else %}
+                <span class="tcrm-pill tcrm-pill--amber">Скрыт с сайта</span>
+                {% endif %}
+                <span class="tcrm-pill tcrm-pill--blue">Тариф: {{ coach_crm.access.plan_label }}</span>
+            </div>
+            <div class="tcrm-contacts-row">
+                {% if coach_crm.phone_url %}
+                <a href="{{ coach_crm.phone_url }}" class="tcrm-btn tcrm-btn--sm tcrm-btn--call">Позвонить {{ coach_crm.obj.phone }}</a>
+                {% endif %}
+                {% if coach_crm.obj.telegram_url %}
+                <a href="{{ coach_crm.obj.telegram_url }}" target="_blank" rel="noopener" class="tcrm-btn tcrm-btn--sm">Telegram</a>
+                {% endif %}
+                {% if coach_crm.obj.whatsapp_url %}
+                <a href="{{ coach_crm.obj.whatsapp_url }}" target="_blank" rel="noopener" class="tcrm-btn tcrm-btn--sm">WhatsApp</a>
+                {% endif %}
+                {% if coach_crm.obj.max_url %}
+                <a href="{{ coach_crm.obj.max_url }}" target="_blank" rel="noopener" class="tcrm-btn tcrm-btn--sm">MAX</a>
+                {% endif %}
+            </div>
+        </div>
+        <div class="tcrm-contacts-row">
+            <a href="{% url 'admin:training_trainingcrmclient_changelist' %}?assigned_coach__id__exact={{ coach_crm.obj.pk }}" class="tcrm-btn tcrm-btn--sm">
+                Клиенты тренера ({{ coach_crm.clients_count }})
+            </a>
+            <a href="{% url 'admin:training_trainingcrmsession_changelist' %}?coach__id__exact={{ coach_crm.obj.pk }}" class="tcrm-btn tcrm-btn--sm">
+                Занятия ({{ coach_crm.sessions_count }})
+            </a>
+            <a href="{% url 'admin:training_training_changelist' %}?coach__id__exact={{ coach_crm.obj.pk }}" class="tcrm-btn tcrm-btn--sm">
+                Программы ({{ coach_crm.access.active_trainings_count }}/{{ coach_crm.access.total_trainings_count }})
+            </a>
+            {% if coach_crm.access.active_subscription %}
+            <a href="{% url 'admin:training_coachsubscription_change' coach_crm.access.active_subscription.pk %}" class="tcrm-btn tcrm-btn--sm tcrm-btn--primary">
+                Подписка тренера
+            </a>
+            {% else %}
+            <a href="{% url 'admin:training_coachsubscription_add' %}?coach={{ coach_crm.obj.pk }}" class="tcrm-btn tcrm-btn--sm tcrm-btn--primary">
+                + Назначить подписку / льготу
+            </a>
+            {% endif %}
+        </div>
+    </header>
+</div>
+{% endif %}
+
+{{ block.super }}
+{% endblock %}

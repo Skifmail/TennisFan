@@ -1,0 +1,55 @@
+{% extends "admin/change_form.html" %}
+{% load static training_crm_tags %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/training_crm.css' %}">
+{% endblock %}
+
+{% block content %}
+{% training_crm_workspace_nav "applications" %}
+
+{% if original and original.pk %}
+<div class="tcrm-shell">
+    <header class="tcrm-hero">
+        <div class="tcrm-hero-main">
+            <div class="tcrm-hero-title-row">
+                <h2 class="tcrm-hero-name">Заявка на тренера: {{ original.name }} ({{ original.city }})</h2>
+                {% if original.status == 'pending' %}
+                <span class="tcrm-pill tcrm-pill--amber">На рассмотрении</span>
+                {% elif original.status == 'approved' %}
+                <span class="tcrm-pill tcrm-pill--green">Одобрена</span>
+                {% else %}
+                <span class="tcrm-pill tcrm-pill--red">Отклонена</span>
+                {% endif %}
+            </div>
+            <div class="tcrm-item-meta">
+                <span>Заявитель: {{ original.applicant_name }} ({{ original.applicant_email }})</span>
+                {% if original.experience_years %}<span>· Опыт: {{ original.experience_years }} л.</span>{% endif %}
+                {% if original.specialization %}<span>· {{ original.specialization }}</span>{% endif %}
+            </div>
+        </div>
+        <div class="tcrm-contacts-row">
+            {% if original.status == 'pending' %}
+            <form method="post" action="{% url 'admin:training_coachapplication_decide' original.pk %}" style="display:inline;">
+                {% csrf_token %}
+                <input type="hidden" name="decision" value="approve">
+                <button type="submit" class="tcrm-btn tcrm-btn--call">Одобрить и создать тренера</button>
+            </form>
+            <form method="post" action="{% url 'admin:training_coachapplication_decide' original.pk %}" style="display:inline;">
+                {% csrf_token %}
+                <input type="hidden" name="decision" value="reject">
+                <button type="submit" class="tcrm-btn tcrm-btn--danger">Отклонить заявку</button>
+            </form>
+            {% elif original.coach_id %}
+            <a href="{% url 'admin:training_coach_change' original.coach_id %}" class="tcrm-btn tcrm-btn--primary">
+                Открыть карточку тренера
+            </a>
+            {% endif %}
+        </div>
+    </header>
+</div>
+{% endif %}
+
+{{ block.super }}
+{% endblock %}

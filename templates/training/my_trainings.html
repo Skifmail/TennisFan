@@ -31,6 +31,29 @@
     </header>
 
     {% if coach %}
+    {% if coach_access and coach_access.tariffs_enabled %}
+    <section class="my-trainings__tariff-banner" aria-label="Тариф тренера" style="margin-bottom:1.25rem;padding:1rem 1.2rem;border-radius:12px;border:1px solid var(--border-color,rgba(148,163,184,0.35));background:var(--surface-card,rgba(15,23,42,0.03));display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.85rem;">
+        <div style="display:flex;flex-direction:column;gap:0.25rem;">
+            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:0.5rem;">
+                <strong>Тариф тренера: {{ coach_access.plan_label }}</strong>
+                {% if coach_access.is_unlimited_trainings %}
+                <span style="font-size:0.82rem;padding:0.15rem 0.55rem;border-radius:999px;background:rgba(22,163,74,0.14);color:#15803d;font-weight:600;">Безлимит публикаций</span>
+                {% else %}
+                <span style="font-size:0.82rem;padding:0.15rem 0.55rem;border-radius:999px;background:rgba(59,130,246,0.14);color:#1d4ed8;font-weight:600;">Активно программ: {{ coach_access.active_trainings_count }} из {{ coach_access.max_active_trainings }}</span>
+                {% endif %}
+                {% if coach_access.expires_at %}
+                <span style="font-size:0.82rem;opacity:0.75;">до {{ coach_access.expires_at|date:"d.m.Y" }}</span>
+                {% endif %}
+            </div>
+            {% if coach_access.notice_text %}
+            <p style="margin:0;font-size:0.88rem;opacity:0.85;">{{ coach_access.notice_text }}</p>
+            {% endif %}
+        </div>
+        {% if coach_access.contact_url %}
+        <a href="{{ coach_access.contact_url }}" class="btn btn-outline my-trainings__btn" target="_blank" rel="noopener">Управление тарифом</a>
+        {% endif %}
+    </section>
+    {% endif %}
     <section class="my-trainings__kpis" aria-label="Сводка тренера">
         <div class="my-trainings-kpi{% if coach_stats.pending_count > 0 %} my-trainings-kpi--attention{% endif %}">
             <span class="my-trainings-kpi__label">Ожидают ответа</span>

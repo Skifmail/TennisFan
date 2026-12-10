@@ -1,0 +1,245 @@
+{% extends "admin/app_index.html" %}
+{% load i18n static training_crm_tags %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/training_crm.css' %}">
+{% endblock %}
+
+{% block content %}
+{% training_crm_workspace_nav "hub" %}
+{% get_training_crm_dashboard as crm_dashboard %}
+
+{% if crm_dashboard %}
+<div class="tcrm-shell">
+    <!-- Полоса быстрых действий -->
+    <section class="tcrm-hero">
+        <div class="tcrm-hero-main">
+            <div class="tcrm-hero-title-row">
+                <h2 class="tcrm-hero-name">Единый центр управления тренировками и клиентами</h2>
+                {% if crm_dashboard.billing.tariffs_enabled %}
+                <span class="tcrm-pill tcrm-pill--blue">Платные тарифы активны · подписок: {{ crm_dashboard.kpis.active_subscriptions }}</span>
+                {% else %}
+                <span class="tcrm-pill tcrm-pill--green">Сейчас всё бесплатно для тренеров</span>
+                {% endif %}
+            </div>
+            <span style="font-size:0.84rem;color:var(--body-quiet-color,#656d76);">
+                Клиенты с сайта и других площадок, расписание занятий, распределение заявок, модерация тренеров и гибкие тарифы в одном разделе.
+            </span>
+        </div>
+        <div class="tcrm-contacts-row">
+            <a href="{% url 'admin:training_trainingcrmclient_add' %}" class="tcrm-btn tcrm-btn--primary">+ Внести клиента</a>
+            <a href="{% url 'admin:training_trainingcrmsession_add' %}" class="tcrm-btn">+ Записать тренировку</a>
+            {% if crm_dashboard.kpis.unlinked_enrollments > 0 %}
+            <form method="post" action="{% url 'admin:training_trainingcrmclient_sync_enrollments' %}" style="display:inline;">
+                {% csrf_token %}
+                <button type="submit" class="tcrm-btn">
+                    Импортировать заявки сайта ({{ crm_dashboard.kpis.unlinked_enrollments }})
+                </button>
+            </form>
+            {% endif %}
+            <a href="{% url 'admin:training_coachbillingsettings_changelist' %}" class="tcrm-btn">Тарифы и монетизация</a>
+        </div>
+    </section>
+
+    <!-- Ключевые показатели -->
+    <section class="tcrm-kpi-grid" aria-label="Ключевые показатели CRM-тренировок">
+        <a href="{% url 'admin:training_trainingenrollment_changelist' %}?assigned_at__isnull=True" class="tcrm-kpi-card{% if crm_dashboard.kpis.pending_enrollments > 0 %} tcrm-kpi-card--alert{% endif %}">
+            <span class="tcrm-kpi-label">Ждут распределения</span>
+            <strong class="tcrm-kpi-value{% if crm_dashboard.kpis.pending_enrollments > 0 %} tcrm-kpi-value--warn{% endif %}">
+                {{ crm_dashboard.kpis.pending_enrollments }}
+            </strong>
+            <span class="tcrm-kpi-sub">Всего заявок с сайта: {{ crm_dashboard.kpis.total_enrollments }}</span>
+        </a>
+
+        <a href="{% url 'admin:training_trainingcrmclient_changelist' %}" class="tcrm-kpi-card{% if crm_dashboard.kpis.due_contacts > 0 %} tcrm-kpi-card--alert{% endif %}">
+            <span class="tcrm-kpi-label">Единая база клиентов</span>
+            <strong class="tcrm-kpi-value">{{ crm_dashboard.kpis.clients_total }}</strong>
+            <span class="tcrm-kpi-sub">
+                Активных: {{ crm_dashboard.kpis.clients_active }}
+                {% if crm_dashboard.kpis.due_contacts %} · Контакт сегодня: {{ crm_dashboard.kpis.due_contacts }}{% endif %}
+            </span>
+        </a>
+
+        <a href="{% url 'admin:training_trainingcrmsession_changelist' %}" class="tcrm-kpi-card">
+            <span class="tcrm-kpi-label">Занятий сегодня / 7 дн.</span>
+            <strong class="tcrm-kpi-value">{{ crm_dashboard.kpis.today_sessions }} / {{ crm_dashboard.kpis.week_sessions }}</strong>
+            <span class="tcrm-kpi-sub">Проведено всего: {{ crm_dashboard.kpis.completed_sessions }}</span>
+        </a>
+
+        <a href="{% url 'admin:training_trainingcrmsession_changelist' %}" class="tcrm-kpi-card">
+            <span class="tcrm-kpi-label">Оплачено занятий</span>
+            <strong class="tcrm-kpi-value tcrm-kpi-value--ok">{{ crm_dashboard.kpis.paid_total|floatformat:0 }} ₽</strong>
+            <span class="tcrm-kpi-sub">Не оплачено (провед.): {{ crm_dashboard.kpis.unpaid_total|floatformat:0 }} ₽</span>
+        </a>
+
+        <a href="{% url 'admin:training_coachapplication_changelist' %}?status__exact=pending" class="tcrm-kpi-card{% if crm_dashboard.kpis.pending_coach_apps > 0 %} tcrm-kpi-card--alert{% endif %}">
+            <span class="tcrm-kpi-label">Заявки на тренера</span>
+            <strong class="tcrm-kpi-value{% if crm_dashboard.kpis.pending_coach_apps > 0 %} tcrm-kpi-value--warn{% endif %}">
+                {{ crm_dashboard.kpis.pending_coach_apps }}
+            </strong>
+            <span class="tcrm-kpi-sub">Тренеров на сайте: {{ crm_dashboard.kpis.coaches_active }} / {{ crm_dashboard.kpis.coaches_total }}</span>
+        </a>
+
+        <a href="{% url 'admin:training_training_changelist' %}" class="tcrm-kpi-card">
+            <span class="tcrm-kpi-label">Программы и тарифы</span>
+            <strong class="tcrm-kpi-value">{{ crm_dashboard.kpis.trainings_active }} / {{ crm_dashboard.kpis.trainings_total }}</strong>
+            <span class="tcrm-kpi-sub">
+                {% if crm_dashboard.billing.tariffs_enabled %}
+                    Подписок: {{ crm_dashboard.kpis.active_subscriptions }} (планов: {{ crm_dashboard.kpis.tariff_plans }})
+                {% else %}
+                    Режим: Бесплатно (планов: {{ crm_dashboard.kpis.tariff_plans }})
+                {% endif %}
+            </span>
+        </a>
+    </section>
+
+    <!-- Три операционные колонки -->
+    <div class="tcrm-grid-3">
+        <!-- Колонка 1: Очередь распределения и контактов -->
+        <section class="tcrm-panel">
+            <div class="tcrm-panel-head">
+                <h3 class="tcrm-panel-title">Требуют внимания</h3>
+                <a href="{% url 'admin:training_trainingenrollment_changelist' %}" class="tcrm-btn tcrm-btn--sm">Все заявки</a>
+            </div>
+
+            {% if crm_dashboard.pending_enrollments_list or crm_dashboard.pending_coach_apps_list or crm_dashboard.due_contacts_list %}
+            <ul class="tcrm-list">
+                {% for enr in crm_dashboard.pending_enrollments_list %}
+                <li class="tcrm-list-item">
+                    <div class="tcrm-item-top">
+                        <a href="{% url 'admin:training_trainingenrollment_changelist' %}?id={{ enr.pk }}" class="tcrm-item-title">
+                            {{ enr.get_display_name }}
+                        </a>
+                        <span class="tcrm-pill tcrm-pill--red">Не распределена</span>
+                    </div>
+                    <div class="tcrm-item-meta">
+                        <span>{{ enr.training.title }}</span>
+                        <span>· {{ enr.created_at|date:"d.m H:i" }}</span>
+                    </div>
+                </li>
+                {% endfor %}
+
+                {% for app in crm_dashboard.pending_coach_apps_list %}
+                <li class="tcrm-list-item">
+                    <div class="tcrm-item-top">
+                        <a href="{% url 'admin:training_coachapplication_change' app.pk %}" class="tcrm-item-title">
+                            Тренер: {{ app.name }} ({{ app.city }})
+                        </a>
+                        <span class="tcrm-pill tcrm-pill--amber">Заявка тренера</span>
+                    </div>
+                    <div class="tcrm-item-meta">
+                        <span>Опыт: {{ app.experience_years }} л.</span>
+                        <span>· {{ app.created_at|date:"d.m.Y" }}</span>
+                    </div>
+                </li>
+                {% endfor %}
+
+                {% for cl_item in crm_dashboard.due_contacts_list %}
+                <li class="tcrm-list-item">
+                    <div class="tcrm-item-top">
+                        <a href="{% url 'admin:training_trainingcrmclient_change' cl_item.pk %}" class="tcrm-item-title">
+                            {{ cl_item.full_name }}
+                        </a>
+                        <span class="tcrm-pill tcrm-pill--amber">Связаться {{ cl_item.next_contact_date|date:"d.m" }}</span>
+                    </div>
+                    <div class="tcrm-contacts-row">
+                        {% if cl_item.phone_url %}
+                        <a href="{{ cl_item.phone_url }}" class="tcrm-btn tcrm-btn--sm tcrm-btn--call">Позвонить</a>
+                        {% endif %}
+                        {% if cl_item.telegram_url %}
+                        <a href="{{ cl_item.telegram_url }}" target="_blank" rel="noopener" class="tcrm-btn tcrm-btn--sm">Telegram</a>
+                        {% endif %}
+                        {% if cl_item.whatsapp_url %}
+                        <a href="{{ cl_item.whatsapp_url }}" target="_blank" rel="noopener" class="tcrm-btn tcrm-btn--sm">WhatsApp</a>
+                        {% endif %}
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <div class="tcrm-empty">Все заявки распределены, срочных напоминаний на сегодня нет.</div>
+            {% endif %}
+        </section>
+
+        <!-- Колонка 2: Ближайшие тренировки по расписанию -->
+        <section class="tcrm-panel">
+            <div class="tcrm-panel-head">
+                <h3 class="tcrm-panel-title">Ближайшие занятия</h3>
+                <a href="{% url 'admin:training_trainingcrmsession_changelist' %}" class="tcrm-btn tcrm-btn--sm">Весь журнал</a>
+            </div>
+
+            {% if crm_dashboard.upcoming_sessions %}
+            <ul class="tcrm-list">
+                {% for sess in crm_dashboard.upcoming_sessions %}
+                <li class="tcrm-list-item">
+                    <div class="tcrm-item-top">
+                        <a href="{% url 'admin:training_trainingcrmsession_change' sess.pk %}" class="tcrm-item-title">
+                            {{ sess.scheduled_at|date:"d.m H:i" }} — {{ sess.client.full_name }}
+                        </a>
+                        {% if sess.payment_status == 'paid' or sess.payment_status == 'package' %}
+                        <span class="tcrm-pill tcrm-pill--green">{{ sess.get_payment_status_display }}</span>
+                        {% elif sess.payment_status == 'free' %}
+                        <span class="tcrm-pill tcrm-pill--neutral">Пробная / 0 ₽</span>
+                        {% else %}
+                        <span class="tcrm-pill tcrm-pill--amber">{{ sess.price|floatformat:0 }} ₽</span>
+                        {% endif %}
+                    </div>
+                    <div class="tcrm-item-meta">
+                        <span>{{ sess.get_training_type_display }}</span>
+                        <span>· {{ sess.location_display }}</span>
+                        {% if sess.coach %}<span>· Тренер: {{ sess.coach.name }}</span>{% endif %}
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <div class="tcrm-empty">
+                В журнале пока нет предстоящих занятий.
+                <div style="margin-top:0.55rem;">
+                    <a href="{% url 'admin:training_trainingcrmsession_add' %}" class="tcrm-btn tcrm-btn--sm tcrm-btn--primary">+ Записать тренировку</a>
+                </div>
+            </div>
+            {% endif %}
+        </section>
+
+        <!-- Колонка 3: Последние клиенты из единой базы -->
+        <section class="tcrm-panel">
+            <div class="tcrm-panel-head">
+                <h3 class="tcrm-panel-title">Единая база клиентов</h3>
+                <a href="{% url 'admin:training_trainingcrmclient_changelist' %}" class="tcrm-btn tcrm-btn--sm">Все клиенты</a>
+            </div>
+
+            {% if crm_dashboard.recent_clients %}
+            <ul class="tcrm-list">
+                {% for cl_item in crm_dashboard.recent_clients %}
+                <li class="tcrm-list-item">
+                    <div class="tcrm-item-top">
+                        <a href="{% url 'admin:training_trainingcrmclient_change' cl_item.pk %}" class="tcrm-item-title">
+                            {{ cl_item.full_name }}
+                        </a>
+                        <span class="tcrm-pill tcrm-pill--blue">{{ cl_item.get_source_display }}</span>
+                    </div>
+                    <div class="tcrm-item-meta">
+                        <span>{{ cl_item.get_status_display }}</span>
+                        <span>· Занятий: {{ cl_item.sessions_total }}</span>
+                        {% if cl_item.assigned_coach %}<span>· {{ cl_item.assigned_coach.name }}</span>{% endif %}
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <div class="tcrm-empty">
+                База клиентов пока пуста. Внесите клиентов с других площадок или импортируйте заявки сайта.
+                <div style="margin-top:0.55rem;">
+                    <a href="{% url 'admin:training_trainingcrmclient_add' %}" class="tcrm-btn tcrm-btn--sm tcrm-btn--primary">+ Добавить первого клиента</a>
+                </div>
+            </div>
+            {% endif %}
+        </section>
+    </div>
+</div>
+{% endif %}
+
+{{ block.super }}
+{% endblock %}

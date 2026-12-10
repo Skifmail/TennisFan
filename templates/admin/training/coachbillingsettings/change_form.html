@@ -1,0 +1,39 @@
+{% extends "admin/change_form.html" %}
+{% load static training_crm_tags %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/training_crm.css' %}">
+{% endblock %}
+
+{% block content %}
+{% training_crm_workspace_nav "billing_settings" %}
+
+<div class="tcrm-shell">
+    <header class="tcrm-hero">
+        <div class="tcrm-hero-main">
+            <div class="tcrm-hero-title-row">
+                <h2 class="tcrm-hero-name">Управление монетизацией и тарифами тренеров</h2>
+                {% if original and original.tariffs_enabled %}
+                <span class="tcrm-pill tcrm-pill--blue">Платные тарифы включены</span>
+                {% else %}
+                <span class="tcrm-pill tcrm-pill--green">Сейчас всё бесплатно</span>
+                {% endif %}
+            </div>
+            <span style="font-size:0.84rem;color:var(--body-quiet-color,#656d76);max-width:54rem;">
+                {% if original and original.tariffs_enabled %}
+                Тарифный контроль активен: публикация профилей и тренировок проверяет действующие подписки тренеров и индивидуальные льготы.
+                {% else %}
+                Пока галочка «Включить платные тарифы для тренеров» снята — кабинеты тренеров и выставление любых тренировок работают на 100% бесплатно. Вы можете заранее настроить линейку тарифов, цены и лимиты, чтобы включить их в один клик в будущем.
+                {% endif %}
+            </span>
+        </div>
+        <div class="tcrm-contacts-row">
+            <a href="{% url 'admin:training_coachtariffplan_changelist' %}" class="tcrm-btn tcrm-btn--primary">Тарифные планы и цены</a>
+            <a href="{% url 'admin:training_coachsubscription_changelist' %}" class="tcrm-btn">Подписки и льготы тренеров</a>
+        </div>
+    </header>
+</div>
+
+{{ block.super }}
+{% endblock %}

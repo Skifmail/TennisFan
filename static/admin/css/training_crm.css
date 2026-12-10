@@ -1,0 +1,805 @@
+/* Единая дизайн-система раздела «CRM-тренировки» в Django Admin */
+
+.tcrm-root,
+.tcrm-nav-wrap,
+.tcrm-shell {
+    --tcrm-ease: cubic-bezier(0.23, 1, 0.32, 1);
+    --tcrm-bg: var(--body-bg, #ffffff);
+    --tcrm-bg-alt: var(--darkened-bg, #f8fafc);
+    --tcrm-fg: var(--body-fg, #1f2328);
+    --tcrm-muted: var(--body-quiet-color, #656d76);
+    --tcrm-border: var(--border-color, #d0d7de);
+    --tcrm-hairline: var(--hairline-color, #e5e7eb);
+    --tcrm-accent: var(--primary, #417690);
+    --tcrm-btn-bg: var(--button-bg, #417690);
+    --tcrm-btn-fg: var(--button-fg, #ffffff);
+    box-sizing: border-box;
+}
+
+.tcrm-root *,
+.tcrm-nav-wrap *,
+.tcrm-shell * {
+    box-sizing: border-box;
+}
+
+/* Предотвращение горизонтального растяжения flex-контейнера Django Admin при открытом сайдбаре */
+.app-training #content-start,
+.app-training #content,
+#main:has(.tcrm-nav-wrap) > .content {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.app-training #changelist .actions,
+.app-training #changelist .actions label {
+    flex-wrap: wrap;
+    max-width: 100%;
+    min-width: 0;
+}
+
+.app-training #changelist .actions select {
+    max-width: 100%;
+    min-width: 0;
+}
+
+/* Верхняя панель рабочего пространства CRM */
+.tcrm-nav-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    margin: 0 0 1.15rem;
+    padding: 0.8rem 0.95rem;
+    background: var(--tcrm-bg);
+    border: 1px solid var(--tcrm-border);
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.tcrm-nav-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.tcrm-brand {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+}
+
+.tcrm-brand-title {
+    font-size: 0.92rem;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--tcrm-fg);
+}
+
+.tcrm-mode-pill,
+.tcrm-nav-wrap a.tcrm-mode-pill:link,
+.tcrm-nav-wrap a.tcrm-mode-pill:visited {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.2rem 0.62rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-decoration: none;
+    touch-action: manipulation;
+}
+
+.tcrm-mode-pill--free,
+.tcrm-nav-wrap a.tcrm-mode-pill--free:link,
+.tcrm-nav-wrap a.tcrm-mode-pill--free:visited {
+    background: rgba(22, 163, 74, 0.14);
+    color: #15803d;
+    border: 1px solid rgba(22, 163, 74, 0.32);
+}
+
+.tcrm-mode-pill--paid,
+.tcrm-nav-wrap a.tcrm-mode-pill--paid:link,
+.tcrm-nav-wrap a.tcrm-mode-pill--paid:visited {
+    background: rgba(37, 99, 235, 0.14);
+    color: #1d4ed8;
+    border: 1px solid rgba(37, 99, 235, 0.32);
+}
+
+.tcrm-nav-quick {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.tcrm-nav-tabs {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    touch-action: pan-x;
+    padding-bottom: 2px;
+}
+
+.tcrm-nav-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.tcrm-tab,
+.tcrm-nav-wrap a.tcrm-tab:link,
+.tcrm-nav-wrap a.tcrm-tab:visited {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 0.4rem 0.78rem;
+    border-radius: 8px;
+    border: 1px solid var(--tcrm-hairline);
+    background: var(--tcrm-bg-alt);
+    color: var(--tcrm-fg);
+    font-size: 0.82rem;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 140ms var(--tcrm-ease), border-color 140ms var(--tcrm-ease), transform 120ms var(--tcrm-ease);
+}
+
+.tcrm-tab:active {
+    transform: scale(0.98);
+}
+
+.tcrm-tab.is-active,
+.tcrm-nav-wrap a.tcrm-tab.is-active:link,
+.tcrm-nav-wrap a.tcrm-tab.is-active:visited {
+    background: var(--tcrm-accent);
+    border-color: var(--tcrm-accent);
+    color: #ffffff;
+}
+
+.tcrm-tab-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.3rem;
+    height: 1.2rem;
+    padding: 0 0.35rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: rgba(100, 116, 139, 0.2);
+    color: inherit;
+}
+
+.tcrm-tab-badge--danger {
+    background: #dc2626;
+    color: #ffffff;
+}
+
+.tcrm-tab-badge--warn {
+    background: #d97706;
+    color: #ffffff;
+}
+
+.tcrm-tab-badge--info {
+    background: #2563eb;
+    color: #ffffff;
+}
+
+/* Универсальные высококонтрастные кнопки CRM */
+.tcrm-btn,
+#content a.tcrm-btn:link,
+#content a.tcrm-btn:visited {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    min-height: 36px;
+    max-width: 100%;
+    padding: 0.42rem 0.85rem;
+    border-radius: 8px;
+    border: 1px solid var(--tcrm-border, #d0d7de);
+    background: var(--tcrm-bg-alt, #f8fafc);
+    color: var(--tcrm-fg, #1f2328);
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    line-height: 1.25;
+    text-align: center;
+    text-decoration: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), border-color 140ms ease, background-color 140ms ease;
+}
+
+.tcrm-btn:active {
+    transform: scale(0.97);
+}
+
+.tcrm-btn--sm,
+#content a.tcrm-btn--sm:link,
+#content a.tcrm-btn--sm:visited {
+    min-height: 30px;
+    padding: 0.26rem 0.6rem;
+    font-size: 0.76rem;
+    border-radius: 6px;
+}
+
+.tcrm-btn--primary,
+#content a.tcrm-btn--primary:link,
+#content a.tcrm-btn--primary:visited,
+#content a.tcrm-btn--primary:focus {
+    background: var(--button-bg, #2563eb);
+    border-color: var(--button-bg, #2563eb);
+    color: #ffffff;
+    text-decoration: none;
+}
+
+.tcrm-btn--call,
+#content a.tcrm-btn--call:link,
+#content a.tcrm-btn--call:visited,
+#content a.tcrm-btn--call:focus {
+    background: #16a34a;
+    border-color: #15803d;
+    color: #ffffff;
+    text-decoration: none;
+}
+
+.tcrm-btn--danger,
+#content a.tcrm-btn--danger:link,
+#content a.tcrm-btn--danger:visited,
+#content a.tcrm-btn--danger:focus {
+    background: #dc2626;
+    border-color: #b91c1c;
+    color: #ffffff;
+    text-decoration: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .tcrm-tab:hover:not(.is-active) {
+        border-color: var(--link-fg, #0b5cad);
+    }
+
+    .tcrm-btn:hover {
+        border-color: var(--link-fg, #0b5cad);
+    }
+
+    #content a.tcrm-btn--primary:hover,
+    .tcrm-btn--primary:hover {
+        background: var(--button-hover-bg, #1d4ed8);
+        border-color: var(--button-hover-bg, #1d4ed8);
+        color: #ffffff;
+    }
+
+    #content a.tcrm-btn--call:hover,
+    .tcrm-btn--call:hover {
+        background: #15803d;
+        border-color: #166534;
+        color: #ffffff;
+    }
+
+    #content a.tcrm-btn--danger:hover,
+    .tcrm-btn--danger:hover {
+        background: #b91c1c;
+        border-color: #991b1b;
+        color: #ffffff;
+    }
+}
+
+/* Основной каркас страницы / дашборда CRM */
+.tcrm-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 1.15rem;
+    max-width: 88rem;
+    margin-bottom: 1.5rem;
+}
+
+.tcrm-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+    gap: 0.8rem;
+}
+
+.tcrm-kpi-card,
+#content a.tcrm-kpi-card:link,
+#content a.tcrm-kpi-card:visited {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.9rem 1.05rem;
+    background: var(--tcrm-bg);
+    border: 1px solid var(--tcrm-border);
+    border-radius: 11px;
+    color: var(--tcrm-fg);
+    text-decoration: none;
+    transition: border-color 140ms var(--tcrm-ease), transform 120ms var(--tcrm-ease);
+}
+
+.tcrm-kpi-card--alert {
+    border-color: rgba(217, 119, 6, 0.55);
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.07), transparent);
+}
+
+.tcrm-kpi-label {
+    font-size: 0.77rem;
+    font-weight: 600;
+    color: var(--tcrm-muted);
+}
+
+.tcrm-kpi-value {
+    font-size: 1.5rem;
+    font-weight: 800;
+    line-height: 1.15;
+    color: var(--tcrm-fg);
+    font-variant-numeric: tabular-nums;
+}
+
+.tcrm-kpi-value--warn {
+    color: #c2410c;
+}
+
+.tcrm-kpi-value--ok {
+    color: #15803d;
+}
+
+.tcrm-kpi-sub {
+    font-size: 0.76rem;
+    color: var(--tcrm-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Колонки дашборда и карточек */
+.tcrm-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.tcrm-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.tcrm-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    min-width: 0;
+    max-width: 100%;
+    padding: 1.05rem 1.15rem;
+    background: var(--tcrm-bg);
+    border: 1px solid var(--tcrm-border);
+    border-radius: 12px;
+}
+
+.tcrm-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.tcrm-panel-title {
+    margin: 0;
+    font-size: 0.98rem;
+    font-weight: 700;
+    color: var(--tcrm-fg);
+}
+
+.tcrm-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.tcrm-list-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.72rem 0.85rem;
+    background: var(--tcrm-bg-alt);
+    border: 1px solid var(--tcrm-hairline);
+    border-radius: 9px;
+}
+
+.tcrm-item-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.tcrm-item-title {
+    font-weight: 700;
+    font-size: 0.88rem;
+    color: var(--link-fg, #0b5cad);
+    text-decoration: none;
+}
+
+.tcrm-item-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    font-size: 0.78rem;
+    color: var(--tcrm-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Бейджи и пилюли */
+.tcrm-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+}
+
+.tcrm-pill--neutral {
+    background: var(--tcrm-bg-alt, #f1f5f9);
+    border: 1px solid var(--tcrm-border, #cbd5e1);
+    color: var(--tcrm-fg, #1f2328);
+}
+
+.tcrm-pill--green {
+    background: rgba(22, 163, 74, 0.14);
+    color: #15803d;
+    border: 1px solid rgba(22, 163, 74, 0.28);
+}
+
+.tcrm-pill--blue {
+    background: rgba(37, 99, 235, 0.14);
+    color: #1d4ed8;
+    border: 1px solid rgba(37, 99, 235, 0.28);
+}
+
+.tcrm-pill--amber {
+    background: rgba(217, 119, 6, 0.15);
+    color: #b45309;
+    border: 1px solid rgba(217, 119, 6, 0.3);
+}
+
+.tcrm-pill--red {
+    background: rgba(220, 38, 38, 0.14);
+    color: #b91c1c;
+    border: 1px solid rgba(220, 38, 38, 0.28);
+}
+
+/* Шапка карточки клиента / тренера */
+.tcrm-hero {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem;
+    min-width: 0;
+    max-width: 100%;
+    padding: 1.1rem 1.25rem;
+    background: var(--tcrm-bg);
+    border: 1px solid var(--tcrm-border);
+    border-radius: 12px;
+}
+
+.tcrm-hero-main {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.tcrm-hero-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.tcrm-hero-name {
+    margin: 0;
+    font-size: 1.3rem;
+    font-weight: 800;
+    color: var(--tcrm-fg);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.tcrm-contacts-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    min-width: 0;
+    max-width: 100%;
+}
+
+/* Формы быстрой записи занятия и контакта */
+.tcrm-quick-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+}
+
+.tcrm-quick-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 0.65rem;
+}
+
+.tcrm-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.tcrm-field label {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--tcrm-muted);
+}
+
+.tcrm-field input,
+.tcrm-field select,
+.tcrm-field textarea {
+    width: 100%;
+    min-height: 36px;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--tcrm-border);
+    border-radius: 7px;
+    background: var(--tcrm-bg);
+    color: var(--tcrm-fg);
+    font: inherit;
+    font-size: 0.86rem;
+}
+
+.tcrm-field textarea {
+    min-height: 64px;
+    resize: vertical;
+}
+
+/* Хронология действий клиента */
+.tcrm-timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.tcrm-timeline-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.65rem 0.85rem;
+    border-left: 3px solid var(--tcrm-accent);
+    background: var(--tcrm-bg-alt);
+    border-radius: 0 8px 8px 0;
+}
+
+.tcrm-timeline-note {
+    margin: 0;
+    font-size: 0.83rem;
+    line-height: 1.45;
+    color: var(--tcrm-fg);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.tcrm-empty {
+    padding: 1rem;
+    border-radius: 8px;
+    border: 1px dashed var(--tcrm-border);
+    color: var(--tcrm-muted);
+    font-size: 0.84rem;
+    text-align: center;
+}
+
+/* Компактные контакты в таблицах списка */
+.tcrm-cell-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.3rem;
+    line-height: 1.35;
+}
+
+.tcrm-chip-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+/* Сводная полоса над списком занятий / клиентов */
+.tcrm-summary-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin: 0 0 0.9rem;
+    padding: 0.75rem 1rem;
+    background: var(--tcrm-bg-alt, var(--darkened-bg));
+    border: 1px solid var(--tcrm-border, var(--border-color));
+    border-radius: 10px;
+}
+
+.tcrm-summary-metrics {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1.1rem;
+    font-size: 0.83rem;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Адаптация под планшеты и смартфоны */
+@media (max-width: 1080px) {
+    .tcrm-grid-3 {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .tcrm-grid-2 {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 768px) {
+    .tcrm-nav-wrap {
+        padding: 0.7rem 0.75rem;
+    }
+
+    .tcrm-hero,
+    .tcrm-panel {
+        padding: 0.85rem 0.9rem;
+    }
+
+    .tcrm-quick-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .app-training .aligned .form-row input,
+    .app-training .aligned .form-row select,
+    .app-training .aligned .form-row textarea {
+        max-width: 100%;
+        box-sizing: border-box;
+    }
+
+    .tcrm-kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.6rem;
+    }
+
+    .tcrm-kpi-value {
+        font-size: 1.25rem;
+    }
+
+    .tcrm-btn,
+    #content a.tcrm-btn:link,
+    #content a.tcrm-btn:visited {
+        min-height: 40px;
+    }
+
+    /* Исключаем авто-зум iOS Safari при вводе с телефона на корте */
+    .tcrm-field input,
+    .tcrm-field select,
+    .tcrm-field textarea {
+        font-size: 16px;
+        min-height: 42px;
+    }
+
+    /* Карточный вид таблиц CRM на мобильном телефоне */
+    .model-trainingcrmclient #changelist-form .results,
+    .model-trainingcrmsession #changelist-form .results,
+    .model-coachapplication #changelist-form .results {
+        overflow: visible;
+    }
+
+    .model-trainingcrmclient #result_list,
+    .model-trainingcrmclient #result_list tbody,
+    .model-trainingcrmsession #result_list,
+    .model-trainingcrmsession #result_list tbody,
+    .model-coachapplication #result_list,
+    .model-coachapplication #result_list tbody {
+        display: block;
+        width: 100%;
+    }
+
+    .model-trainingcrmclient #result_list thead,
+    .model-trainingcrmsession #result_list thead,
+    .model-coachapplication #result_list thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .model-trainingcrmclient #result_list tbody tr,
+    .model-trainingcrmsession #result_list tbody tr,
+    .model-coachapplication #result_list tbody tr {
+        display: grid;
+        grid-template-columns: 32px minmax(0, 1fr);
+        margin: 0.75rem 0;
+        padding: 0.85rem;
+        border: 1px solid var(--border-color);
+        border-radius: 10px;
+        background: var(--body-bg);
+    }
+
+    .model-trainingcrmclient #result_list tbody td,
+    .model-trainingcrmclient #result_list tbody th,
+    .model-trainingcrmsession #result_list tbody td,
+    .model-trainingcrmsession #result_list tbody th,
+    .model-coachapplication #result_list tbody td,
+    .model-coachapplication #result_list tbody th {
+        display: block;
+        grid-column: 1 / -1;
+        width: auto;
+        padding: 0.5rem 0;
+        border: 0;
+        white-space: normal;
+    }
+
+    .model-trainingcrmclient #result_list tbody td.action-checkbox,
+    .model-trainingcrmsession #result_list tbody td.action-checkbox,
+    .model-coachapplication #result_list tbody td.action-checkbox {
+        grid-column: 1;
+        grid-row: 1;
+        padding: 0;
+    }
+
+    .model-trainingcrmclient #result_list tbody th.field-client_card_col,
+    .model-trainingcrmsession #result_list tbody th.field-session_time_col,
+    .model-coachapplication #result_list tbody th.field-name {
+        grid-column: 2;
+        grid-row: 1;
+        padding-top: 0;
+    }
+
+    .model-trainingcrmclient #result_list select,
+    .model-trainingcrmsession #result_list select {
+        width: 100%;
+        font-size: 16px;
+        min-height: 40px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tcrm-tab,
+    .tcrm-btn,
+    .tcrm-kpi-card {
+        transition: none;
+    }
+}

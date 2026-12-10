@@ -21,6 +21,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 from django.utils.decorators import method_decorator
 from django.utils.html import format_html, format_html_join
+from django.utils.safestring import mark_safe
 from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.core.contact_utils import normalize_russian_phone
@@ -70,9 +71,11 @@ from .models import (
 logger = logging.getLogger(__name__)
 
 
-def _html(template_str: str, *args: Any) -> str:
-    """Обёртка над ``format_html`` со строгим возвращаемым типом ``str`` для mypy."""
-    return cast(str, format_html(template_str, *args))
+def _html(template_str: str, *args: Any, **kwargs: Any) -> str:
+    """Обёртка над ``format_html`` / ``mark_safe`` со строгим возвращаемым типом ``str``."""
+    if not args and not kwargs:
+        return cast(str, mark_safe(template_str))
+    return cast(str, format_html(template_str, *args, **kwargs))
 
 
 # ---------------------------------------------------------------------------
@@ -1086,7 +1089,8 @@ class CoachAdmin(admin.ModelAdmin):
                     label,
                 )
             return _html(
-                '<span class="tcrm-pill tcrm-pill--green">Бесплатный режим</span>'
+                '<span class="tcrm-pill tcrm-pill--green">{}</span>',
+                "Бесплатный режим",
             )
         if sub is not None:
             label = (
@@ -1098,7 +1102,10 @@ class CoachAdmin(admin.ModelAdmin):
                 '<span class="tcrm-pill tcrm-pill--blue">{}</span>',
                 label,
             )
-        return _html('<span class="tcrm-pill tcrm-pill--amber">Без тарифа</span>')
+        return _html(
+            '<span class="tcrm-pill tcrm-pill--amber">{}</span>',
+            "Без тарифа",
+        )
 
     def change_view(
         self,
@@ -1918,7 +1925,10 @@ class CoachSubscriptionAdmin(admin.ModelAdmin):
         if obj.is_currently_valid():
             label = "Льгота активна" if obj.is_free_grant else "Действует"
             return _html('<span class="tcrm-pill tcrm-pill--green">{}</span>', label)
-        return _html('<span class="tcrm-pill tcrm-pill--amber">Не действует</span>')
+        return _html(
+            '<span class="tcrm-pill tcrm-pill--amber">{}</span>',
+            "Не действует",
+        )
 
     @admin.display(description="Квота тренировок")
     def quota_col(self, obj: CoachSubscription) -> str:

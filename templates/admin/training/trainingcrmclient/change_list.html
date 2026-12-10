@@ -1,0 +1,36 @@
+{% extends "admin/change_list.html" %}
+{% load static training_crm_tags %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/training_crm.css' %}">
+{% endblock %}
+
+{% block content %}
+{% training_crm_workspace_nav "clients" %}
+
+{% if crm_clients_summary %}
+<div class="tcrm-summary-strip">
+    <div class="tcrm-summary-metrics">
+        <span>Всего в базе: <strong>{{ crm_clients_summary.total }}</strong></span>
+        <span>Постоянных / пробных: <strong>{{ crm_clients_summary.active }}</strong></span>
+        <span>Новых контактов: <strong>{{ crm_clients_summary.leads }}</strong></span>
+        {% if crm_clients_summary.due_today %}
+        <span style="color:#c2410c;font-weight:700;">Связаться сегодня / просрочено: {{ crm_clients_summary.due_today }}</span>
+        {% endif %}
+    </div>
+    <div class="tcrm-chip-row">
+        {% if crm_clients_summary.unlinked_enrollments > 0 %}
+        <form method="post" action="{% url 'admin:training_trainingcrmclient_sync_enrollments' %}" style="display:inline;">
+            {% csrf_token %}
+            <button type="submit" class="tcrm-btn tcrm-btn--sm">
+                Подтянуть заявки с сайта ({{ crm_clients_summary.unlinked_enrollments }})
+            </button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
+{{ block.super }}
+{% endblock %}

@@ -1,4 +1,6 @@
 {% extends "admin/change_list.html" %}
+{% load static training_crm_tags %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'admin/css/training_crm.css' %}">{% endblock %}
 {% block filters %}
 {% if cl.has_filters %}
 <details class="enrollment-filters" {% if cl.has_active_filters %}open{% endif %}>
@@ -8,6 +10,7 @@
 {% endif %}
 {% endblock %}
 {% block content %}
+{% training_crm_workspace_nav "enrollments" %}
 {{ block.super }}
 {% for enrollment in cl.result_list %}
     {% include "admin/training/trainingenrollment/distribution_form.html" %}

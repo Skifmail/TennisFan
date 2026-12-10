@@ -33,6 +33,7 @@ from apps.core.metrika import (
 )
 from apps.core.text_search import filter_field_contains_ci
 
+from .billing_services import CoachAccessStatus, get_coach_access_status
 from .catalog_presentation import (
     prioritize_catalog_coaches,
     prioritize_catalog_trainings,
@@ -43,6 +44,7 @@ from .coach_services import (
     deactivate_coach,
     delete_coach,
 )
+from .crm_services import sync_enrollment_to_crm_client
 from .enrollment_services import notify_enrollment
 from .forms import (
     CoachApplicationForm,
@@ -258,6 +260,13 @@ def training_enroll(request, slug):
             if player is not None:
                 enrollment.player = player
             enrollment.save()
+            try:
+                sync_enrollment_to_crm_client(enrollment)
+            except Exception:
+                loguru_logger.exception(
+                    "Не удалось синхронизировать заявку {} с CRM клиентов",
+                    enrollment.pk,
+                )
             transaction.on_commit(lambda: notify_enrollment(enrollment.pk))
             messages.success(request, "Заявка на тренировку отправлена!")
             queue_metrika_goal(
@@ -417,7 +426,9 @@ def my_trainings(request: HttpRequest) -> HttpResponse:
         "-created_at",
     )
 
+    coach_access: CoachAccessStatus | None = None
     if coach is not None:
+        coach_access = get_coach_access_status(coach)
         coach_trainings = list(
             Training.objects.filter(coach=coach)
             .prefetch_related(
@@ -504,6 +515,7 @@ def my_trainings(request: HttpRequest) -> HttpResponse:
         "training/my_trainings.html",
         {
             "coach": coach,
+            "coach_access": coach_access,
             "coach_trainings": coach_trainings,
             "my_enrollments": my_enrollments,
             "assigned_enrollments": assigned_enrollments,
@@ -550,6 +562,11 @@ def coach_profile_activate(request: HttpRequest) -> HttpResponse:
     coach = _own_coach(request)
     if coach is None:
         messages.error(request, "Доступно только тренерам.")
+        return redirect("my_trainings")
+
+    access = get_coach_access_status(coach)
+    if not access.can_activate_profile:
+        messages.warning(request, access.profile_block_reason)
         return redirect("my_trainings")
 
     activate_coach(coach)
@@ -613,6 +630,12 @@ def training_add(request):
         if form.is_valid():
             t = form.save(commit=False)
             t.coach = coach
+            blocked_reason = ""
+            if t.is_active:
+                access = get_coach_access_status(coach)
+                if not access.can_publish_training:
+                    t.is_active = False
+                    blocked_reason = access.training_block_reason
             t.slug = generate_unique_slug(
                 model=Training,
                 name=t.title,
@@ -620,7 +643,13 @@ def training_add(request):
             )
             t.save()
             form.save_m2m()
-            messages.success(request, f"Тренировка «{t.title}» создана.")
+            if blocked_reason:
+                messages.warning(
+                    request,
+                    f"Тренировка «{t.title}» сохранена как скрытая. {blocked_reason}",
+                )
+            else:
+                messages.success(request, f"Тренировка «{t.title}» создана.")
             return redirect("my_trainings")
     else:
         from apps.core.sports import sport_codes_from_venue
@@ -656,8 +685,26 @@ def training_edit(request, pk):
     if request.method == "POST":
         form = TrainingForm(request.POST, request.FILES, instance=training)
         if form.is_valid():
-            form.save()
-            messages.success(request, "Тренировка обновлена.")
+            wants_active = bool(form.cleaned_data.get("is_active"))
+            blocked_reason = ""
+            if wants_active:
+                access = get_coach_access_status(
+                    coach, excluding_training_id=training.pk
+                )
+                if not access.can_publish_training:
+                    blocked_reason = access.training_block_reason
+            if blocked_reason:
+                updated = form.save(commit=False)
+                updated.is_active = False
+                updated.save()
+                form.save_m2m()
+                messages.warning(
+                    request,
+                    f"Изменения сохранены, но тренировка оставлена скрытой. {blocked_reason}",
+                )
+            else:
+                form.save()
+                messages.success(request, "Тренировка обновлена.")
             return redirect("my_trainings")
     else:
         form = TrainingForm(instance=training)

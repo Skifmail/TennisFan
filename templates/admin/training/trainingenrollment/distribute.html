@@ -1,7 +1,8 @@
 {% extends "admin/base_site.html" %}
-{% load static %}
-{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'admin/css/training_enrollment.css' %}">{% endblock %}
+{% load static training_crm_tags %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'admin/css/training_enrollment.css' %}"><link rel="stylesheet" href="{% static 'admin/css/training_crm.css' %}">{% endblock %}
 {% block content %}
+{% training_crm_workspace_nav "enrollments" %}
 <p><a href="{% url 'admin:training_trainingenrollment_changelist' %}">К записям на тренировки</a></p>
 <div class="module enrollment-selection">
     <h2>{{ enrollment.get_display_name }} — {{ enrollment.training.title }}</h2>

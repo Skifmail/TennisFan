@@ -4,4 +4,9 @@
     {% if enrollment.telegram %}<span class="enrollment-muted">Telegram: {{ enrollment.telegram }}</span>{% endif %}
     {% if enrollment.whatsapp %}<span class="enrollment-muted">WhatsApp: {{ enrollment.whatsapp }}</span>{% endif %}
     <small class="enrollment-muted">№{{ enrollment.pk }} · {{ enrollment.created_at|date:"d.m.Y H:i" }} · {% if enrollment.player_id %}Игрок{% else %}Гость{% endif %}</small>
+    {% if enrollment.crm_client_id %}
+    <a class="tcrm-pill tcrm-pill--blue" href="{% url 'admin:training_trainingcrmclient_change' enrollment.crm_client_id %}" style="text-decoration:none;">Карточка в CRM</a>
+    {% elif enrollment.pk %}
+    <a class="tcrm-pill tcrm-pill--neutral" href="{% url 'admin:training_trainingcrmclient_add' %}?from_enrollment={{ enrollment.pk }}" style="text-decoration:none;">+ В базу CRM</a>
+    {% endif %}
 </div>

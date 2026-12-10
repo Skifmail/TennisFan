@@ -1,0 +1,37 @@
+<div class="tcrm-nav-wrap" role="navigation" aria-label="Разделы CRM-тренировки">
+    <div class="tcrm-nav-top">
+        <div class="tcrm-brand">
+            <span class="tcrm-brand-title">CRM-тренировки</span>
+            {% if billing_settings_url %}
+                {% if tariffs_enabled %}
+                <a href="{{ billing_settings_url }}" class="tcrm-mode-pill tcrm-mode-pill--paid" title="Открыть настройки тарифов тренеров">
+                    Тарифы включены
+                </a>
+                {% else %}
+                <a href="{{ billing_settings_url }}" class="tcrm-mode-pill tcrm-mode-pill--free" title="Сейчас кабинеты тренеров и тренировки бесплатны. Нажмите, чтобы настроить тарифы">
+                    Бесплатный режим
+                </a>
+                {% endif %}
+            {% endif %}
+        </div>
+        <div class="tcrm-nav-quick">
+            {% if add_client_url %}
+            <a href="{{ add_client_url }}" class="tcrm-btn tcrm-btn--sm tcrm-btn--primary">+ Клиент</a>
+            {% endif %}
+            {% if add_session_url %}
+            <a href="{{ add_session_url }}" class="tcrm-btn tcrm-btn--sm">+ Занятие</a>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="tcrm-nav-tabs">
+        {% for tab in tabs %}
+        <a href="{{ tab.url }}" class="tcrm-tab{% if tab.is_current %} is-active{% endif %}" {% if tab.is_current %}aria-current="page"{% endif %}>
+            <span>{{ tab.label }}</span>
+            {% if tab.badge %}
+            <span class="tcrm-tab-badge{% if tab.badge_tone %} tcrm-tab-badge--{{ tab.badge_tone }}{% endif %}">{{ tab.badge }}</span>
+            {% endif %}
+        </a>
+        {% endfor %}
+    </div>
+</div>

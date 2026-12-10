@@ -1,0 +1,320 @@
+{% extends "admin/change_form.html" %}
+{% load static training_crm_tags %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/training_crm.css' %}">
+{% endblock %}
+
+{% block content %}
+{% training_crm_workspace_nav "clients" %}
+
+{% if client_crm %}
+<div class="tcrm-shell">
+    <!-- Шапка клиента -->
+    <header class="tcrm-hero">
+        <div class="tcrm-hero-main">
+            <div class="tcrm-hero-title-row">
+                <h2 class="tcrm-hero-name">{{ client_crm.obj.full_name }}</h2>
+                <span class="tcrm-pill tcrm-pill--blue">{{ client_crm.obj.get_source_display }}</span>
+                <span class="tcrm-pill tcrm-pill--neutral">{{ client_crm.obj.get_status_display }}</span>
+                {% if client_crm.skill_display %}
+                <span class="tcrm-pill tcrm-pill--green">{{ client_crm.skill_display }}</span>
+                {% endif %}
+                {% if client_crm.obj.city %}
+                <span class="tcrm-pill tcrm-pill--neutral">{{ client_crm.obj.city }}</span>
+                {% endif %}
+            </div>
+            <div class="tcrm-contacts-row">
+                {% if client_crm.obj.phone_url %}
+                <a href="{{ client_crm.obj.phone_url }}" class="tcrm-btn tcrm-btn--call">
+                    Позвонить {{ client_crm.obj.effective_phone }}
+                </a>
+                {% endif %}
+                {% if client_crm.obj.telegram_url %}
+                <a href="{{ client_crm.obj.telegram_url }}" target="_blank" rel="noopener" class="tcrm-btn">
+                    Telegram
+                </a>
+                {% endif %}
+                {% if client_crm.obj.whatsapp_url %}
+                <a href="{{ client_crm.obj.whatsapp_url }}" target="_blank" rel="noopener" class="tcrm-btn">
+                    WhatsApp
+                </a>
+                {% endif %}
+                {% if client_crm.obj.max_url %}
+                <a href="{{ client_crm.obj.max_url }}" target="_blank" rel="noopener" class="tcrm-btn">
+                    MAX
+                </a>
+                {% endif %}
+                {% if client_crm.obj.effective_email %}
+                <a href="mailto:{{ client_crm.obj.effective_email }}" class="tcrm-btn">
+                    {{ client_crm.obj.effective_email }}
+                </a>
+                {% endif %}
+            </div>
+        </div>
+        <div class="tcrm-contacts-row">
+            {% if client_crm.player_admin_url %}
+            <a href="{{ client_crm.player_admin_url }}" class="tcrm-btn">Профиль игрока</a>
+            {% endif %}
+            {% if client_crm.player_tournament_crm_url %}
+            <a href="{{ client_crm.player_tournament_crm_url }}" class="tcrm-btn">CRM турниров</a>
+            {% endif %}
+        </div>
+    </header>
+
+    <!-- KPI клиента -->
+    <section class="tcrm-kpi-grid" aria-label="Сводка по клиенту">
+        <div class="tcrm-kpi-card">
+            <span class="tcrm-kpi-label">Проведено занятий</span>
+            <strong class="tcrm-kpi-value">{{ client_crm.kpis.completed_sessions }}</strong>
+            <span class="tcrm-kpi-sub">Запланировано: {{ client_crm.kpis.upcoming_sessions }}</span>
+        </div>
+        <div class="tcrm-kpi-card">
+            <span class="tcrm-kpi-label">Ближайшая тренировка</span>
+            <strong class="tcrm-kpi-value" style="font-size:1.15rem;">
+                {% if client_crm.next_session %}
+                    {{ client_crm.next_session.scheduled_at|date:"d.m.Y H:i" }}
+                {% else %}
+                    Не назначена
+                {% endif %}
+            </strong>
+            <span class="tcrm-kpi-sub">
+                {% if client_crm.next_session %}{{ client_crm.next_session.location_display }}{% else %}Добавьте ниже в 1 клик{% endif %}
+            </span>
+        </div>
+        <div class="tcrm-kpi-card">
+            <span class="tcrm-kpi-label">Оплачено всего</span>
+            <strong class="tcrm-kpi-value tcrm-kpi-value--ok">{{ client_crm.kpis.paid_sum|floatformat:0 }} ₽</strong>
+            <span class="tcrm-kpi-sub">К оплате: {{ client_crm.kpis.unpaid_sum|floatformat:0 }} ₽</span>
+        </div>
+        <div class="tcrm-kpi-card{% if client_crm.contact_overdue %} tcrm-kpi-card--alert{% endif %}">
+            <span class="tcrm-kpi-label">Напоминание / контакт</span>
+            <strong class="tcrm-kpi-value{% if client_crm.contact_overdue %} tcrm-kpi-value--warn{% endif %}" style="font-size:1.15rem;">
+                {% if client_crm.obj.next_contact_date %}
+                    {{ client_crm.obj.next_contact_date|date:"d.m.Y" }}
+                {% else %}
+                    —
+                {% endif %}
+            </strong>
+            <span class="tcrm-kpi-sub">
+                {% if client_crm.obj.last_contacted_at %}Посл. связь: {{ client_crm.obj.last_contacted_at|date:"d.m.Y" }}{% else %}Ещё не отмечали связь{% endif %}
+            </span>
+        </div>
+    </section>
+
+    <!-- Два быстрых блока: Записать тренировку + Зафиксировать звонок / заметку -->
+    <div class="tcrm-grid-2">
+        <section class="tcrm-panel">
+            <div class="tcrm-panel-head">
+                <h3 class="tcrm-panel-title">+ Быстро записать тренировку</h3>
+            </div>
+            <form method="post" action="{% url 'admin:training_trainingcrmclient_quick_session' client_crm.obj.pk %}" class="tcrm-quick-form">
+                {% csrf_token %}
+                <div class="tcrm-quick-grid">
+                    <div class="tcrm-field">
+                        <label for="qs-scheduled">Дата и время</label>
+                        <input id="qs-scheduled" type="datetime-local" name="scheduled_at" value="{{ client_crm.default_session_dt }}" required>
+                    </div>
+                    <div class="tcrm-field">
+                        <label for="qs-type">Формат</label>
+                        <select id="qs-type" name="training_type">
+                            {% for val, label in client_crm.training_types %}
+                            <option value="{{ val }}">{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="tcrm-field">
+                        <label for="qs-coach">Тренер</label>
+                        <select id="qs-coach" name="coach_id">
+                            <option value="">— По умолчанию —</option>
+                            {% for c in client_crm.coaches %}
+                            <option value="{{ c.pk }}" {% if client_crm.obj.assigned_coach_id == c.pk %}selected{% endif %}>{{ c.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="tcrm-quick-grid">
+                    <div class="tcrm-field">
+                        <label for="qs-price">Цена тренеру (₽)</label>
+                        <input id="qs-price" type="number" name="price" min="0" step="100" value="0">
+                    </div>
+                    <div class="tcrm-field">
+                        <label for="qs-payment">Оплата</label>
+                        <select id="qs-payment" name="payment_status">
+                            {% for val, label in client_crm.payment_statuses %}
+                            <option value="{{ val }}">{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="tcrm-field">
+                        <label for="qs-status">Статус занятия</label>
+                        <select id="qs-status" name="status">
+                            {% for val, label in client_crm.session_statuses %}
+                            <option value="{{ val }}">{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="tcrm-quick-grid">
+                    <div class="tcrm-field">
+                        <label for="qs-location">Корт / площадка</label>
+                        <input id="qs-location" type="text" name="location_text" placeholder="Название корта или район" value="{{ client_crm.default_location }}">
+                    </div>
+                    <div class="tcrm-field">
+                        <label for="qs-duration">Длительность (мин)</label>
+                        <input id="qs-duration" type="number" name="duration_minutes" min="15" step="15" value="60">
+                    </div>
+                </div>
+                <div class="tcrm-field">
+                    <label for="qs-notes">Заметка к тренировке</label>
+                    <input id="qs-notes" type="text" name="notes" placeholder="Над чем работаем, ракетки, мячи, пожелания…">
+                </div>
+                <div>
+                    <button type="submit" class="tcrm-btn tcrm-btn--primary">Добавить занятие в расписание</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="tcrm-panel">
+            <div class="tcrm-panel-head">
+                <h3 class="tcrm-panel-title">Зафиксировать звонок / контакт</h3>
+            </div>
+            <form method="post" action="{% url 'admin:training_trainingcrmclient_quick_contact' client_crm.obj.pk %}" class="tcrm-quick-form">
+                {% csrf_token %}
+                <div class="tcrm-quick-grid">
+                    <div class="tcrm-field">
+                        <label for="qc-type">Канал / действие</label>
+                        <select id="qc-type" name="action_type">
+                            <option value="call">Звонок по телефону</option>
+                            <option value="message">Сообщение (TG / WA / MAX)</option>
+                            <option value="note">Заметка без звонка</option>
+                        </select>
+                    </div>
+                    <div class="tcrm-field">
+                        <label for="qc-status">Статус клиента</label>
+                        <select id="qc-status" name="status_after">
+                            {% for val, label in client_crm.client_statuses %}
+                            <option value="{{ val }}" {% if client_crm.obj.status == val %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="tcrm-field">
+                        <label for="qc-next">Следующий контакт</label>
+                        <input id="qc-next" type="date" name="next_contact_date" value="{{ client_crm.obj.next_contact_date|date:'Y-m-d' }}">
+                    </div>
+                </div>
+                <div class="tcrm-field">
+                    <label for="qc-note">О чём договорились</label>
+                    <textarea id="qc-note" name="note" rows="3" placeholder="Например: хочет сплит по вторникам в 20:00, написать в понедельник…"></textarea>
+                </div>
+                <div>
+                    <button type="submit" class="tcrm-btn tcrm-btn--call">Сохранить в историю клиента</button>
+                </div>
+            </form>
+        </section>
+    </div>
+
+    <!-- Занятия клиента и лента контактов -->
+    <div class="tcrm-grid-2">
+        <section class="tcrm-panel">
+            <div class="tcrm-panel-head">
+                <h3 class="tcrm-panel-title">Тренировки клиента ({{ client_crm.sessions|length }})</h3>
+                <a href="{% url 'admin:training_trainingcrmsession_changelist' %}?client__id__exact={{ client_crm.obj.pk }}" class="tcrm-btn tcrm-btn--sm">Открыть в журнале</a>
+            </div>
+            {% if client_crm.sessions %}
+            <ul class="tcrm-list">
+                {% for sess in client_crm.sessions %}
+                <li class="tcrm-list-item">
+                    <div class="tcrm-item-top">
+                        <a href="{% url 'admin:training_trainingcrmsession_change' sess.pk %}" class="tcrm-item-title">
+                            {{ sess.scheduled_at|date:"d.m.Y H:i" }} · {{ sess.get_training_type_display }}
+                        </a>
+                        <div class="tcrm-chip-row">
+                            <span class="tcrm-pill tcrm-pill--neutral">{{ sess.get_status_display }}</span>
+                            {% if sess.payment_status == 'paid' or sess.payment_status == 'package' %}
+                            <span class="tcrm-pill tcrm-pill--green">{{ sess.get_payment_status_display }} ({{ sess.price|floatformat:0 }} ₽)</span>
+                            {% elif sess.payment_status == 'free' %}
+                            <span class="tcrm-pill tcrm-pill--neutral">Бесплатно</span>
+                            {% else %}
+                            <span class="tcrm-pill tcrm-pill--amber">Не оплачено ({{ sess.price|floatformat:0 }} ₽)</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="tcrm-item-meta">
+                        <span>{{ sess.location_display }}</span>
+                        <span>· {{ sess.duration_minutes }} мин</span>
+                        {% if sess.coach %}<span>· Тренер: {{ sess.coach.name }}</span>{% endif %}
+                    </div>
+                    {% if sess.notes %}
+                    <div style="font-size:0.81rem;color:var(--body-fg);">{{ sess.notes }}</div>
+                    {% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <div class="tcrm-empty">Занятий пока нет — запишите первую тренировку в форме выше.</div>
+            {% endif %}
+
+            {% if client_crm.enrollments %}
+            <div class="tcrm-panel-head" style="margin-top:0.5rem;">
+                <h3 class="tcrm-panel-title">Заявки с сайта ({{ client_crm.enrollments|length }})</h3>
+            </div>
+            <ul class="tcrm-list">
+                {% for enr in client_crm.enrollments %}
+                <li class="tcrm-list-item">
+                    <div class="tcrm-item-top">
+                        <a href="{% url 'admin:training_trainingenrollment_change' enr.pk %}" class="tcrm-item-title">
+                            Заявка №{{ enr.pk }} — {{ enr.training.title }}
+                        </a>
+                        <span class="tcrm-pill tcrm-pill--blue">{{ enr.get_status_display }}</span>
+                    </div>
+                    <div class="tcrm-item-meta">
+                        <span>{{ enr.created_at|date:"d.m.Y H:i" }}</span>
+                        {% if enr.assigned_coach %}<span>· Назначен: {{ enr.assigned_coach.name }}</span>{% endif %}
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+        </section>
+
+        <section class="tcrm-panel">
+            <div class="tcrm-panel-head">
+                <h3 class="tcrm-panel-title">Хронология контактов и заметок ({{ client_crm.logs|length }})</h3>
+            </div>
+            {% if client_crm.logs %}
+            <ol class="tcrm-timeline">
+                {% for log in client_crm.logs %}
+                <li class="tcrm-timeline-item">
+                    <div class="tcrm-item-top">
+                        <div class="tcrm-chip-row">
+                            <span class="tcrm-pill tcrm-pill--blue">{{ log.get_action_type_display }}</span>
+                            {% if log.status_after %}
+                            <span class="tcrm-pill tcrm-pill--neutral">{{ log.get_status_after_display }}</span>
+                            {% endif %}
+                            {% if log.next_contact_date %}
+                            <span class="tcrm-pill tcrm-pill--amber">Контакт: {{ log.next_contact_date|date:"d.m.Y" }}</span>
+                            {% endif %}
+                        </div>
+                        <time class="tcrm-item-meta">{{ log.created_at|date:"d.m.Y H:i" }}</time>
+                    </div>
+                    {% if log.note %}
+                    <p class="tcrm-timeline-note">{{ log.note }}</p>
+                    {% endif %}
+                    {% if log.actor %}
+                    <span class="tcrm-item-meta">Сотрудник: {{ log.actor.get_display_name }}</span>
+                    {% endif %}
+                </li>
+                {% endfor %}
+            </ol>
+            {% else %}
+            <div class="tcrm-empty">История звонков и касаний пока пуста.</div>
+            {% endif %}
+        </section>
+    </div>
+</div>
+{% endif %}
+
+{{ block.super }}
+{% endblock %}

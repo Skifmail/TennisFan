@@ -103,6 +103,15 @@ def distribute_enrollment(
     enrollment.save(
         update_fields=["assigned_coach", "assigned_by", "assigned_at", "updated_at"]
     )
+    try:
+        from .crm_services import sync_enrollment_to_crm_client
+
+        sync_enrollment_to_crm_client(enrollment, actor=actor)
+    except Exception:
+        logger.exception(
+            "Не удалось синхронизировать распределённую заявку {} с базой CRM",
+            enrollment.pk,
+        )
     transaction.on_commit(lambda: notify_enrollment(enrollment.pk))
     logger.info(
         "Заявка {} назначена тренеру {} администратором {}",

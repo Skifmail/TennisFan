@@ -835,7 +835,7 @@ class TrainingCRMClient(models.Model):
         db_index=True,
     )
     next_contact_date = models.DateField(
-        "Напомнить / связаться",
+        "Напомнить",
         null=True,
         blank=True,
         db_index=True,

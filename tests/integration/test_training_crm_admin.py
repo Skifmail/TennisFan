@@ -80,6 +80,28 @@ class TrainingCRMWorkspaceTests(TestCase):
         self.assertContains(response, "Заявки с сайта")
         self.assertContains(response, "Бесплатный режим")
 
+    def test_client_changelist_renders_compact_cards_and_keeps_sidebar_working(
+        self,
+    ) -> None:
+        """Список клиентов рендерится компактными карточками и не ломает сайдбар админки."""
+        TrainingCRMClient.objects.create(
+            full_name="Маргарита Егупова",
+            source=TrainingCRMClientSource.SITE,
+            source_details="Тренировки по теннису в Раменском",
+            status=TrainingCRMClientStatus.LEAD,
+            assigned_coach=self.coach,
+            phone="+79168100226",
+            city="Раменское, Жуковский, Люберцы",
+            skill_level="Новичок (1.5–2.4)",
+        )
+        url = reverse("admin:training_trainingcrmclient_changelist")
+        response = self.client.get(url, secure=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "tcrm-client-name")
+        self.assertContains(response, "Сайт TennisFan")
+        self.assertContains(response, "Сводка CRM")
+
     def test_manual_off_platform_client_and_quick_session_and_contact_workflow(
         self,
     ) -> None:

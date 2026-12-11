@@ -265,17 +265,20 @@ class TrainingCRMClientAdmin(admin.ModelAdmin):
         meta = " · ".join(badges)
         if meta:
             return _html(
-                '<div class="tcrm-cell-stack">'
-                '<a href="{}" style="font-weight:700;">{}</a>'
-                '<span style="font-size:0.77rem;color:var(--body-quiet-color,#656d76);">{}</span>'
+                '<div class="tcrm-client-cell">'
+                '<a href="{}" class="tcrm-client-name" title="{}">{}</a>'
+                '<span class="tcrm-client-meta" title="{}">{}</span>'
                 "</div>",
                 url,
                 obj.full_name,
+                obj.full_name,
+                meta,
                 meta,
             )
         return _html(
-            '<a href="{}" style="font-weight:700;">{}</a>',
+            '<a href="{}" class="tcrm-client-name" title="{}">{}</a>',
             url,
+            obj.full_name,
             obj.full_name,
         )
 
@@ -323,12 +326,13 @@ class TrainingCRMClientAdmin(admin.ModelAdmin):
         )
         if obj.source_details:
             return _html(
-                '<div class="tcrm-cell-stack">'
+                '<div class="tcrm-source-cell">'
                 '<span class="tcrm-pill {}">{}</span>'
-                '<small style="color:var(--body-quiet-color,#656d76);">{}</small>'
+                '<small class="tcrm-source-details" title="{}">{}</small>'
                 "</div>",
                 tone,
                 obj.get_source_display(),
+                obj.source_details,
                 obj.source_details,
             )
         return _html(

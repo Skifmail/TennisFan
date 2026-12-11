@@ -673,6 +673,33 @@ def notify_tournament_entry_payment(
     return send_admin_message(text)
 
 
+def _tournament_admin_action_url(tournament) -> str:
+    """Сформировать ссылку управления турниром для администратора или клуба."""
+    from django.conf import settings
+    from django.urls import reverse
+
+    base = (getattr(settings, "SITE_URL", None) or "").rstrip("/")
+    club = getattr(tournament, "club", None)
+    pk = getattr(tournament, "pk", "")
+    if club is not None and pk:
+        try:
+            path = str(
+                reverse(
+                    "clubs:tournament_edit",
+                    kwargs={"slug": club.slug, "tournament_id": pk},
+                )
+            )
+            return f"{base}{path}" if base else path
+        except Exception:
+            pass
+    admin_path = (getattr(settings, "ADMIN_URL", None) or "admin").strip("/")
+    if club is not None:
+        rel = f"/{admin_path}/clubs/clubtournament/{pk}/change/"
+    else:
+        rel = f"/{admin_path}/tournaments/tournament/{pk}/change/"
+    return f"{base}{rel}" if base else rel
+
+
 def notify_tournament_postpayment_window_opened(tournament, pending_count: int) -> bool:
     """Уведомление администратору о запуске окна постоплаты.
 
@@ -685,11 +712,74 @@ def notify_tournament_postpayment_window_opened(tournament, pending_count: int) 
     """
     tournament_name = _escape(getattr(tournament, "name", "") or "—")
     deadline_hours = int(getattr(tournament, "postpayment_deadline_hours", 12) or 12)
+    admin_url = _tournament_admin_action_url(tournament)
     text = (
         "💬 <b>Запущена постоплата турнира</b>\n\n"
         f"Турнир: {tournament_name}\n"
         f"Ожидают оплату: {pending_count}\n"
-        f"Срок оплаты: {deadline_hours} ч"
+        f"Срок оплаты: {deadline_hours} ч\n"
+        f"Управление: {admin_url}"
+    )
+    return send_admin_message(text)
+
+
+def notify_tournament_postpayment_preopen_reminder(
+    tournament,
+    *,
+    open_at_str: str,
+    pending_count: int,
+) -> bool:
+    """Предварительное напоминание админу за ~2 часа до запуска окна постоплаты."""
+    name = _escape(getattr(tournament, "name", "") or "—")
+    slug = _escape(getattr(tournament, "slug", "") or "—")
+    if getattr(tournament, "is_doubles", lambda: False)():
+        current = getattr(tournament, "full_teams_count", lambda: 0)()
+        if callable(current):
+            current = current()
+        min_required = getattr(tournament, "min_teams", None)
+        label = "команд"
+    else:
+        participants = getattr(tournament, "participants", None)
+        current = participants.count() if participants is not None else 0
+        min_required = getattr(tournament, "min_participants", None)
+        label = "участников"
+    min_str = str(min_required) if min_required is not None else "—"
+    underfill_note = ""
+    if min_required and current < min_required:
+        underfill_note = (
+            "\n⚠️ <b>Внимание:</b> пока не набран минимум — при недоборе окно "
+            "постоплаты автоматически <b>не запустится</b>, чтобы не рассылать "
+            "счета участникам зря. При необходимости продлите регистрацию или отмените турнир.\n"
+        )
+    admin_url = _tournament_admin_action_url(tournament)
+    text = (
+        "⏰ <b>Скоро запуск постоплаты турнира</b>\n\n"
+        f"Турнир: {name} (<code>{slug}</code>)\n"
+        f"Плановый запуск окна: {open_at_str}\n"
+        f"Состав сейчас: {current} {label} (минимум: {min_str})\n"
+        f"Участников без оплаты: {pending_count}\n"
+        f"{underfill_note}\n"
+        f"Открыть в админке: {admin_url}"
+    )
+    return send_admin_message(text)
+
+
+def notify_tournament_postpayment_window_cancelled(
+    tournament,
+    *,
+    cancelled_invoices: int,
+    reason: str = "",
+) -> bool:
+    """Уведомление администратору об отмене активного окна постоплаты."""
+    name = _escape(getattr(tournament, "name", "") or "—")
+    reason_line = f"Причина: {_escape(reason)}\n" if reason else ""
+    admin_url = _tournament_admin_action_url(tournament)
+    text = (
+        "🛑 <b>Окно постоплаты остановлено</b>\n\n"
+        f"Турнир: {name}\n"
+        f"Отменено ожидающих счетов: {cancelled_invoices}\n"
+        f"{reason_line}"
+        f"Управление: {admin_url}"
     )
     return send_admin_message(text)
 

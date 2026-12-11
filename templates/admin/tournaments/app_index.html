@@ -1,0 +1,279 @@
+{% extends "admin/app_index.html" %}
+{% load i18n static tournaments_admin_tags %}
+
+{% block coltype %}colM{% endblock %}
+
+{% block content_title %}{% endblock %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/tournaments_workspace.css' %}">
+{% endblock %}
+
+{% block content %}
+{% tournaments_workspace_nav "hub" %}
+{% get_tournaments_dashboard as td %}
+
+<div class="tws-shell">
+    <section class="tws-hero">
+        <div class="tws-hero-main">
+            <div class="tws-hero-title-row">
+                <h1 class="tws-hero-name">Центр управления турнирами</h1>
+                {% if td.kpis.active_postpayment_windows > 0 %}
+                <span class="tws-pill tws-pill--red">
+                    Окон постоплаты: {{ td.kpis.active_postpayment_windows }} · ждут оплату: {{ td.kpis.pending_invoices_total }}
+                </span>
+                {% else %}
+                <span class="tws-pill tws-pill--green">Активных окон постоплаты нет</span>
+                {% endif %}
+            </div>
+            <span class="tws-hero-subtitle">
+                Все форматы турниров (одноэтапные, олимпийские, круговые и «группы + плей-офф») создаются и управляются в едином списке. Постоплата автоматически защищена от запуска при недоборе участников.
+            </span>
+        </div>
+        <div class="tws-actions-row">
+            <a href="{% url 'admin:tournaments_tournament_add' %}" class="tws-btn tws-btn--primary">+ Создать турнир</a>
+            <a href="{% url 'admin:tournaments_tournament_changelist' %}" class="tws-btn">Все турниры</a>
+            <a href="{% url 'admin:tournaments_matchresultproposal_changelist' %}" class="tws-btn">Подтверждение счёта</a>
+        </div>
+    </section>
+
+    <section class="tws-kpi-grid tws-kpi-grid--6" aria-label="Ключевые показатели турниров">
+        <a href="{% url 'admin:tournaments_tournament_changelist' %}?status__exact=upcoming" class="tws-kpi-card{% if td.kpis.attention_count > 0 %} tws-kpi-card--alert{% endif %}">
+            <span class="tws-kpi-label">Идёт регистрация</span>
+            <strong class="tws-kpi-value{% if td.kpis.attention_count > 0 %} tws-kpi-value--warn{% endif %}">
+                {{ td.kpis.upcoming_count }}
+            </strong>
+            <span class="tws-kpi-sub">
+                {% if td.kpis.attention_count > 0 %}Требуют внимания: {{ td.kpis.attention_count }}{% else %}Набор по графику{% endif %}
+            </span>
+        </a>
+
+        <a href="{% url 'admin:tournaments_tournament_changelist' %}?status__exact=active" class="tws-kpi-card">
+            <span class="tws-kpi-label">Активные турниры</span>
+            <strong class="tws-kpi-value tws-kpi-value--ok">{{ td.kpis.active_count }}</strong>
+            <span class="tws-kpi-sub">Завершено: {{ td.kpis.completed_count }} · Отменено: {{ td.kpis.cancelled_count }}</span>
+        </a>
+
+        <a href="{% url 'admin:tournaments_tournamentpostpaymentinvoice_changelist' %}?status__exact=pending" class="tws-kpi-card{% if td.kpis.pending_invoices_total > 0 %} tws-kpi-card--danger{% endif %}">
+            <span class="tws-kpi-label">Окна постоплаты</span>
+            <strong class="tws-kpi-value{% if td.kpis.pending_invoices_total > 0 %} tws-kpi-value--danger{% endif %}">
+                {{ td.kpis.active_postpayment_windows }}
+            </strong>
+            <span class="tws-kpi-sub">Ожидают оплату счетов: {{ td.kpis.pending_invoices_total }}</span>
+        </a>
+
+        <a href="{% url 'admin:tournaments_matchresultproposal_changelist' %}?status__exact=pending" class="tws-kpi-card{% if td.kpis.pending_proposals_count > 0 %} tws-kpi-card--alert{% endif %}">
+            <span class="tws-kpi-label">Счета матчей на проверке</span>
+            <strong class="tws-kpi-value{% if td.kpis.pending_proposals_count > 0 %} tws-kpi-value--warn{% endif %}">
+                {{ td.kpis.pending_proposals_count }}
+            </strong>
+            <span class="tws-kpi-sub">Предложения результатов от игроков</span>
+        </a>
+
+        <a href="{% url 'admin:tournaments_tournamentonsitepayment_changelist' %}?status__exact=expected" class="tws-kpi-card{% if td.kpis.expected_onsite_count > 0 %} tws-kpi-card--alert{% endif %}">
+            <span class="tws-kpi-label">Оплата на корте</span>
+            <strong class="tws-kpi-value{% if td.kpis.expected_onsite_count > 0 %} tws-kpi-value--warn{% endif %}">
+                {{ td.kpis.expected_onsite_count }}
+            </strong>
+            <span class="tws-kpi-sub">Возвратов взносов: {{ td.kpis.refund_requests_count }}</span>
+        </a>
+
+        <a href="{% url 'admin:tournaments_seasonarchive_changelist' %}" class="tws-kpi-card">
+            <span class="tws-kpi-label">Сезон и Зал славы</span>
+            <strong class="tws-kpi-value">{{ td.archived_seasons_summary|length }}</strong>
+            <span class="tws-kpi-sub">Текущие очки и архивы сезонов</span>
+        </a>
+    </section>
+
+    <div class="tws-grid-3">
+        <!-- Колонка 1: Постоплата и турниры, требующие внимания -->
+        <section class="tws-panel">
+            <div class="tws-panel-head">
+                <h2 class="tws-panel-title">Постоплата и контроль набора</h2>
+                <a href="{% url 'admin:tournaments_tournamentpostpaymentinvoice_changelist' %}" class="tws-btn tws-btn--sm">Все счета</a>
+            </div>
+
+            {% if td.active_postpayment_tournaments or td.underfill_list %}
+            <ul class="tws-list">
+                {% for t in td.active_postpayment_tournaments %}
+                <li class="tws-list-item">
+                    <div class="tws-item-top">
+                        <a href="{% url 'admin:tournaments_tournament_change' t.pk %}" class="tws-item-title">
+                            {{ t.name }}
+                        </a>
+                        <span class="tws-pill tws-pill--red">Постоплата активна</span>
+                    </div>
+                    <div class="tws-item-meta">
+                        <span>Оплачено ₽: {{ t.paid_invoices_count }}</span>
+                        <span>· Ждут ₽: {{ t.pending_invoices_count }}</span>
+                        {% if t.get_postpayment_window_ends_at %}
+                        <span>· До {{ t.get_postpayment_window_ends_at|date:"d.m H:i" }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="tws-actions-row">
+                        <a href="{% url 'admin:tournaments_tournament_change' t.pk %}" class="tws-btn tws-btn--sm">Управление окном →</a>
+                    </div>
+                </li>
+                {% endfor %}
+
+                {% for item in td.underfill_list %}
+                <li class="tws-list-item">
+                    <div class="tws-item-top">
+                        <a href="{% url 'admin:tournaments_tournament_change' item.tournament.pk %}" class="tws-item-title">
+                            {{ item.tournament.name }}
+                        </a>
+                        {% if item.is_underfilled and item.deadline_passed %}
+                        <span class="tws-pill tws-pill--red">Недобор ({{ item.current_fill }}/{{ item.min_required }})</span>
+                        {% elif item.soon_postpayment %}
+                        <span class="tws-pill tws-pill--amber">Скоро постоплата</span>
+                        {% else %}
+                        <span class="tws-pill tws-pill--amber">Контроль набора</span>
+                        {% endif %}
+                    </div>
+                    <div class="tws-item-meta">
+                        <span>Набрано: {{ item.current_fill }}{% if item.min_required %} (мин. {{ item.min_required }}){% endif %}{% if item.max_limit %} из {{ item.max_limit }}{% endif %} {{ item.unit }}</span>
+                        {% if item.planned_open %}
+                        <span>· Дедлайн: {{ item.planned_open|date:"d.m H:i" }}</span>
+                        {% endif %}
+                        {% if item.auto_cancel_at %}
+                        <span>· Автоотмена: {{ item.auto_cancel_at|date:"H:i" }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="tws-actions-row">
+                        <a href="{% url 'admin:tournaments_tournament_change' item.tournament.pk %}" class="tws-btn tws-btn--sm">Продлить / решить →</a>
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <div class="tws-empty">Нет зависших окон постоплаты или турниров с недобором после дедлайна.</div>
+            {% endif %}
+        </section>
+
+        <!-- Колонка 2: Ближайшие наборы и идущие турниры -->
+        <section class="tws-panel">
+            <div class="tws-panel-head">
+                <h2 class="tws-panel-title">Ближайшие и активные турниры</h2>
+                <a href="{% url 'admin:tournaments_tournament_changelist' %}" class="tws-btn tws-btn--sm">Весь список</a>
+            </div>
+
+            {% if td.upcoming_open_list or td.recent_active_list %}
+            <ul class="tws-list">
+                {% for item in td.upcoming_open_list|slice:":4" %}
+                <li class="tws-list-item">
+                    <div class="tws-item-top">
+                        <a href="{% url 'admin:tournaments_tournament_change' item.tournament.pk %}" class="tws-item-title">
+                            {{ item.tournament.name }}
+                        </a>
+                        <span class="tws-pill tws-pill--blue">Регистрация</span>
+                    </div>
+                    <div class="tws-item-meta">
+                        <span>{{ item.tournament.city }}</span>
+                        <span>· {{ item.tournament.get_format_display }}</span>
+                        <span>· Состав: {{ item.current_fill }}{% if item.max_limit %}/{{ item.max_limit }}{% endif %}</span>
+                        {% if item.tournament.start_date %}
+                        <span>· Старт {{ item.tournament.start_date|date:"d.m.Y" }}</span>
+                        {% endif %}
+                    </div>
+                </li>
+                {% endfor %}
+
+                {% for t in td.recent_active_list|slice:":4" %}
+                <li class="tws-list-item">
+                    <div class="tws-item-top">
+                        <a href="{% url 'admin:tournaments_tournament_change' t.pk %}" class="tws-item-title">
+                            {{ t.name }}
+                        </a>
+                        <span class="tws-pill tws-pill--green">Идёт турнир</span>
+                    </div>
+                    <div class="tws-item-meta">
+                        <span>{{ t.city }}</span>
+                        <span>· {{ t.get_format_display }}</span>
+                        {% if t.start_date %}<span>· с {{ t.start_date|date:"d.m.Y" }}</span>{% endif %}
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <div class="tws-empty">
+                Пока нет запланированных или идущих турниров.
+                <div style="margin-top:0.55rem;">
+                    <a href="{% url 'admin:tournaments_tournament_add' %}" class="tws-btn tws-btn--sm tws-btn--primary">+ Создать первый турнир</a>
+                </div>
+            </div>
+            {% endif %}
+        </section>
+
+        <!-- Колонка 3: Лидеры сезона и Зал славы -->
+        <section class="tws-panel">
+            <div class="tws-panel-head">
+                <h2 class="tws-panel-title">Сезонный рейтинг и Зал славы</h2>
+                <a href="{% url 'admin:tournaments_seasonpoints_changelist' %}" class="tws-btn tws-btn--sm">Таблица очков</a>
+            </div>
+
+            {% if td.season_leaders %}
+            <ul class="tws-podium-list">
+                {% for sp in td.season_leaders %}
+                <li class="tws-podium-row">
+                    <span class="tws-podium-player">
+                        <strong>#{{ forloop.counter }}</strong>
+                        <span>{{ sp.player }}</span>
+                    </span>
+                    <span class="tws-podium-pts">{{ sp.current_season_points }} очк.</span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <div class="tws-empty">В текущем сезоне очки ещё не начислялись.</div>
+            {% endif %}
+
+            {% if td.archived_seasons_summary %}
+            <div style="margin-top:0.35rem;">
+                <div class="tws-item-meta" style="margin-bottom:0.4rem; font-weight:700;">Архивы прошлых сезонов:</div>
+                <div class="tws-actions-row">
+                    {% for arch in td.archived_seasons_summary %}
+                    <a href="{% url 'admin:tournaments_seasonarchive_changelist' %}?season_year={{ arch.season_year }}&amp;season_name={{ arch.season_name|urlencode }}&amp;sport={{ arch.sport }}" class="tws-btn tws-btn--sm">
+                        {{ arch.season_name }} {{ arch.season_year }} ({{ arch.players_count }})
+                    </a>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+        </section>
+    </div>
+
+    {% if app_list %}
+    {% for app in app_list %}
+    <section class="tws-panel" aria-label="Разделы {{ app.name }}">
+        <div class="tws-panel-head">
+            <h2 class="tws-panel-title">Рабочие разделы «{{ app.name }}»</h2>
+        </div>
+        <div class="tws-dir-grid">
+            {% for model in app|order_tournaments_models %}
+                {% if not model.is_hub %}
+                <div class="tws-dir-card">
+                    <div class="tws-dir-card__main">
+                        {% if model.admin_url %}
+                        <a href="{{ model.admin_url }}" class="tws-dir-card__title">{{ model.name }}</a>
+                        {% else %}
+                        <span class="tws-dir-card__title">{{ model.name }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="tws-dir-card__actions">
+                        {% if model.add_url %}
+                        <a href="{{ model.add_url }}" class="tws-btn tws-btn--sm">+ Добавить</a>
+                        {% endif %}
+                        {% if model.admin_url %}
+                        <a href="{{ model.admin_url }}" class="tws-btn tws-btn--sm">Открыть →</a>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endif %}
+            {% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+    {% endif %}
+</div>
+{% endblock %}

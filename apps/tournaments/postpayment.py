@@ -13,7 +13,10 @@ from django.db.models import Count, Exists, OuterRef, Q, QuerySet
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.core.telegram_notify import notify_tournament_postpayment_window_opened
+from apps.core.telegram_notify import (
+    notify_tournament_postpayment_window_cancelled,
+    notify_tournament_postpayment_window_opened,
+)
 from apps.notifications.services import create_notification
 from apps.subscriptions.fancoin import TOURNAMENT_REGISTRATION_COST
 from apps.subscriptions.models import FancoinTransaction
@@ -1149,22 +1152,30 @@ def format_postpayment_open_summary(tournament: Tournament, invoice_count: int) 
 
 
 @transaction.atomic
-def open_postpayment_window(tournament: Tournament) -> tuple[int, int]:
+def open_postpayment_window(
+    tournament: Tournament,
+    *,
+    force: bool = False,
+) -> tuple[int, int]:
     """Запустить окно постоплаты и создать инвойсы.
 
     Перед созданием инвойсов пытается списать FT у участников, у которых
     появился баланс после регистрации с постоплатой, если формат оплаты
     это допускает. Однодневный взнос остаётся рублёвым со скидками.
+    При недоборе минимального состава окно не запускается (если не передан
+    ``force=True``), чтобы не рассылать счета на оплату участникам раньше времени.
 
     Args:
         tournament (Tournament): Турнир, для которого запускается постоплата.
+        force (bool): Принудительно открыть окно даже при недоборе минимума.
 
     Returns:
-        tuple[int, int]: (созданные инвойсы, участники с новым покрытием FT).
+        tuple[int, int]: (созданные/переоткрытые инвойсы, участники с новым покрытием FT).
 
     Raises:
-        PostpaymentWindowError: Набор закрыт или время однодневной игры уже наступило.
+        PostpaymentWindowError: Набор закрыт, не набран минимум или время игры наступило.
     """
+    original = tournament
     tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
     if tournament.postpayment_window_started_at is not None:
         return 0, 0
@@ -1176,6 +1187,14 @@ def open_postpayment_window(tournament: Tournament) -> tuple[int, int]:
     ):
         raise PostpaymentWindowError(
             "Окно постоплаты недоступно: набор закрыт или постоплата отключена."
+        )
+    if not force and not tournament.has_minimum_participants():
+        current = tournament.get_current_fill_count()
+        min_req = tournament.get_min_fill_required()
+        unit = "команд" if tournament.is_doubles() else "участников"
+        raise PostpaymentWindowError(
+            f"Окно постоплаты не запущено: набрано {current} из минимум {min_req} {unit}. "
+            "Продлите регистрацию, отмените турнир или запустите окно принудительно."
         )
     pending_users = get_pending_postpayment_users(tournament)
     if not pending_users:
@@ -1208,15 +1227,16 @@ def open_postpayment_window(tournament: Tournament) -> tuple[int, int]:
         return 0, fancoin_settled
     created_count = 0
     for user in pending_users:
+        amount = (
+            get_tournament_entry_amount(tournament, user)
+            if tournament.duration == TournamentDuration.SINGLE_DAY
+            else Decimal(tournament.entry_fee or 0)
+        )
         invoice, created = TournamentPostpaymentInvoice.objects.get_or_create(
             tournament=tournament,
             user=user,
             defaults={
-                "amount": (
-                    get_tournament_entry_amount(tournament, user)
-                    if tournament.duration == TournamentDuration.SINGLE_DAY
-                    else Decimal(tournament.entry_fee or 0)
-                ),
+                "amount": amount,
                 "due_at": due_at,
                 "status": TournamentPostpaymentInvoice.Status.PENDING,
             },
@@ -1224,10 +1244,133 @@ def open_postpayment_window(tournament: Tournament) -> tuple[int, int]:
         if created:
             created_count += 1
             _send_postpayment_opened_notification(tournament, invoice)
+        elif invoice.status in (
+            TournamentPostpaymentInvoice.Status.CANCELLED,
+            TournamentPostpaymentInvoice.Status.EXPIRED,
+        ):
+            invoice.amount = amount
+            invoice.due_at = due_at
+            invoice.status = TournamentPostpaymentInvoice.Status.PENDING
+            invoice.reminder_1h_sent_at = None
+            invoice.save(
+                update_fields=[
+                    "amount",
+                    "due_at",
+                    "status",
+                    "reminder_1h_sent_at",
+                ]
+            )
+            created_count += 1
+            _send_postpayment_opened_notification(tournament, invoice)
     tournament.postpayment_window_started_at = now
     tournament.save(update_fields=["postpayment_window_started_at", "updated_at"])
+    original.postpayment_window_started_at = now
     notify_tournament_postpayment_window_opened(tournament, created_count)
     return created_count, fancoin_settled
+
+
+@transaction.atomic
+def cancel_postpayment_window(
+    tournament: Tournament,
+    *,
+    notify_participants: bool = True,
+    reason: str = "",
+) -> int:
+    """Остановить активное окно постоплаты без отмены самого турнира.
+
+    Отменяет все ``PENDING``/``EXPIRED`` инвойсы, сбрасывает ``postpayment_window_started_at``
+    и сохраняет уже оплаченные счета (``PAID``) нетронутыми. При необходимости
+    уведомляет ожидавших оплату участников, что сбор оплаты приостановлен.
+
+    Args:
+        tournament (Tournament): Турнир с открытым окном постоплаты.
+        notify_participants (bool): Отправить ли уведомление участникам с отменёнными счетами.
+        reason (str): Пояснение причины остановки окна.
+
+    Returns:
+        int: Количество отменённых ожидающих/просроченных счетов.
+
+    Raises:
+        PostpaymentWindowError: Если окно постоплаты не открыто.
+    """
+    original = tournament
+    tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+    if tournament.postpayment_window_started_at is None:
+        raise PostpaymentWindowError("Окно постоплаты сейчас не открыто.")
+
+    active_invoices = list(
+        tournament.postpayment_invoices.filter(
+            status__in=(
+                TournamentPostpaymentInvoice.Status.PENDING,
+                TournamentPostpaymentInvoice.Status.EXPIRED,
+            )
+        ).select_related("user")
+    )
+    pending_users = [
+        inv.user
+        for inv in active_invoices
+        if inv.status == TournamentPostpaymentInvoice.Status.PENDING
+    ]
+    cancelled_count = len(active_invoices)
+    if cancelled_count:
+        tournament.postpayment_invoices.filter(
+            pk__in=[inv.pk for inv in active_invoices]
+        ).update(status=TournamentPostpaymentInvoice.Status.CANCELLED)
+
+    tournament.postpayment_window_started_at = None
+    tournament.save(update_fields=["postpayment_window_started_at", "updated_at"])
+    original.postpayment_window_started_at = None
+
+    if notify_participants and pending_users:
+        tournament_url = ""
+        try:
+            tournament_url = reverse(
+                "tournament_detail", kwargs={"slug": tournament.slug}
+            )
+        except Exception:
+            tournament_url = ""
+        reason_suffix = f" ({reason})" if reason else ""
+        msg = (
+            f"⏸ <b>Окно оплаты приостановлено</b>\n\n"
+            f"Сбор оплаты взноса по турниру «{tournament.name}» временно остановлен{reason_suffix}. "
+            "Оплачивать старую ссылку сейчас не нужно — вы остаётесь в списке участников."
+        )
+        plain_msg = (
+            f"Сбор оплаты по турниру «{tournament.name}» приостановлен{reason_suffix}. "
+            "Вы остаётесь в списке участников."
+        )
+        for user in pending_users:
+            try:
+                send_to_user_by_user(
+                    user,
+                    msg,
+                    skip_email=True,
+                    event_key="tournament.postpayment_cancelled",
+                )
+            except Exception:
+                logger.warning(
+                    "Не удалось отправить Telegram об отмене постоплаты user=%s",
+                    user.pk,
+                )
+            try:
+                create_notification(
+                    user=user,
+                    message=plain_msg,
+                    url=tournament_url,
+                    event_key="tournament.postpayment_cancelled",
+                )
+            except Exception:
+                logger.warning(
+                    "Не удалось создать уведомление об отмене постоплаты user=%s",
+                    user.pk,
+                )
+
+    notify_tournament_postpayment_window_cancelled(
+        tournament,
+        cancelled_invoices=cancelled_count,
+        reason=reason,
+    )
+    return cancelled_count
 
 
 def send_1h_reminders() -> int:

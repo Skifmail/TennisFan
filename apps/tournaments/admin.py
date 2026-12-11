@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import date, datetime, time, timedelta
 from typing import Any, cast
+from urllib.parse import urlencode
 
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Count, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import path, reverse
@@ -28,6 +30,12 @@ from apps.tournaments.forms import TournamentFormatForm
 from apps.users.models import Player, SkillLevel, User
 from apps.users.skill_levels import skill_with_ntrp
 
+from .cancel import (
+    TournamentLifecycleError,
+    cancel_tournament,
+    extend_registration,
+    reopen_tournament,
+)
 from .crm_service import (
     apply_pending_outreach_payload,
     clear_participating_status,
@@ -78,6 +86,7 @@ from .postpayment import (
     PostpaymentWindowError,
     admin_confirm_postpayment_participation,
     build_participant_payment_statuses,
+    cancel_postpayment_window,
     finalize_postpayment_window,
     format_postpayment_open_summary,
     get_pending_postpayment_invoices,
@@ -175,19 +184,25 @@ def accept_proposal_action(modeladmin, request, queryset):
 
 
 def _report_postpayment_window_opened(
-    request: HttpRequest, tournament: Tournament
+    request: HttpRequest,
+    tournament: Tournament,
+    *,
+    force: bool = False,
 ) -> None:
     """Показать администратору итог открытия окна постоплаты.
 
     Args:
         request: HTTP-запрос админки.
         tournament (Tournament): Турнир.
+        force (bool): Принудительно открыть окно даже при недоборе минимума.
 
     Returns:
         None: Сообщение добавляется во flash messages.
     """
     try:
-        invoice_count, fancoin_settled = open_postpayment_window(tournament)
+        invoice_count, fancoin_settled = open_postpayment_window(
+            tournament, force=force
+        )
     except PostpaymentWindowError as exc:
         messages.error(request, f"{tournament.name}: {exc}")
         return
@@ -206,6 +221,62 @@ def _report_postpayment_window_opened(
         messages.info(
             request,
             f"{tournament.name}: окно постоплаты — {summary}",
+        )
+
+
+@admin.action(description="Остановить активное окно постоплаты")
+def cancel_postpayment_window_action(
+    modeladmin: admin.ModelAdmin,
+    request: HttpRequest,
+    queryset: QuerySet[Tournament],
+) -> None:
+    """Остановить активные окна постоплаты выбранных турниров без отмены самих турниров."""
+    stopped = 0
+    for tournament in queryset:
+        if tournament.postpayment_window_started_at is None:
+            messages.info(
+                request,
+                f"{tournament.name}: окно постоплаты сейчас не открыто.",
+            )
+            continue
+        try:
+            cancelled_count = cancel_postpayment_window(
+                tournament,
+                notify_participants=True,
+                reason="решение администратора",
+            )
+        except PostpaymentWindowError as exc:
+            messages.error(request, f"{tournament.name}: {exc}")
+            continue
+        stopped += 1
+        messages.success(
+            request,
+            f"{tournament.name}: окно постоплаты остановлено, отменено ожидающих счетов: {cancelled_count}.",
+        )
+    if stopped > 1:
+        messages.success(request, f"Остановлено окон постоплаты: {stopped}.")
+
+
+@admin.action(description="Отменить турнир (с возвратом FT и уведомлением)")
+def cancel_tournament_admin_action(
+    modeladmin: admin.ModelAdmin,
+    request: HttpRequest,
+    queryset: QuerySet[Tournament],
+) -> None:
+    """Корректно отменить выбранные турниры с возвратом FT и закрытием постоплаты."""
+    for tournament in queryset:
+        if tournament.status == TournamentStatus.CANCELLED:
+            messages.info(request, f"{tournament.name}: уже отменён.")
+            continue
+        if tournament.status == TournamentStatus.COMPLETED:
+            messages.warning(
+                request, f"{tournament.name}: завершённый турнир нельзя отменить."
+            )
+            continue
+        cancel_tournament(tournament)
+        messages.success(
+            request,
+            f"{tournament.name}: турнир отменён, участникам отправлены уведомления.",
         )
 
 
@@ -579,6 +650,8 @@ class TournamentAdminForm(TournamentFormatForm):
 class TournamentEntryRefundRequestAdmin(admin.ModelAdmin):
     """Заявки на возврат взноса (участник удалён с турнира, взнос был оплачен)."""
 
+    change_list_template = "admin/tournaments/base_changelist.html"
+    change_form_template = "admin/tournaments/base_change_form.html"
     list_display = ("refund_ref", "tournament", "user", "amount", "removed_at")
     list_filter = ("tournament", "removed_at")
     search_fields = ("refund_ref", "user__email", "user__last_name", "user__first_name")
@@ -597,6 +670,7 @@ class TournamentEntryRefundRequestAdmin(admin.ModelAdmin):
 class TournamentOnsitePaymentAdmin(admin.ModelAdmin):
     """Неизменяемая финансовая карточка с отдельным подтверждением получения денег."""
 
+    change_list_template = "admin/tournaments/base_changelist.html"
     change_form_template = "admin/tournaments/tournamentonsitepayment/change_form.html"
     list_display = (
         "tournament",
@@ -731,9 +805,17 @@ class TournamentOnsitePaymentAdmin(admin.ModelAdmin):
 class TournamentPostpaymentInvoiceAdmin(admin.ModelAdmin):
     """Инвойсы постоплаты турниров."""
 
+    change_list_template = "admin/tournaments/base_changelist.html"
+    change_form_template = "admin/tournaments/base_change_form.html"
     list_display = ("tournament", "user", "amount", "status", "due_at", "paid_at")
     list_filter = ("status", "tournament")
-    search_fields = ("tournament__name", "user__email")
+    search_fields = (
+        "tournament__name",
+        "user__email",
+        "user__first_name",
+        "user__last_name",
+    )
+    list_select_related = ("tournament", "user")
     readonly_fields = (
         "tournament",
         "user",
@@ -752,6 +834,8 @@ class TournamentPostpaymentInvoiceAdmin(admin.ModelAdmin):
 class TournamentRegistrationCoverageAdmin(admin.ModelAdmin):
     """Источники покрытия регистрации на турниры."""
 
+    change_list_template = "admin/tournaments/base_changelist.html"
+    change_form_template = "admin/tournaments/base_change_form.html"
     list_display = ("tournament", "user", "coverage_type", "created_at")
     list_filter = ("coverage_type", "tournament")
     search_fields = ("tournament__name", "user__email")
@@ -761,6 +845,7 @@ class TournamentRegistrationCoverageAdmin(admin.ModelAdmin):
 class TournamentGeoAdminMixin:
     """JSON справочника площадок для скрытия московских полей в админке."""
 
+    change_list_template = "admin/tournaments/base_changelist.html"
     change_form_template = "admin/tournaments/tournament/change_form.html"
 
     @admin.display(description="Взносы на корте: история")
@@ -833,7 +918,7 @@ class TournamentGeoAdminMixin:
         }
 
     def get_urls(self) -> list[Any]:
-        """Добавить защищённые admin-эндпоинты CRM-взаимодействий по турниру."""
+        """Добавить защищённые admin-эндпоинты CRM-взаимодействий и жизненного цикла по турниру."""
         meta = self.model._meta  # type: ignore[attr-defined]
         prefix = f"{meta.app_label}_{meta.model_name}"
         admin_site = self.admin_site  # type: ignore[attr-defined]
@@ -848,8 +933,434 @@ class TournamentGeoAdminMixin:
                 admin_site.admin_view(self.outreach_update_view),
                 name=f"{prefix}_outreach_update",
             ),
+            path(
+                "<path:object_id>/lifecycle/open-postpayment/",
+                admin_site.admin_view(self.lifecycle_open_postpayment_view),
+                name=f"{prefix}_lifecycle_open_postpayment",
+            ),
+            path(
+                "<path:object_id>/lifecycle/cancel-postpayment/",
+                admin_site.admin_view(self.lifecycle_cancel_postpayment_view),
+                name=f"{prefix}_lifecycle_cancel_postpayment",
+            ),
+            path(
+                "<path:object_id>/lifecycle/extend-registration/",
+                admin_site.admin_view(self.lifecycle_extend_registration_view),
+                name=f"{prefix}_lifecycle_extend_registration",
+            ),
+            path(
+                "<path:object_id>/lifecycle/cancel-tournament/",
+                admin_site.admin_view(self.lifecycle_cancel_tournament_view),
+                name=f"{prefix}_lifecycle_cancel_tournament",
+            ),
+            path(
+                "<path:object_id>/lifecycle/reopen-tournament/",
+                admin_site.admin_view(self.lifecycle_reopen_tournament_view),
+                name=f"{prefix}_lifecycle_reopen_tournament",
+            ),
+            path(
+                "<path:object_id>/lifecycle/generate-structure/",
+                admin_site.admin_view(self.lifecycle_generate_structure_view),
+                name=f"{prefix}_lifecycle_generate_structure",
+            ),
+            path(
+                "<path:object_id>/lifecycle/generate-playoffs/",
+                admin_site.admin_view(self.lifecycle_generate_playoffs_view),
+                name=f"{prefix}_lifecycle_generate_playoffs",
+            ),
         ]
         return custom_urls + cast(list[Any], super().get_urls())  # type: ignore[misc]
+
+    def _change_url_for_object(self, tournament: Tournament) -> str:
+        """Вернуть URL карточки редактирования текущего ModelAdmin."""
+        meta = self.model._meta  # type: ignore[attr-defined]
+        return str(
+            reverse(
+                f"admin:{meta.app_label}_{meta.model_name}_change",
+                args=[tournament.pk],
+            )
+        )
+
+    @staticmethod
+    def _parse_lifecycle_dates(
+        request: HttpRequest,
+    ) -> tuple[datetime, date, time | None]:
+        """Разобрать дедлайн, дату и время старта из POST-формы жизненного цикла."""
+        raw_deadline = (request.POST.get("registration_deadline") or "").strip()
+        raw_start_date = (request.POST.get("start_date") or "").strip()
+        raw_start_time = (request.POST.get("start_time") or "").strip()
+        if not raw_deadline:
+            raise TournamentLifecycleError(
+                "Укажите новый дедлайн регистрации.", field="registration_deadline"
+            )
+        if not raw_start_date:
+            raise TournamentLifecycleError(
+                "Укажите дату начала турнира.", field="start_date"
+            )
+        try:
+            parsed_deadline = datetime.fromisoformat(raw_deadline)
+        except ValueError as exc:
+            raise TournamentLifecycleError(
+                "Некорректный формат даты и времени дедлайна.",
+                field="registration_deadline",
+            ) from exc
+        if timezone.is_naive(parsed_deadline):
+            parsed_deadline = timezone.make_aware(
+                parsed_deadline, timezone.get_current_timezone()
+            )
+        try:
+            parsed_start_date = date.fromisoformat(raw_start_date)
+        except ValueError as exc:
+            raise TournamentLifecycleError(
+                "Некорректный формат даты начала.", field="start_date"
+            ) from exc
+        parsed_start_time: time | None = None
+        if raw_start_time:
+            try:
+                parsed_start_time = time.fromisoformat(raw_start_time)
+            except ValueError as exc:
+                raise TournamentLifecycleError(
+                    "Некорректный формат времени начала.", field="start_time"
+                ) from exc
+        return parsed_deadline, parsed_start_date, parsed_start_time
+
+    @method_decorator(require_POST)
+    def lifecycle_open_postpayment_view(
+        self, request: HttpRequest, object_id: str
+    ) -> HttpResponse:
+        """Запустить окно постоплаты из панели управления карточки турнира."""
+        tournament = get_object_or_404(Tournament, pk=object_id)
+        if not self.has_change_permission(request, tournament):  # type: ignore[attr-defined]
+            raise PermissionDenied
+        force = request.POST.get("force") in ("1", "true", "on")
+        _report_postpayment_window_opened(request, tournament, force=force)
+        return HttpResponseRedirect(self._change_url_for_object(tournament))
+
+    @method_decorator(require_POST)
+    def lifecycle_cancel_postpayment_view(
+        self, request: HttpRequest, object_id: str
+    ) -> HttpResponse:
+        """Остановить активное окно постоплаты без отмены турнира."""
+        tournament = get_object_or_404(Tournament, pk=object_id)
+        if not self.has_change_permission(request, tournament):  # type: ignore[attr-defined]
+            raise PermissionDenied
+        try:
+            cancelled_count = cancel_postpayment_window(
+                tournament,
+                notify_participants=True,
+                reason="решение администратора",
+            )
+        except PostpaymentWindowError as exc:
+            self.message_user(request, str(exc), level=messages.ERROR)  # type: ignore[attr-defined]
+        else:
+            self.log_change(  # type: ignore[attr-defined]
+                request,
+                tournament,
+                f"Окно постоплаты остановлено (отменено счетов: {cancelled_count}).",
+            )
+            self.message_user(  # type: ignore[attr-defined]
+                request,
+                (
+                    f"Окно постоплаты остановлено. Отменено ожидающих счетов: {cancelled_count}. "
+                    "Участники уведомлены, оплаченные счета сохранены."
+                ),
+                level=messages.SUCCESS,
+            )
+        return HttpResponseRedirect(self._change_url_for_object(tournament))
+
+    @method_decorator(require_POST)
+    def lifecycle_extend_registration_view(
+        self, request: HttpRequest, object_id: str
+    ) -> HttpResponse:
+        """Продлить дедлайн регистрации и при необходимости сдвинуть дату старта."""
+        tournament = get_object_or_404(Tournament, pk=object_id)
+        if not self.has_change_permission(request, tournament):  # type: ignore[attr-defined]
+            raise PermissionDenied
+        try:
+            deadline, start_dt, start_tm = self._parse_lifecycle_dates(request)
+            extend_registration(
+                tournament,
+                registration_deadline=deadline,
+                start_date=start_dt,
+                start_time=start_tm,
+            )
+        except TournamentLifecycleError as exc:
+            self.message_user(request, str(exc), level=messages.ERROR)  # type: ignore[attr-defined]
+        else:
+            deadline_text = timezone.localtime(deadline).strftime("%d.%m.%Y %H:%M")
+            self.log_change(  # type: ignore[attr-defined]
+                request,
+                tournament,
+                f"Регистрация продлена до {deadline_text} (старт {start_dt:%d.%m.%Y}).",
+            )
+            self.message_user(  # type: ignore[attr-defined]
+                request,
+                f"Регистрация продлена до {deadline_text}, старт турнира: {start_dt:%d.%m.%Y}.",
+                level=messages.SUCCESS,
+            )
+        return HttpResponseRedirect(self._change_url_for_object(tournament))
+
+    @method_decorator(require_POST)
+    def lifecycle_cancel_tournament_view(
+        self, request: HttpRequest, object_id: str
+    ) -> HttpResponse:
+        """Отменить турнир с возвратом FT и закрытием постоплаты."""
+        tournament = get_object_or_404(Tournament, pk=object_id)
+        if not self.has_change_permission(request, tournament):  # type: ignore[attr-defined]
+            raise PermissionDenied
+        if tournament.status == TournamentStatus.COMPLETED:
+            self.message_user(  # type: ignore[attr-defined]
+                request,
+                "Завершённый турнир нельзя отменить.",
+                level=messages.ERROR,
+            )
+            return HttpResponseRedirect(self._change_url_for_object(tournament))
+        cancel_tournament(tournament)
+        self.log_change(request, tournament, "Турнир отменён администратором.")  # type: ignore[attr-defined]
+        self.message_user(  # type: ignore[attr-defined]
+            request,
+            "Турнир отменён. Окно постоплаты закрыто, участникам возвращены FT и отправлены уведомления.",
+            level=messages.SUCCESS,
+        )
+        return HttpResponseRedirect(self._change_url_for_object(tournament))
+
+    @method_decorator(require_POST)
+    def lifecycle_reopen_tournament_view(
+        self, request: HttpRequest, object_id: str
+    ) -> HttpResponse:
+        """Возобновить набор на отменённый турнир с новыми датами."""
+        tournament = get_object_or_404(Tournament, pk=object_id)
+        if not self.has_change_permission(request, tournament):  # type: ignore[attr-defined]
+            raise PermissionDenied
+        try:
+            deadline, start_dt, start_tm = self._parse_lifecycle_dates(request)
+            reopen_tournament(
+                tournament,
+                start_date=start_dt,
+                registration_deadline=deadline,
+                start_time=start_tm,
+            )
+        except TournamentLifecycleError as exc:
+            self.message_user(request, str(exc), level=messages.ERROR)  # type: ignore[attr-defined]
+        else:
+            deadline_text = timezone.localtime(deadline).strftime("%d.%m.%Y %H:%M")
+            self.log_change(  # type: ignore[attr-defined]
+                request,
+                tournament,
+                f"Турнир возобновлён (дедлайн {deadline_text}, старт {start_dt:%d.%m.%Y}).",
+            )
+            self.message_user(  # type: ignore[attr-defined]
+                request,
+                f"Набор на турнир возобновлён до {deadline_text}.",
+                level=messages.SUCCESS,
+            )
+        return HttpResponseRedirect(self._change_url_for_object(tournament))
+
+    @method_decorator(require_POST)
+    def lifecycle_generate_structure_view(
+        self, request: HttpRequest, object_id: str
+    ) -> HttpResponse:
+        """Сформировать сетку или группы турнира по его текущему формату."""
+        tournament = get_object_or_404(Tournament, pk=object_id)
+        if not self.has_change_permission(request, tournament):  # type: ignore[attr-defined]
+            raise PermissionDenied
+        format_generators: dict[str, Callable[[Tournament], tuple[bool, str]]] = {
+            str(TournamentFormat.SINGLE_ELIMINATION): generate_bracket,
+            str(TournamentFormat.OLYMPIC_CONSOLATION): generate_olympic_bracket,
+            str(TournamentFormat.ROUND_ROBIN): generate_round_robin_bracket,
+            str(TournamentFormat.WEEKEND_DAY): tvd_generate_groups,
+        }
+        generator = format_generators.get(tournament.format)
+        if generator is None:
+            self.message_user(  # type: ignore[attr-defined]
+                request,
+                "Для ручного формата пары создаются на публичной странице турнира.",
+                level=messages.INFO,
+            )
+            return HttpResponseRedirect(self._change_url_for_object(tournament))
+        _admin_generate_bracket_after_postpayment(request, tournament, generator)
+        return HttpResponseRedirect(self._change_url_for_object(tournament))
+
+    @method_decorator(require_POST)
+    def lifecycle_generate_playoffs_view(
+        self, request: HttpRequest, object_id: str
+    ) -> HttpResponse:
+        """Сформировать плей-офф группового турнира из карточки админки."""
+        tournament = get_object_or_404(Tournament, pk=object_id)
+        if not self.has_change_permission(request, tournament):  # type: ignore[attr-defined]
+            raise PermissionDenied
+        ok, msg = tvd_generate_playoffs(tournament)
+        self.message_user(  # type: ignore[attr-defined]
+            request,
+            msg,
+            level=messages.SUCCESS if ok else messages.WARNING,
+        )
+        return HttpResponseRedirect(self._change_url_for_object(tournament))
+
+    def _build_lifecycle_panel_context(
+        self, request: HttpRequest, obj: Tournament | None
+    ) -> dict[str, Any] | None:
+        """Собрать контекст операционной панели управления жизненным циклом турнира."""
+        if obj is None or not obj.pk:
+            return None
+        meta = self.model._meta  # type: ignore[attr-defined]
+        url_prefix = f"admin:{meta.app_label}_{meta.model_name}"
+        now = timezone.now()
+        current_fill = obj.get_current_fill_count()
+        min_required = obj.get_min_fill_required()
+        max_limit = obj.get_max_fill_limit()
+        is_underfilled = not obj.has_minimum_participants()
+        window_open = obj.postpayment_window_started_at is not None
+        pending_users = get_pending_postpayment_users(obj)
+        progress = get_postpayment_progress(obj)
+
+        status_pill_map = {
+            TournamentStatus.UPCOMING: "tws-pill--blue",
+            TournamentStatus.ACTIVE: "tws-pill--green",
+            TournamentStatus.GROUP_STAGE: "tws-pill--green",
+            TournamentStatus.PLAYOFFS: "tws-pill--green",
+            TournamentStatus.COMPLETED: "tws-pill--neutral",
+            TournamentStatus.CANCELLED: "tws-pill--red",
+        }
+        tone = ""
+        if obj.status == TournamentStatus.CANCELLED:
+            tone = "cancelled"
+        elif window_open:
+            tone = "active-window"
+        elif (
+            is_underfilled
+            and not obj.bracket_generated
+            and obj.status != TournamentStatus.COMPLETED
+        ):
+            tone = "warn"
+
+        is_closed = obj.status in (
+            TournamentStatus.CANCELLED,
+            TournamentStatus.COMPLETED,
+        )
+        can_open_postpayment = bool(
+            obj.allow_postpayment
+            and not window_open
+            and not obj.bracket_generated
+            and not is_closed
+            and len(pending_users) > 0
+        )
+        is_manual_format = obj.format == getattr(
+            TournamentFormat, "FREE_FORM", "free_form"
+        )
+        can_generate_structure = bool(
+            not obj.bracket_generated
+            and not is_closed
+            and not is_manual_format
+            and current_fill >= 2
+        )
+        generate_label = (
+            "Сформировать группы"
+            if obj.format == TournamentFormat.WEEKEND_DAY
+            else "Сформировать сетку"
+        )
+        if window_open and bool(progress["completed"]):
+            generate_label = f"Завершить постоплату и {generate_label.lower()}"
+
+        can_generate_playoffs = bool(
+            obj.format == TournamentFormat.WEEKEND_DAY
+            and obj.bracket_generated
+            and obj.status in (TournamentStatus.GROUP_STAGE, TournamentStatus.ACTIVE)
+        )
+
+        base_deadline = (
+            timezone.localtime(obj.registration_deadline)
+            if obj.registration_deadline and obj.registration_deadline > now
+            else timezone.localtime(now + timedelta(days=2)).replace(
+                hour=18, minute=0, second=0, microsecond=0
+            )
+        )
+        base_start_date = (
+            obj.start_date
+            if obj.start_date and obj.start_date >= base_deadline.date()
+            else base_deadline.date() + timedelta(days=1)
+        )
+        default_time_str = (
+            obj.start_time.strftime("%H:%M") if obj.start_time is not None else "12:00"
+        )
+
+        public_url = ""
+        if obj.slug:
+            try:
+                public_url = str(reverse("tournament_detail", args=[obj.slug]))
+            except Exception:
+                public_url = ""
+
+        return {
+            "can_change": bool(self.has_change_permission(request, obj)),  # type: ignore[attr-defined]
+            "tone": tone,
+            "status": obj.status,
+            "status_label": obj.get_status_display(),
+            "status_pill_class": status_pill_map.get(obj.status, "tws-pill--neutral"),
+            "allow_postpayment": obj.allow_postpayment,
+            "deadline_hours": obj.get_postpayment_deadline_hours(),
+            "bracket_generated": obj.bracket_generated,
+            "current_fill": current_fill,
+            "min_required": min_required,
+            "max_limit": max_limit,
+            "fill_unit": "команд" if obj.is_doubles() else "участников",
+            "is_underfilled": is_underfilled,
+            "registration_deadline": obj.registration_deadline,
+            "planned_postpayment_open": obj.get_planned_postpayment_open_at(),
+            "window_open": window_open,
+            "window_started_at": obj.postpayment_window_started_at,
+            "window_ends_at": obj.get_postpayment_window_ends_at(),
+            "progress": progress,
+            "auto_cancel_at": (
+                obj.insufficient_participants_notified_at + timedelta(hours=3)
+                if obj.insufficient_participants_notified_at
+                else None
+            ),
+            "public_url": public_url,
+            "can_open_postpayment": can_open_postpayment,
+            "can_generate_structure": can_generate_structure,
+            "generate_button_label": generate_label,
+            "generate_confirm_text": f"{generate_label} для турнира «{obj.name}»?",
+            "can_generate_playoffs": can_generate_playoffs,
+            "can_extend_registration": bool(
+                not obj.bracket_generated and not is_closed and not obj.start_after_fill
+            ),
+            "can_cancel_tournament": not is_closed,
+            "can_reopen_tournament": bool(
+                obj.status == TournamentStatus.CANCELLED and not obj.bracket_generated
+            ),
+            "default_deadline_input": base_deadline.strftime("%Y-%m-%dT%H:%M"),
+            "default_start_date_input": base_start_date.strftime("%Y-%m-%d"),
+            "default_start_time_input": default_time_str,
+            "show_start_time_input": bool(
+                obj.duration == TournamentDuration.SINGLE_DAY
+                or obj.start_time is not None
+            ),
+            "require_start_time": obj.duration == TournamentDuration.SINGLE_DAY,
+            "urls": {
+                "open_postpayment": reverse(
+                    f"{url_prefix}_lifecycle_open_postpayment", args=[obj.pk]
+                ),
+                "cancel_postpayment": reverse(
+                    f"{url_prefix}_lifecycle_cancel_postpayment", args=[obj.pk]
+                ),
+                "extend_registration": reverse(
+                    f"{url_prefix}_lifecycle_extend_registration", args=[obj.pk]
+                ),
+                "cancel_tournament": reverse(
+                    f"{url_prefix}_lifecycle_cancel_tournament", args=[obj.pk]
+                ),
+                "reopen_tournament": reverse(
+                    f"{url_prefix}_lifecycle_reopen_tournament", args=[obj.pk]
+                ),
+                "generate_structure": reverse(
+                    f"{url_prefix}_lifecycle_generate_structure", args=[obj.pk]
+                ),
+                "generate_playoffs": reverse(
+                    f"{url_prefix}_lifecycle_generate_playoffs", args=[obj.pk]
+                ),
+            },
+        }
 
     @staticmethod
     def _parse_json_body(request: HttpRequest) -> dict[str, Any]:
@@ -1028,6 +1539,9 @@ class TournamentGeoAdminMixin:
         extra_context["geo_areas_payload"] = geo_areas_client_payload()
         obj = self.get_object(request, object_id) if object_id is not None else None  # type: ignore[attr-defined]
         extra_context["outreach_payload"] = self._outreach_client_payload(obj)
+        extra_context["lifecycle_panel"] = self._build_lifecycle_panel_context(
+            request, obj
+        )
         return super().changeform_view(  # type: ignore[misc]
             request, object_id, form_url, extra_context
         )
@@ -1047,37 +1561,34 @@ class TournamentAdmin(TournamentGeoAdminMixin, admin.ModelAdmin):
     list_display = (
         "name",
         "city",
-        "region",
-        "geo_area",
-        "allowed_skill_levels",
         "format",
         "duration",
         "variant",
         "gender",
+        "allowed_skill_levels",
+        "fill_summary_display",
+        "postpayment_badge_display",
         "status",
         "bracket_generated",
-        "allow_postpayment",
         "start_date",
+        "registration_deadline",
         "court",
-        "min_participants",
-        "max_participants",
-        "min_teams",
-        "max_teams",
     )
     list_filter = (
-        "region",
-        "geo_area",
-        "city",
-        "gender",
-        "tournament_type",
-        "sport",
+        "status",
         "format",
         "duration",
         "variant",
-        "status",
+        "sport",
+        "allow_postpayment",
         "bracket_generated",
+        "city",
+        "region",
+        "geo_area",
+        "gender",
+        "tournament_type",
     )
-    search_fields = ("name", "description")
+    search_fields = ("name", "slug", "description", "city")
     list_editable = ("status",)
     prepopulated_fields = {"slug": ("name",)}
     autocomplete_fields = ("court",)
@@ -1087,12 +1598,14 @@ class TournamentAdmin(TournamentGeoAdminMixin, admin.ModelAdmin):
         "min_fill_reached_notified_at",
         "completion_notified_at",
         "postpayment_window_started_at",
+        "postpayment_preopen_notified_at",
         "postpayment_window_schedule_display",
         "participant_payment_status_display",
         "onsite_payment_history_display",
     )
     actions = [
         settle_postpayment_fancoin_action,
+        cancel_postpayment_window_action,
         generate_fan_bracket_action,
         generate_olympic_bracket_action,
         generate_round_robin_bracket_action,
@@ -1100,7 +1613,70 @@ class TournamentAdmin(TournamentGeoAdminMixin, admin.ModelAdmin):
         generate_tvd_playoffs_action,
         finalize_tvd_action,
         backfill_tvd_standings_action,
+        cancel_tournament_admin_action,
     ]
+
+    @admin.display(description="Набор")
+    def fill_summary_display(self, obj: Tournament) -> str:
+        """Компактный индикатор набора участников или команд относительно минимума и максимума."""
+        current = obj.get_current_fill_count()
+        min_req = obj.get_min_fill_required()
+        max_lim = obj.get_max_fill_limit()
+        unit = "пар" if obj.is_doubles() else "уч."
+        parts = [str(current)]
+        if max_lim:
+            parts = [f"{current}/{max_lim}"]
+        label = f"{parts[0]} {unit}"
+        if (
+            min_req
+            and current < min_req
+            and not obj.bracket_generated
+            and obj.status
+            not in (
+                TournamentStatus.CANCELLED,
+                TournamentStatus.COMPLETED,
+            )
+        ):
+            return str(
+                format_html(
+                    '<span class="tws-pill tws-pill--amber" title="Минимум для старта: {}">{} (мин. {})</span>',
+                    min_req,
+                    label,
+                    min_req,
+                )
+            )
+        return str(
+            format_html('<span class="tws-pill tws-pill--neutral">{}</span>', label)
+        )
+
+    @admin.display(description="Постоплата")
+    def postpayment_badge_display(self, obj: Tournament) -> str:
+        """Наглядный статус окна постоплаты в списке турниров."""
+        if not obj.allow_postpayment:
+            return str(mark_safe('<span style="color:#8c959f;">—</span>'))
+        if obj.postpayment_window_started_at is not None:
+            if obj.bracket_generated or obj.status in (
+                TournamentStatus.CANCELLED,
+                TournamentStatus.COMPLETED,
+            ):
+                return str(
+                    mark_safe('<span class="tws-pill tws-pill--green">Закрыто</span>')
+                )
+            progress = get_postpayment_progress(obj)
+            return str(
+                format_html(
+                    '<span class="tws-pill tws-pill--blue" title="Ожидают оплату: {}">Открыто ({}/{})</span>',
+                    progress["pending"],
+                    progress["paid"],
+                    progress["total"],
+                )
+            )
+        return str(
+            format_html(
+                '<span class="tws-pill tws-pill--neutral">Вкл. ({} ч)</span>',
+                obj.get_postpayment_deadline_hours(),
+            )
+        )
 
     def get_inlines(
         self, request: HttpRequest, obj: Tournament | None = None
@@ -1621,7 +2197,9 @@ class TournamentAdmin(TournamentGeoAdminMixin, admin.ModelAdmin):
         """
         qs = super().get_queryset(request)
         return order_with_cancelled_last(
-            qs.filter(club__isnull=True),
+            qs.filter(club__isnull=True)
+            .select_related("court")
+            .prefetch_related("allowed_categories", "participants", "teams"),
             "-start_date",
         )
 
@@ -1682,9 +2260,15 @@ class TournamentAdmin(TournamentGeoAdminMixin, admin.ModelAdmin):
         if not obj.allow_postpayment:
             return "Постоплата выключена."
         if obj.postpayment_window_started_at is None:
+            planned = obj.get_planned_postpayment_open_at()
+            planned_part = (
+                f" Плановый запуск: {timezone.localtime(planned).strftime('%d.%m.%Y %H:%M')}."
+                if planned is not None
+                else ""
+            )
             return (
-                f"Окно ещё не открыто. После дедлайна регистрации участникам "
-                f"будет дано {hours} ч на оплату."
+                f"Окно ещё не открыто.{planned_part} После открытия участникам "
+                f"будет дано {hours} ч на оплату (при условии набора минимума участников)."
             )
         started = timezone.localtime(obj.postpayment_window_started_at)
         ends_at = obj.get_postpayment_window_ends_at()
@@ -1745,12 +2329,13 @@ class TournamentAdmin(TournamentGeoAdminMixin, admin.ModelAdmin):
                     "allow_onsite_payment",
                     "postpayment_deadline_hours",
                     "postpayment_window_started_at",
+                    "postpayment_preopen_notified_at",
                     "postpayment_window_schedule_display",
                 ),
                 "description": (
                     "Сначала включите постоплату и задайте длительность окна в часах. "
-                    "Старт заполняется автоматически при открытии окна; ниже видно, "
-                    "до какого времени нужно оплатить."
+                    "Старт заполняется автоматически при открытии окна; за 2 часа до планового "
+                    "запуска админ получает напоминание в Telegram."
                 ),
             },
         ),
@@ -1950,16 +2535,19 @@ class TVDTournamentAdmin(TournamentGeoAdminMixin, admin.ModelAdmin):
         "min_fill_reached_notified_at",
         "completion_notified_at",
         "postpayment_window_started_at",
+        "postpayment_preopen_notified_at",
         "postpayment_window_schedule_display",
         "participant_payment_status_display",
         "onsite_payment_history_display",
     )
     actions = [
         settle_postpayment_fancoin_action,
+        cancel_postpayment_window_action,
         generate_tvd_groups_action,
         generate_tvd_playoffs_action,
         finalize_tvd_action,
         backfill_tvd_standings_action,
+        cancel_tournament_admin_action,
     ]
 
     fieldsets = (
@@ -2019,6 +2607,7 @@ class TVDTournamentAdmin(TournamentGeoAdminMixin, admin.ModelAdmin):
                     "allow_onsite_payment",
                     "postpayment_deadline_hours",
                     "postpayment_window_started_at",
+                    "postpayment_preopen_notified_at",
                     "postpayment_window_schedule_display",
                     "participant_payment_status_display",
                 ),
@@ -2575,6 +3164,7 @@ class MatchAdmin(admin.ModelAdmin):
     """Admin for Match model."""
 
     form = MatchAdminForm
+    change_list_template = "admin/tournaments/base_changelist.html"
     change_form_template = "admin/tournaments/match/change_form.html"
     list_display = (
         "match_type",
@@ -2868,6 +3458,8 @@ class MatchAdmin(admin.ModelAdmin):
 class HeadToHeadAdmin(admin.ModelAdmin):
     """Admin for HeadToHead model."""
 
+    change_list_template = "admin/tournaments/base_changelist.html"
+    change_form_template = "admin/tournaments/base_change_form.html"
     list_display = ("player1", "player1_wins", "player2_wins", "player2")
     raw_id_fields = ("player1", "player2")
 
@@ -2876,6 +3468,8 @@ class HeadToHeadAdmin(admin.ModelAdmin):
 class SeasonRatingAdmin(admin.ModelAdmin):
     """Admin for SeasonRating model."""
 
+    change_list_template = "admin/tournaments/base_changelist.html"
+    change_form_template = "admin/tournaments/base_change_form.html"
     list_display = ("player", "season", "category", "points", "rank")
     list_filter = ("season", "category")
     search_fields = ("player__user__first_name", "player__user__last_name")
@@ -2905,6 +3499,8 @@ class MatchResultProposalAdmin(admin.ModelAdmin):
     """Admin for match proposals. При смене статуса на «Подтверждено» результат автоматически применяется к матчу."""
 
     form = MatchResultProposalAdminForm
+    change_list_template = "admin/tournaments/base_changelist.html"
+    change_form_template = "admin/tournaments/base_change_form.html"
     list_display = ("match", "proposer", "result", "status", "created_at")
     list_filter = ("status", "result")
     search_fields = ("match__tournament__name", "proposer__user__email")
@@ -2942,6 +3538,8 @@ class MatchResultProposalAdmin(admin.ModelAdmin):
 class TournamentPlayerResultAdmin(admin.ModelAdmin):
     """Результаты игроков в турнире (раунд вылета или итоговое место)."""
 
+    change_list_template = "admin/tournaments/base_changelist.html"
+    change_form_template = "admin/tournaments/base_change_form.html"
     list_display = (
         "tournament",
         "player",
@@ -2950,12 +3548,23 @@ class TournamentPlayerResultAdmin(admin.ModelAdmin):
         "fan_points",
         "is_consolation",
     )
+    list_filter = ("tournament", "round_eliminated", "is_consolation")
+    search_fields = (
+        "tournament__name",
+        "player__user__first_name",
+        "player__user__last_name",
+        "player__user__email",
+    )
+    list_select_related = ("tournament", "player__user")
+    raw_id_fields = ("tournament", "player")
 
 
 @admin.register(TVDGroup)
 class TVDGroupAdmin(admin.ModelAdmin):
     """Группы турнира «Группы + плей-офф». Участников можно редактировать ниже."""
 
+    change_list_template = "admin/tournaments/base_changelist.html"
+    change_form_template = "admin/tournaments/base_change_form.html"
     list_display = ("tournament", "name", "order", "is_completed")
     list_filter = ("tournament", "is_completed")
     ordering = ("tournament", "order")
@@ -2967,6 +3576,8 @@ class TVDGroupAdmin(admin.ModelAdmin):
 class TVDGroupMemberAdmin(admin.ModelAdmin):
     """Участник группы (ручное редактирование мест и статистики)."""
 
+    change_list_template = "admin/tournaments/base_changelist.html"
+    change_form_template = "admin/tournaments/base_change_form.html"
     list_display = (
         "group",
         "player",
@@ -2984,43 +3595,219 @@ class TVDGroupMemberAdmin(admin.ModelAdmin):
 
 @admin.register(SeasonPoints)
 class SeasonPointsAdmin(admin.ModelAdmin):
-    """Админка для сезонных очков игроков."""
+    """Админка для сезонных очков игроков текущего сезона."""
 
+    change_list_template = "admin/tournaments/base_changelist.html"
+    change_form_template = "admin/tournaments/base_change_form.html"
     list_display = (
         "player",
+        "player_city_display",
         "current_season_points",
-        "season_name",
-        "season_year",
+        "season_badge_display",
+        "player_profile_link",
         "updated_at",
     )
-    list_filter = ("season_name", "season_year")
+    list_filter = ("season_name", "season_year", "player__city")
     search_fields = (
         "player__user__first_name",
         "player__user__last_name",
         "player__user__email",
     )
+    list_select_related = ("player__user",)
+    raw_id_fields = ("player",)
     readonly_fields = ("updated_at",)
     ordering = ("-current_season_points", "-season_year", "-season_name")
+
+    @admin.display(description="Город")
+    def player_city_display(self, obj: SeasonPoints) -> str:
+        """Показать город игрока."""
+        return obj.player.city or "—"
+
+    @admin.display(description="Сезон")
+    def season_badge_display(self, obj: SeasonPoints) -> str:
+        """Компактный бейдж текущего сезона."""
+        if not obj.season_name and not obj.season_year:
+            return "—"
+        return str(
+            format_html(
+                '<span class="tws-pill tws-pill--blue">{} {}</span>',
+                obj.season_name or "Сезон",
+                obj.season_year or "",
+            )
+        )
+
+    @admin.display(description="Профиль игрока")
+    def player_profile_link(self, obj: SeasonPoints) -> str:
+        """Прямой переход в карточку игрока."""
+        url = reverse("admin:users_player_change", args=[obj.player_id])
+        return str(format_html('<a href="{}">Профиль игрока →</a>', url))
 
 
 @admin.register(SeasonArchive)
 class SeasonArchiveAdmin(admin.ModelAdmin):
-    """Админка для архива результатов сезонов."""
+    """Зал славы (архив итоговых мест и очков завершённых сезонов)."""
 
+    change_list_template = "admin/tournaments/seasonarchive/change_list.html"
+    change_form_template = "admin/tournaments/base_change_form.html"
     list_display = (
+        "rank_medal_display",
+        "player_profile_display",
+        "player_city_display",
+        "sport",
+        "season_period_display",
+        "points_badge_display",
+        "archived_at",
+    )
+    list_display_links = None
+    list_filter = ("season_year", "season_name", "sport")
+    search_fields = (
+        "player__user__first_name",
+        "player__user__last_name",
+        "player__user__email",
+        "player__city",
+    )
+    list_select_related = ("player__user",)
+    readonly_fields = (
         "player",
+        "sport",
         "season_name",
         "season_year",
         "final_points",
         "final_rank",
         "archived_at",
     )
-    list_filter = ("season_name", "season_year", "final_rank")
-    search_fields = (
-        "player__user__first_name",
-        "player__user__last_name",
-        "player__user__email",
-    )
-    readonly_fields = ("archived_at",)
-    raw_id_fields = ("player",)
-    ordering = ("-season_year", "-season_name", "final_rank", "-final_points")
+    ordering = ("-season_year", "-season_name", "sport", "final_rank", "-final_points")
+    actions = None
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        """Архив сезонов формируется автоматически при закрытии сезона."""
+        return False
+
+    def has_change_permission(
+        self, request: HttpRequest, obj: SeasonArchive | None = None
+    ) -> bool:
+        """Запретить редактирование архивных итогов сезонов из админки."""
+        return False
+
+    @admin.display(description="Место", ordering="final_rank")
+    def rank_medal_display(self, obj: SeasonArchive) -> str:
+        """Отобразить итоговое место в виде медального бейджа."""
+        rank = obj.final_rank
+        if rank == 1:
+            return str(
+                mark_safe('<span class="tws-pill tws-pill--gold">1 место</span>')
+            )
+        if rank == 2:
+            return str(
+                mark_safe('<span class="tws-pill tws-pill--silver">2 место</span>')
+            )
+        if rank == 3:
+            return str(
+                mark_safe('<span class="tws-pill tws-pill--bronze">3 место</span>')
+            )
+        if rank:
+            return str(
+                format_html('<span class="tws-pill tws-pill--neutral">#{}</span>', rank)
+            )
+        return "—"
+
+    @admin.display(description="Игрок", ordering="player__user__last_name")
+    def player_profile_display(self, obj: SeasonArchive) -> str:
+        """Ссылка сразу в карточку игрока вместо растянутой сырой формы архивной записи."""
+        url = reverse("admin:users_player_change", args=[obj.player_id])
+        return str(
+            format_html(
+                '<a href="{}" style="font-weight:600;">{}</a>',
+                url,
+                str(obj.player),
+            )
+        )
+
+    @admin.display(description="Город", ordering="player__city")
+    def player_city_display(self, obj: SeasonArchive) -> str:
+        """Город игрока в архиве сезона."""
+        return obj.player.city or "—"
+
+    @admin.display(description="Сезон", ordering="-season_year")
+    def season_period_display(self, obj: SeasonArchive) -> str:
+        """Название и год завершённого сезона."""
+        return f"{obj.season_name} {obj.season_year}"
+
+    @admin.display(description="Очки сезона", ordering="-final_points")
+    def points_badge_display(self, obj: SeasonArchive) -> str:
+        """Набранные за сезон очки."""
+        return str(format_html("<strong>{}</strong> очк.", obj.final_points))
+
+    def changelist_view(
+        self,
+        request: HttpRequest,
+        extra_context: dict[str, Any] | None = None,
+    ) -> HttpResponse:
+        """Собрать карточки подиумов завершённых сезонов над таблицей Зала славы."""
+        selected_year = (request.GET.get("season_year") or "").strip()
+        selected_name = (request.GET.get("season_name") or "").strip()
+        selected_sport = (
+            request.GET.get("sport__exact") or request.GET.get("sport") or ""
+        ).strip()
+
+        base_url = reverse("admin:tournaments_seasonarchive_changelist")
+        sport_labels = dict(Sport.choices)
+
+        season_groups = list(
+            SeasonArchive.objects.values("season_year", "season_name", "sport")
+            .annotate(players_count=Count("id"))
+            .order_by("-season_year", "-season_name", "sport")[:12]
+        )
+        cards: list[dict[str, Any]] = []
+        for group in season_groups:
+            year = group["season_year"]
+            s_name = group["season_name"]
+            s_sport = group["sport"]
+            leaders_qs = (
+                SeasonArchive.objects.filter(
+                    season_year=year,
+                    season_name=s_name,
+                    sport=s_sport,
+                )
+                .select_related("player__user")
+                .order_by("final_rank", "-final_points")[:3]
+            )
+            podium = [
+                {
+                    "rank": leader.final_rank or idx,
+                    "player_name": str(leader.player),
+                    "points": leader.final_points,
+                }
+                for idx, leader in enumerate(leaders_qs, start=1)
+            ]
+            is_filtered = (
+                selected_year == str(year)
+                and selected_name == str(s_name)
+                and (not selected_sport or selected_sport == str(s_sport))
+            )
+            query = urlencode(
+                {
+                    "season_year": year,
+                    "season_name": s_name,
+                    "sport__exact": s_sport,
+                }
+            )
+            cards.append(
+                {
+                    "season_year": year,
+                    "season_name": s_name,
+                    "sport": s_sport,
+                    "sport_label": sport_labels.get(s_sport, s_sport),
+                    "players_count": group["players_count"],
+                    "podium": podium,
+                    "is_filtered": is_filtered,
+                    "filter_url": f"{base_url}?{query}",
+                }
+            )
+
+        context = dict(extra_context or {})
+        context["season_archive_cards"] = cards
+        context["has_active_season_filter"] = bool(
+            selected_year or selected_name or selected_sport
+        )
+        return super().changelist_view(request, extra_context=context)

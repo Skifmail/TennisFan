@@ -1,0 +1,31 @@
+<div class="tws-nav-wrap" role="navigation" aria-label="Разделы управления турнирами">
+    <div class="tws-nav-top">
+        <div class="tws-brand">
+            <span class="tws-brand-title">Турниры</span>
+            {% if pending_invoices > 0 %}
+            <span class="tws-pill tws-pill--red" title="Ожидают оплату по открытым окнам постоплаты">
+                Ждут постоплату: {{ pending_invoices }}
+            </span>
+            {% endif %}
+        </div>
+        <div class="tws-nav-quick">
+            {% if refunds_url %}
+            <a href="{{ refunds_url }}" class="tws-btn tws-btn--sm">Возвраты взносов</a>
+            {% endif %}
+            {% if add_tournament_url %}
+            <a href="{{ add_tournament_url }}" class="tws-btn tws-btn--sm tws-btn--primary">+ Создать турнир</a>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="tws-nav-tabs">
+        {% for tab in tabs %}
+        <a href="{{ tab.url }}" class="tws-tab{% if tab.is_current %} is-active{% endif %}" {% if tab.is_current %}aria-current="page"{% endif %}>
+            <span>{{ tab.label }}</span>
+            {% if tab.badge %}
+            <span class="tws-tab-badge{% if tab.badge_tone %} tws-tab-badge--{{ tab.badge_tone }}{% endif %}">{{ tab.badge }}</span>
+            {% endif %}
+        </a>
+        {% endfor %}
+    </div>
+</div>

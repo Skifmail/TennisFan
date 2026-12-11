@@ -1,0 +1,54 @@
+{% extends "admin/tournaments/base_changelist.html" %}
+{% load i18n %}
+
+{% block result_list %}
+<div class="tws-summary-strip">
+    <div class="tws-summary-text">
+        <strong>Зал славы (итоги завершённых сезонов)</strong> — архив финальных мест и очков игроков по окончании зимнего или летнего сезона. Данные формируются автоматически при закрытии сезона.
+    </div>
+    {% if has_active_season_filter %}
+    <a href="{% url 'admin:tournaments_seasonarchive_changelist' %}" class="tws-btn tws-btn--sm">Сбросить фильтр сезона</a>
+    {% endif %}
+</div>
+
+{% if season_archive_cards %}
+<section class="tws-seasons-grid" aria-label="Сводка по завершённым сезонам">
+    {% for card in season_archive_cards %}
+    <article class="tws-season-card{% if card.is_filtered %} tws-season-card--active{% endif %}">
+        <div class="tws-season-head">
+            <h2 class="tws-season-title">{{ card.season_name }} {{ card.season_year }} · {{ card.sport_label }}</h2>
+            <span class="tws-pill tws-pill--neutral">Игроков: {{ card.players_count }}</span>
+        </div>
+
+        <ul class="tws-podium-list">
+            {% for leader in card.podium %}
+            <li class="tws-podium-row">
+                <span class="tws-podium-player">
+                    {% if leader.rank == 1 %}
+                    <span class="tws-pill tws-pill--gold">1 место</span>
+                    {% elif leader.rank == 2 %}
+                    <span class="tws-pill tws-pill--silver">2 место</span>
+                    {% elif leader.rank == 3 %}
+                    <span class="tws-pill tws-pill--bronze">3 место</span>
+                    {% else %}
+                    <span class="tws-pill tws-pill--neutral">#{{ leader.rank }}</span>
+                    {% endif %}
+                    <span>{{ leader.player_name }}</span>
+                </span>
+                <span class="tws-podium-pts">{{ leader.points }} очк.</span>
+            </li>
+            {% endfor %}
+        </ul>
+
+        <div class="tws-actions-row">
+            <a href="{{ card.filter_url }}" class="tws-btn tws-btn--sm{% if card.is_filtered %} tws-btn--primary{% endif %}">
+                {% if card.is_filtered %}Выбран этот сезон{% else %}Показать таблицу сезона →{% endif %}
+            </a>
+        </div>
+    </article>
+    {% endfor %}
+</section>
+{% endif %}
+
+{{ block.super }}
+{% endblock %}

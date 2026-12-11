@@ -37,14 +37,28 @@ _SIDEBAR_MODEL_ORDER: dict[str, int] = {
 
 
 @register.filter
-def order_training_crm_models(app_dict: dict[str, Any]) -> list[dict[str, Any]]:
+def order_training_crm_models(
+    app_dict: dict[str, Any] | list[dict[str, Any]],
+) -> list[dict[str, Any]]:
     """Упорядочить пункты меню «CRM-тренировки» в логической последовательности CRM.
 
-    Для остальных приложений Django возвращает исходный список моделей без изменений.
+    Принимает как словарь приложения Django, так и уже подготовленный список моделей
+    (когда фильтр вызывается вторым в цепочке). Для остальных приложений возвращает
+    исходный список моделей без изменений.
     """
-    models_list = list(app_dict.get("models") or [])
-    if app_dict.get("app_label") != "training":
-        return models_list
+    if isinstance(app_dict, list):
+        models_list = list(app_dict)
+        if not any(
+            str(item.get("object_name") or "") in _SIDEBAR_MODEL_ORDER
+            for item in models_list
+        ):
+            return models_list
+        app_url = _training_hub_url()
+    else:
+        models_list = list(app_dict.get("models") or [])
+        if app_dict.get("app_label") != "training":
+            return models_list
+        app_url = str(app_dict.get("app_url") or "")
 
     sorted_models = sorted(
         models_list,
@@ -53,7 +67,6 @@ def order_training_crm_models(app_dict: dict[str, Any]) -> list[dict[str, Any]]:
             str(item.get("name") or ""),
         ),
     )
-    app_url = str(app_dict.get("app_url") or "")
     if app_url:
         hub_item: dict[str, Any] = {
             "name": "Сводка CRM",
@@ -63,6 +76,14 @@ def order_training_crm_models(app_dict: dict[str, Any]) -> list[dict[str, Any]]:
         }
         return [hub_item, *sorted_models]
     return sorted_models
+
+
+def _training_hub_url() -> str:
+    """URL сводки «CRM-тренировки» для списка моделей без контекста приложения."""
+    try:
+        return str(reverse("admin:app_list", kwargs={"app_label": "training"}))
+    except NoReverseMatch:
+        return "/admin/training/"
 
 
 def _safe_reverse(viewname: str) -> str:

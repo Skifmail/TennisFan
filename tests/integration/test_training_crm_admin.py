@@ -80,6 +80,85 @@ class TrainingCRMWorkspaceTests(TestCase):
         self.assertContains(response, "Заявки с сайта")
         self.assertContains(response, "Бесплатный режим")
 
+    def test_client_changelist_renders_compact_cards_and_keeps_sidebar_working(
+        self,
+    ) -> None:
+        """Список клиентов рендерится компактными карточками и не ломает сайдбар админки."""
+        TrainingCRMClient.objects.create(
+            full_name="Маргарита Егупова",
+            source=TrainingCRMClientSource.SITE,
+            source_details="Тренировки по теннису в Раменском",
+            status=TrainingCRMClientStatus.LEAD,
+            assigned_coach=self.coach,
+            phone="+79168100226",
+            city="Раменское, Жуковский, Люберцы",
+            skill_level="Новичок (1.5–2.4)",
+        )
+        url = reverse("admin:training_trainingcrmclient_changelist")
+        response = self.client.get(url, secure=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "tcrm-client-name")
+        self.assertContains(response, "Сайт TennisFan")
+        self.assertContains(response, "Сводка CRM")
+
+    def test_client_with_unparsed_phone_still_shows_number_in_changelist(
+        self,
+    ) -> None:
+        """Номер с лишней цифрой виден в списке, а не пропадает молча."""
+        TrainingCRMClient.objects.create(
+            full_name="Аделя",
+            phone="+792725290658",
+            source=TrainingCRMClientSource.OTHER,
+            source_details="Воскресенск корты",
+            status=TrainingCRMClientStatus.LEAD,
+        )
+        url = reverse("admin:training_trainingcrmclient_changelist")
+        response = self.client.get(url, secure=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "+792725290658")
+        self.assertContains(response, "tcrm-chip--invalid")
+        self.assertNotContains(response, "tel:+792725290658")
+
+    def test_client_phone_is_formatted_and_clickable_in_changelist(self) -> None:
+        """Корректный номер показан читаемо и со ссылкой tel:."""
+        TrainingCRMClient.objects.create(
+            full_name="Юлия Соколова",
+            phone="8 (916) 389-08-86",
+            source=TrainingCRMClientSource.SITE,
+            status=TrainingCRMClientStatus.LEAD,
+        )
+        url = reverse("admin:training_trainingcrmclient_changelist")
+        response = self.client.get(url, secure=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "+7 (916) 389-08-86")
+        self.assertContains(response, "tel:+79163890886")
+
+    def test_admin_warns_about_unparsed_phone_on_save(self) -> None:
+        """При сохранении номера с ошибкой админ подсказывает, что звонок недоступен."""
+        response = self.client.post(
+            reverse("admin:training_trainingcrmclient_add"),
+            {
+                "full_name": "Аделя",
+                "source": TrainingCRMClientSource.OTHER,
+                "status": TrainingCRMClientStatus.LEAD,
+                "phone": "+792725290658",
+                "sports": ["tennis"],
+            },
+            follow=True,
+            secure=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "номер не распознан")
+        self.assertTrue(
+            TrainingCRMClient.objects.filter(
+                full_name="Аделя", phone="+792725290658"
+            ).exists()
+        )
+
     def test_manual_off_platform_client_and_quick_session_and_contact_workflow(
         self,
     ) -> None:

@@ -19,6 +19,19 @@ def normalize_russian_phone(value: str | None) -> str | None:
     return f"+{digits}"
 
 
+def format_russian_phone(value: str | None) -> str | None:
+    """Привести российский номер к читаемому виду «+7 (999) 123-45-67».
+
+    Возвращает ``None``, если номер не удаётся распознать как российский:
+    вызывающий код сам решает, показать исходную строку или подсказку об ошибке.
+    """
+    phone = normalize_russian_phone(value)
+    if not phone:
+        return None
+    digits = phone[1:]
+    return f"+{digits[0]} ({digits[1:4]}) {digits[4:7]}-{digits[7:9]}-{digits[9:11]}"
+
+
 def build_whatsapp_url(value: str | None) -> str | None:
     """Возвращает ссылку wa.me для переданного номера телефона."""
     phone = normalize_russian_phone(value)

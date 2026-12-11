@@ -2,7 +2,8 @@
 
 .tcrm-root,
 .tcrm-nav-wrap,
-.tcrm-shell {
+.tcrm-shell,
+.model-trainingcrmclient #result_list {
     --tcrm-ease: cubic-bezier(0.23, 1, 0.32, 1);
     --tcrm-bg: var(--body-bg, #ffffff);
     --tcrm-bg-alt: var(--darkened-bg, #f8fafc);
@@ -805,6 +806,17 @@
     text-overflow: ellipsis;
 }
 
+.model-trainingcrmclient #result_list .tcrm-pill {
+    box-sizing: border-box;
+    max-width: 100%;
+    white-space: normal;
+    vertical-align: middle;
+}
+
+.model-trainingcrmclient #result_list .tcrm-pill--blue {
+    color: var(--link-fg);
+}
+
 /* Контакты: телефон одной строкой, мессенджеры — компактными чипами */
 .model-trainingcrmclient #result_list .field-contacts_col .tcrm-chip-row {
     gap: 0.25rem;
@@ -824,6 +836,16 @@
     padding: 0.2rem 0.5rem;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.01em;
+}
+
+.model-trainingcrmclient #result_list .field-contacts_col :is(a[href^="mailto:"], .tcrm-chip--invalid) {
+    box-sizing: border-box;
+    max-width: 100%;
+    white-space: normal;
+}
+
+.model-trainingcrmclient #result_list .tcrm-chip--invalid {
+    color: var(--tcrm-fg);
 }
 
 /* Статус и дата следующего касания не расползаются на полстроки */
@@ -850,8 +872,10 @@
     display: none;
 }
 
-.model-trainingcrmclient #result_list tbody tr:hover {
-    background: var(--tcrm-bg-alt, var(--darkened-bg));
+@media (hover: hover) {
+    .model-trainingcrmclient #result_list tbody tr:hover:where(:not(.selected, :has(.action-select:checked))) {
+        background: var(--tcrm-bg-alt);
+    }
 }
 
 /* Сводная полоса над списком занятий / клиентов */
@@ -941,13 +965,37 @@
 
 /* Карточный режим включается по реальной ширине таблицы, а не окна:
    на 1440–1600px с открытым сайдбаром и фильтрами таблица всё ещё тесная */
+.model-trainingcrmclient #changelist {
+    container-type: inline-size;
+    container-name: tcrm-client-list;
+}
+
 .model-trainingcrmclient #changelist-form {
     container-type: inline-size;
     container-name: tcrm-clients;
 }
 
+/* На планшете фильтры не должны сжимать карточки между двумя боковыми панелями. */
+@container tcrm-client-list (max-width: 650px) {
+    @media (min-width: 768px) {
+        .model-trainingcrmclient #changelist .changelist-form-container {
+            flex-direction: column;
+        }
+
+        .model-trainingcrmclient #changelist .changelist-form-container:has(#changelist-filter) > div {
+            width: 100%;
+            max-width: 100%;
+        }
+
+        .model-trainingcrmclient #changelist #changelist-filter {
+            flex-basis: auto;
+            width: 100%;
+            margin: 1.25rem 0 0;
+        }
+    }
+}
+
 @container tcrm-clients (max-width: 1040px) {
-    /* Карточный вид базы клиентов: ровные блоки вместо сжатой таблицы */
     .model-trainingcrmclient #changelist-form .results {
         overflow: visible;
     }
@@ -966,197 +1014,258 @@
         clip-path: inset(50%);
     }
 
-    .model-trainingcrmclient #result_list tbody tr {
+    /* Настройки контакта справа, данные клиента собраны в двух строках. */
+    .model-trainingcrmclient #result_list tbody tr:where(:not(.row-form-errors)) {
         display: grid;
-        grid-template-columns: 28px repeat(2, minmax(0, 1fr));
-        gap: 0.45rem 1rem;
-        margin: 0 0 0.75rem;
-        padding: 0.8rem 0.95rem;
-        border: 1px solid var(--border-color);
+        grid-template-columns: 24px minmax(0, 1.35fr) minmax(0, 1fr) minmax(11.25rem, 1.05fr) minmax(11.5rem, 1.2fr);
+        grid-template-areas:
+            "pick client   client status reminder"
+            ".    contacts source coach  sessions";
+        reading-flow: grid-rows;
+        align-items: start;
+        gap: 0.5rem 0.65rem;
+        margin: 0 0 0.6rem;
+        padding: 0.65rem 0.8rem;
+        border: 1px solid var(--tcrm-border);
         border-radius: 10px;
-        background: var(--body-bg);
+        background: var(--tcrm-bg);
     }
 
-    .model-trainingcrmclient #result_list tbody td,
-    .model-trainingcrmclient #result_list tbody th {
-        display: flex;
-        flex-direction: column;
-        gap: 0.15rem;
+    .model-trainingcrmclient #result_list tbody tr:focus-within {
+        border-color: var(--tcrm-accent);
+    }
+
+    @media (hover: hover) {
+        .model-trainingcrmclient #result_list tbody tr:hover {
+            border-color: var(--tcrm-accent);
+        }
+    }
+
+    /* [class] также перекрывает ширины и nowrap отдельных колонок в таблице. */
+    .model-trainingcrmclient #result_list tbody :is(td, th)[class] {
+        display: block;
         width: auto;
+        min-width: 0;
         padding: 0;
         border: 0;
-        white-space: normal;
-        min-width: 0;
-    }
-
-    /* Сбрасываем процентные ширины табличного режима */
-    .model-trainingcrmclient #result_list .action-checkbox,
-    .model-trainingcrmclient #result_list .action-checkbox-column,
-    .model-trainingcrmclient #result_list .field-client_card_col,
-    .model-trainingcrmclient #result_list .field-contacts_col,
-    .model-trainingcrmclient #result_list .field-source_badge_col,
-    .model-trainingcrmclient #result_list .field-assigned_coach,
-    .model-trainingcrmclient #result_list .field-sessions_summary_col,
-    .model-trainingcrmclient #result_list .field-status,
-    .model-trainingcrmclient #result_list .field-next_contact_date {
-        width: auto;
-    }
-
-    .model-trainingcrmclient #result_list .tcrm-source-cell {
-        align-items: stretch;
-        width: 100%;
-    }
-
-    .model-trainingcrmclient #result_list tbody td .tcrm-pill,
-    .model-trainingcrmclient #result_list tbody td .tcrm-chip {
-        align-self: flex-start;
-    }
-
-    .model-trainingcrmclient #result_list tbody td.action-checkbox {
-        grid-column: 1;
-        grid-row: 1 / span 2;
-        align-items: flex-start;
-        justify-content: flex-start;
-        padding-top: 0.1rem;
-    }
-
-    .model-trainingcrmclient #result_list tbody th.field-client_card_col {
-        grid-column: 2 / -1;
-        grid-row: 1;
-    }
-
-    .model-trainingcrmclient #result_list tbody td.field-contacts_col {
-        grid-column: 2;
-        grid-row: 2;
-    }
-
-    .model-trainingcrmclient #result_list tbody td.field-source_badge_col {
-        grid-column: 3;
-        grid-row: 2;
-    }
-
-    .model-trainingcrmclient #result_list tbody td.field-assigned_coach {
-        grid-column: 2;
-        grid-row: 3;
-    }
-
-    .model-trainingcrmclient #result_list tbody td.field-sessions_summary_col {
-        grid-column: 3;
-        grid-row: 3;
-    }
-
-    .model-trainingcrmclient #result_list tbody td.field-status {
-        grid-column: 2;
-        grid-row: 4;
-    }
-
-    .model-trainingcrmclient #result_list tbody td.field-next_contact_date {
-        grid-column: 3;
-        grid-row: 4;
-    }
-
-    /* Подписи полей, чтобы карточка читалась без шапки таблицы */
-    .model-trainingcrmclient #result_list tbody td.field-contacts_col::before,
-    .model-trainingcrmclient #result_list tbody td.field-source_badge_col::before,
-    .model-trainingcrmclient #result_list tbody td.field-assigned_coach::before,
-    .model-trainingcrmclient #result_list tbody td.field-sessions_summary_col::before,
-    .model-trainingcrmclient #result_list tbody td.field-status::before,
-    .model-trainingcrmclient #result_list tbody td.field-next_contact_date::before {
-        font-size: 0.7rem;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.03em;
-        color: var(--body-quiet-color, #656d76);
-    }
-
-    .model-trainingcrmclient #result_list tbody td.field-contacts_col::before {
-        content: "Связаться";
-    }
-
-    .model-trainingcrmclient #result_list tbody td.field-source_badge_col::before {
-        content: "Площадка";
-    }
-
-    .model-trainingcrmclient #result_list tbody td.field-assigned_coach::before {
-        content: "Тренер";
-    }
-
-    .model-trainingcrmclient #result_list tbody td.field-sessions_summary_col::before {
-        content: "Тренировки";
-    }
-
-    .model-trainingcrmclient #result_list tbody td.field-status::before {
-        content: "Статус";
-    }
-
-    .model-trainingcrmclient #result_list tbody td.field-next_contact_date::before {
-        content: "Напомнить";
-    }
-
-    .model-trainingcrmclient #result_list .field-status select {
-        width: 100%;
-        max-width: 16rem;
-        min-height: 36px;
-    }
-
-    .model-trainingcrmclient #result_list .field-next_contact_date .vDateField {
-        width: 12rem;
-        max-width: 100%;
-        min-height: 36px;
-    }
-
-    /* В карточке имя и метаданные могут переноситься */
-    .model-trainingcrmclient #result_list tbody th.field-client_card_col .tcrm-client-name,
-    .model-trainingcrmclient #result_list tbody th.field-client_card_col .tcrm-client-meta,
-    .model-trainingcrmclient #result_list .tcrm-source-details {
         overflow: visible;
         white-space: normal;
         overflow-wrap: anywhere;
-        text-overflow: clip;
+    }
+
+    .model-trainingcrmclient #result_list tbody td.action-checkbox {
+        grid-area: pick;
+        align-self: start;
+        padding-top: 0.2rem;
+    }
+
+    .model-trainingcrmclient #result_list tbody .field-client_card_col {
+        grid-area: client;
+    }
+
+    .model-trainingcrmclient #result_list tbody .field-contacts_col {
+        grid-area: contacts;
+    }
+
+    .model-trainingcrmclient #result_list tbody .field-contacts_col:not(:has(a, .tcrm-chip)) {
+        --tcrm-card-label: "Контакты";
+    }
+
+    .model-trainingcrmclient #result_list tbody .field-source_badge_col {
+        grid-area: source;
+    }
+
+    .model-trainingcrmclient #result_list tbody .field-assigned_coach {
+        grid-area: coach;
+        --tcrm-card-label: "Тренер";
+    }
+
+    .model-trainingcrmclient #result_list tbody .field-sessions_summary_col {
+        grid-area: sessions;
+    }
+
+    .model-trainingcrmclient #result_list tbody .field-sessions_summary_col:not(:has(.tcrm-pill)) {
+        --tcrm-card-label: "Тренировки";
+    }
+
+    .model-trainingcrmclient #result_list tbody .field-status {
+        grid-area: status;
+        --tcrm-card-label: "Статус";
+    }
+
+    .model-trainingcrmclient #result_list tbody .field-next_contact_date {
+        grid-area: reminder;
+        --tcrm-card-label: "Напомнить";
+    }
+
+    .model-trainingcrmclient #result_list tbody :is(td, th)::before {
+        content: var(--tcrm-card-label, none);
+        display: inline-block;
+        margin-inline-end: 0.4rem;
+        color: var(--tcrm-muted);
+        font-size: 0.68rem;
+        font-weight: 600;
+        line-height: 1.35;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        white-space: nowrap;
+    }
+
+    /* Город переносится отдельно от имени, если они не помещаются вместе. */
+    .model-trainingcrmclient #result_list .tcrm-client-cell {
+        flex-flow: row wrap;
+        align-items: baseline;
+        gap: 0.05rem 0.5rem;
+    }
+
+    .model-trainingcrmclient #result_list .field-client_card_col :is(.tcrm-client-name, .tcrm-client-meta) {
+        min-width: 0;
+        overflow: visible;
+        white-space: normal;
+    }
+
+    .model-trainingcrmclient #result_list .field-client_card_col .tcrm-client-name {
+        font-size: 0.94rem;
+    }
+
+    .model-trainingcrmclient #result_list .tcrm-source-cell {
+        display: inline;
+    }
+
+    .model-trainingcrmclient #result_list .tcrm-source-details {
+        display: inline;
+        margin-inline-start: 0.35rem;
+        overflow: visible;
+        white-space: normal;
+    }
+
+    .model-trainingcrmclient #result_list tbody td.field-contacts_col {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.2rem 0.25rem;
+    }
+
+    /* Телефон и мессенджеры переносятся по отдельности, а не всем блоком. */
+    .model-trainingcrmclient #result_list .field-contacts_col .tcrm-chip-row {
+        display: contents;
+    }
+
+    .model-trainingcrmclient #result_list .field-contacts_col :is(.tcrm-btn--sm, .tcrm-chip) {
+        box-sizing: border-box;
+        max-width: 100%;
+        white-space: normal;
+    }
+
+    .model-trainingcrmclient #result_list tbody td:is(.field-status, .field-next_contact_date) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        align-items: center;
+        gap: 0.2rem 0.5rem;
+    }
+
+    .model-trainingcrmclient #result_list .field-next_contact_date .date {
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+    }
+
+    .model-trainingcrmclient #result_list .field-next_contact_date .vDateField {
+        box-sizing: border-box;
+        flex: 1 1 6rem;
+        min-width: 0;
+        width: auto;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .model-trainingcrmclient #result_list .field-next_contact_date .datetimeshortcuts {
+        flex: none;
+    }
+
+    .model-trainingcrmclient #result_list tbody :is(.field-status, .field-next_contact_date) .errorlist {
+        grid-column: 1 / -1;
+        padding-inline-start: 0;
+    }
+}
+
+@container tcrm-clients (max-width: 740px) {
+    /* На узком ноутбуке нужны более широкие поля, а не четыре тесные колонки. */
+    .model-trainingcrmclient #result_list tbody tr:where(:not(.row-form-errors)) {
+        grid-template-columns: 24px repeat(4, minmax(0, 1fr));
+        grid-template-areas:
+            "pick     client   client   coach    sessions"
+            "contacts contacts contacts source   source"
+            "status   status   status   reminder reminder";
+    }
+
+    .model-trainingcrmclient #result_list tbody .field-source_badge_col {
+        --tcrm-card-label: "Площадка";
+    }
+
+    .model-trainingcrmclient #result_list tbody td:is(.field-status, .field-next_contact_date) {
+        grid-template-columns: 5rem minmax(0, 1fr);
+    }
+
+    .model-trainingcrmclient #result_list tbody td:is(.field-status, .field-next_contact_date)::before {
+        margin-inline-end: 0;
+    }
+
+    .model-trainingcrmclient #result_list tbody .field-sessions_summary_col {
+        text-align: end;
     }
 }
 
 @container tcrm-clients (max-width: 620px) {
-    /* На телефоне карточка клиента складывается в один столбец */
-    .model-trainingcrmclient #result_list tbody tr {
-        grid-template-columns: 28px minmax(0, 1fr);
-        gap: 0.4rem 0.7rem;
-        padding: 0.75rem 0.8rem;
-    }
-
-    .model-trainingcrmclient #result_list tbody th.field-client_card_col {
-        grid-column: 2;
-        grid-row: 1;
-    }
-
-    .model-trainingcrmclient #result_list tbody td.field-contacts_col {
-        grid-column: 1 / -1;
-        grid-row: 2;
-    }
-
-    .model-trainingcrmclient #result_list tbody td.field-source_badge_col {
-        grid-column: 1 / -1;
-        grid-row: 3;
-    }
-
-    .model-trainingcrmclient #result_list tbody td.field-assigned_coach {
-        grid-column: 1 / -1;
-        grid-row: 4;
-    }
-
-    .model-trainingcrmclient #result_list tbody td.field-sessions_summary_col {
-        grid-column: 1 / -1;
-        grid-row: 5;
+    /* Отступ под чекбокс нужен только в шапке, тренер и занятия делят одну строку. */
+    .model-trainingcrmclient #result_list tbody tr:where(:not(.row-form-errors)) {
+        grid-template-columns: 24px minmax(0, 1fr) minmax(0, 7.75rem);
+        grid-template-areas:
+            "pick     client   client"
+            "contacts contacts contacts"
+            "source   source   source"
+            "coach    coach    sessions"
+            "status   status   status"
+            "reminder reminder reminder";
+        gap: 0.4rem 0.55rem;
+        align-items: center;
     }
 
     .model-trainingcrmclient #result_list tbody td.field-status {
-        grid-column: 1 / -1;
-        grid-row: 6;
+        padding-top: 0.5rem;
+        border-top: 1px solid var(--tcrm-hairline);
     }
 
-    .model-trainingcrmclient #result_list tbody td.field-next_contact_date {
-        grid-column: 1 / -1;
-        grid-row: 7;
+    @media (pointer: coarse) {
+        .model-trainingcrmclient #result_list .field-contacts_col .tcrm-btn--sm {
+            min-width: 36px;
+            min-height: 40px;
+        }
+
+        .model-trainingcrmclient #result_list :is(.field-status select, .field-next_contact_date .vDateField) {
+            min-height: 40px;
+            font-size: 16px;
+        }
+
+        .model-trainingcrmclient #result_list .field-next_contact_date .datetimeshortcuts button {
+            min-width: 32px;
+            min-height: 32px;
+        }
+
+        .model-trainingcrmclient #result_list .field-next_contact_date .datetimeshortcuts a {
+            display: inline-flex;
+            align-items: center;
+            min-height: 32px;
+        }
+    }
+}
+
+@container tcrm-clients (max-width: 320px) {
+    /* На самых узких экранах сохраняем ширину под статус целиком и календарь. */
+    .model-trainingcrmclient #result_list tbody td:is(.field-status, .field-next_contact_date) {
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 

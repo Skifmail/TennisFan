@@ -8,6 +8,10 @@
         if (!el) return;
         if (!el.value || !el.value.trim()) {
             el.value = value;
+            /* Дать маске телефона переформатировать подставленное значение */
+            if (fieldId === "id_phone" || fieldId === "id_whatsapp") {
+                el.dispatchEvent(new Event("input", { bubbles: true }));
+            }
         }
     }
 

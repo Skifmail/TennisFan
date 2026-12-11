@@ -271,6 +271,12 @@
     color: #b45309;
 }
 
+/* Живая подсказка маски: номер недобран или в нём лишние цифры */
+.app-training .js-phone-ru:invalid {
+    border-color: #d97706;
+    box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.4);
+}
+
 .tcrm-btn--primary,
 #content a.tcrm-btn--primary:link,
 #content a.tcrm-btn--primary:visited,

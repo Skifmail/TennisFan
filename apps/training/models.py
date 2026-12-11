@@ -907,14 +907,6 @@ class TrainingCRMClient(models.Model):
         return format_russian_phone(raw) or raw
 
     @property
-    def phone_is_valid(self) -> bool:
-        """Похож ли сохранённый телефон на российский номер."""
-        return (
-            bool(self.effective_phone)
-            and normalize_russian_phone(self.effective_phone) is not None
-        )
-
-    @property
     def whatsapp_url(self) -> str | None:
         """Ссылка на чат WhatsApp клиента."""
         raw = (self.whatsapp or self.phone or "").strip()

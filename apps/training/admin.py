@@ -439,13 +439,6 @@ class TrainingCRMClientAdmin(admin.ModelAdmin):
         if not change and obj.created_by_id is None and request.user.is_authenticated:
             obj.created_by = request.user
         super().save_model(request, obj, form, change)
-        if obj.effective_phone and not obj.phone_is_valid:
-            messages.warning(
-                request,
-                f"Телефон «{obj.effective_phone}» сохранён как есть: номер не "
-                "распознан, поэтому кнопка звонка в списке не появится. "
-                "Проверьте количество цифр — 10 без кода страны или 11 с 7/8.",
-            )
         raw_enr_id = request.GET.get("from_enrollment", "")
         if raw_enr_id.isdigit():
             TrainingEnrollment.objects.filter(

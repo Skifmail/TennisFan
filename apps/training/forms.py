@@ -7,7 +7,7 @@ from typing import Any
 
 from django import forms
 
-from apps.core.contact_utils import normalize_max_contact
+from apps.core.contact_utils import normalize_max_contact, normalize_russian_phone
 from apps.core.sports import (
     Sport,
     sport_codes_from_venue,
@@ -24,7 +24,12 @@ from .models import (
     TrainingCRMClient,
     TrainingEnrollment,
 )
-from .widgets import MultiCheckboxWidget, SportCheckboxSelectMultiple, TypePricesWidget
+from .widgets import (
+    MultiCheckboxWidget,
+    RussianPhoneInput,
+    SportCheckboxSelectMultiple,
+    TypePricesWidget,
+)
 
 
 class TrainingEnrollmentForm(forms.ModelForm):
@@ -745,6 +750,23 @@ class TrainingCRMClientAdminForm(VenueSportCheckboxesMixin, forms.ModelForm):
 
     sports = sports_form_field()
 
+    phone = forms.CharField(
+        label="Телефон",
+        required=False,
+        max_length=30,
+        widget=RussianPhoneInput(),
+        help_text=(
+            "Вводите 10 цифр номера — код страны +7 подставится сам. "
+            "Скобки, пробелы и дефисы маска расставит автоматически."
+        ),
+    )
+    whatsapp = forms.CharField(
+        label="WhatsApp",
+        required=False,
+        max_length=30,
+        widget=RussianPhoneInput(),
+    )
+
     class Meta:
         model = TrainingCRMClient
         exclude = ("sport",)
@@ -757,6 +779,32 @@ class TrainingCRMClientAdminForm(VenueSportCheckboxesMixin, forms.ModelForm):
     def clean_max_contact(self) -> str:
         """Нормализует контакт MAX как ссылку или номер телефона."""
         return normalize_max_contact(self.cleaned_data.get("max_contact"))
+
+    def _clean_phone_field(self, field_name: str) -> str:
+        """Проверить российский номер и привести его к формату +7XXXXXXXXXX."""
+        raw = str(self.cleaned_data.get(field_name) or "").strip()
+        if not raw:
+            return ""
+        normalized = normalize_russian_phone(raw)
+        if normalized:
+            return normalized
+        # Уже сохранённый неверный номер разрешаем оставить как есть, чтобы
+        # можно было отредактировать остальные поля карточки.
+        original = str(getattr(self.instance, field_name, "") or "").strip()
+        if self.instance.pk and raw == original:
+            return raw
+        raise forms.ValidationError(
+            "Введите российский номер: 10 цифр без кода страны или 11 цифр, "
+            "начиная с 7 или 8."
+        )
+
+    def clean_phone(self) -> str:
+        """Телефон клиента в едином формате для звонка в один клик."""
+        return self._clean_phone_field("phone")
+
+    def clean_whatsapp(self) -> str:
+        """Телефон для WhatsApp в едином формате."""
+        return self._clean_phone_field("whatsapp")
 
     def clean(self) -> dict[str, Any]:
         """Подставить недостающие поля из привязанного игрока и проверить имя."""

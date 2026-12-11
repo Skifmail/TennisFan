@@ -1,4 +1,4 @@
-{% load i18n static training_crm_tags %}
+{% load i18n static training_crm_tags tournaments_admin_tags %}
 <link rel="stylesheet" href="{% static 'admin/css/custom_nav_sidebar.css' %}">
 <script src="{% static 'admin/js/custom_nav_sidebar.js' %}" defer></script>
 
@@ -45,21 +45,41 @@
           data-admin-nav-panel
         >
           <ul class="admin-nav-accordion__models">
-            {% for model in app|order_training_crm_models %}
-            <li class="admin-nav-accordion__item{% if model.is_hub %}{% if request.path == model.admin_url %} admin-nav-accordion__item--current{% endif %}{% elif model.admin_url in request.path|urlencode or model.admin_url == chat_parent_admin_url %} admin-nav-accordion__item--current{% endif %}">
-              {% if model.admin_url %}
-              <a
-                href="{{ model.admin_url }}"
-                class="admin-nav-accordion__item-link"
-                {% if model.is_hub %}{% if request.path == model.admin_url %}aria-current="page"{% endif %}{% elif model.admin_url in request.path|urlencode or model.admin_url == chat_parent_admin_url %}aria-current="page"{% endif %}
-              >
-                {{ model.name }}
-              </a>
-              {% else %}
-              <span class="admin-nav-accordion__item-link">{{ model.name }}</span>
-              {% endif %}
-            </li>
-            {% endfor %}
+            {% if app.app_label == "tournaments" %}
+              {% with sidebar_models=app|order_tournaments_models %}
+                {% for model in sidebar_models %}
+                <li class="admin-nav-accordion__item{% if model.is_hub %}{% if request.path == model.admin_url %} admin-nav-accordion__item--current{% endif %}{% elif model.admin_url in request.path|urlencode or model.admin_url == chat_parent_admin_url %} admin-nav-accordion__item--current{% endif %}">
+                  {% if model.admin_url %}
+                  <a
+                    href="{{ model.admin_url }}"
+                    class="admin-nav-accordion__item-link"
+                    {% if model.is_hub %}{% if request.path == model.admin_url %}aria-current="page"{% endif %}{% elif model.admin_url in request.path|urlencode or model.admin_url == chat_parent_admin_url %}aria-current="page"{% endif %}
+                  >
+                    {{ model.name }}
+                  </a>
+                  {% else %}
+                  <span class="admin-nav-accordion__item-link">{{ model.name }}</span>
+                  {% endif %}
+                </li>
+                {% endfor %}
+              {% endwith %}
+            {% else %}
+              {% for model in app|order_training_crm_models %}
+              <li class="admin-nav-accordion__item{% if model.is_hub %}{% if request.path == model.admin_url %} admin-nav-accordion__item--current{% endif %}{% elif model.admin_url in request.path|urlencode or model.admin_url == chat_parent_admin_url %} admin-nav-accordion__item--current{% endif %}">
+                {% if model.admin_url %}
+                <a
+                  href="{{ model.admin_url }}"
+                  class="admin-nav-accordion__item-link"
+                  {% if model.is_hub %}{% if request.path == model.admin_url %}aria-current="page"{% endif %}{% elif model.admin_url in request.path|urlencode or model.admin_url == chat_parent_admin_url %}aria-current="page"{% endif %}
+                >
+                  {{ model.name }}
+                </a>
+                {% else %}
+                <span class="admin-nav-accordion__item-link">{{ model.name }}</span>
+                {% endif %}
+              </li>
+              {% endfor %}
+            {% endif %}
           </ul>
         </div>
       </section>

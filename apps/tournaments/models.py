@@ -318,6 +318,15 @@ class Tournament(CompressImageFieldsMixin, models.Model):
             "но у однодневного турнира не позже объявленного старта игры."
         ),
     )
+    postpayment_preopen_notified_at = models.DateTimeField(
+        "Когда отправлено напоминание перед запуском постоплаты",
+        null=True,
+        blank=True,
+        help_text=(
+            "Заполняется автоматически при отправке предварительного напоминания "
+            "администратору за 2 часа до планового запуска окна постоплаты."
+        ),
+    )
 
     gender = models.CharField(
         "Категория по полу",
@@ -731,6 +740,53 @@ class Tournament(CompressImageFieldsMixin, models.Model):
             return 0
         return int(max(0, self.max_participants - self.participants.count()))
 
+    def get_current_fill_count(self) -> int:
+        """Вернуть текущее количество зарегистрированных участников или полных пар."""
+        if self.is_doubles():
+            return self.full_teams_count()
+        return int(self.participants.count())
+
+    def get_min_fill_required(self) -> int | None:
+        """Вернуть минимальный порог набора (участников или пар), если задан."""
+        val = self.min_teams if self.is_doubles() else self.min_participants
+        return int(val) if val is not None else None
+
+    def get_max_fill_limit(self) -> int | None:
+        """Вернуть максимальный лимит набора (участников или пар), если задан."""
+        val = self.max_teams if self.is_doubles() else self.max_participants
+        return int(val) if val is not None else None
+
+    def has_minimum_participants(self) -> bool:
+        """Проверить, достигнут ли минимальный состав для запуска или постоплаты."""
+        min_required = self.get_min_fill_required()
+        if not min_required:
+            return True
+        return self.get_current_fill_count() >= min_required
+
+    def get_planned_postpayment_open_at(self) -> datetime | None:
+        """Вернуть плановый момент автозапуска окна постоплаты.
+
+        Если заданы ``start_date`` и ``start_time``, cron открывает окно за
+        ``postpayment_deadline_hours`` до начала игры; иначе — после
+        ``registration_deadline`` (если он указан и не включён ``start_after_fill``).
+        """
+        if not self.allow_postpayment:
+            return None
+        start_at = self.get_start_datetime()
+        reg_deadline: datetime | None = self.registration_deadline
+        if start_at is not None:
+            open_at = start_at - timedelta(hours=self.get_postpayment_deadline_hours())
+            if (
+                not self.start_after_fill
+                and reg_deadline is not None
+                and reg_deadline < open_at
+            ):
+                return reg_deadline
+            return open_at
+        if not self.start_after_fill and reg_deadline is not None:
+            return reg_deadline
+        return None
+
     def get_postpayment_deadline_hours(self) -> int:
         """Вернуть длительность окна постоплаты в часах.
 
@@ -987,6 +1043,26 @@ class Tournament(CompressImageFieldsMixin, models.Model):
         if self.registration_deadline and self.insufficient_participants_notified_at:
             if self.registration_deadline > timezone.now():
                 self.insufficient_participants_notified_at = None
+                if fields is not None:
+                    fields.add("insufficient_participants_notified_at")
+        if self.postpayment_preopen_notified_at and (
+            fields is None
+            or fields
+            & {
+                "start_date",
+                "start_time",
+                "registration_deadline",
+                "postpayment_deadline_hours",
+                "allow_postpayment",
+            }
+        ):
+            planned_open = self.get_planned_postpayment_open_at()
+            if planned_open is None or planned_open > timezone.now() + timedelta(
+                hours=2
+            ):
+                self.postpayment_preopen_notified_at = None
+                if fields is not None:
+                    fields.add("postpayment_preopen_notified_at")
         # Частичное сохранение не должно тянуть за собой географию: вызывающий
         # перечислил поля осознанно, а запрос к справочнику здесь был бы лишним.
         if fields is None:

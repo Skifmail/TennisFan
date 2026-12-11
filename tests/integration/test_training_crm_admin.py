@@ -136,8 +136,8 @@ class TrainingCRMWorkspaceTests(TestCase):
         self.assertContains(response, "+7 (916) 389-08-86")
         self.assertContains(response, "tel:+79163890886")
 
-    def test_admin_warns_about_unparsed_phone_on_save(self) -> None:
-        """При сохранении номера с ошибкой админ подсказывает, что звонок недоступен."""
+    def test_admin_rejects_phone_with_extra_digits(self) -> None:
+        """Номер с лишними цифрами не сохраняется — форма показывает ошибку."""
         response = self.client.post(
             reverse("admin:training_trainingcrmclient_add"),
             {
@@ -147,17 +147,31 @@ class TrainingCRMWorkspaceTests(TestCase):
                 "phone": "+792725290658",
                 "sports": ["tennis"],
             },
-            follow=True,
             secure=True,
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "номер не распознан")
-        self.assertTrue(
-            TrainingCRMClient.objects.filter(
-                full_name="Аделя", phone="+792725290658"
-            ).exists()
+        self.assertContains(response, "10 цифр без кода страны")
+        self.assertFalse(TrainingCRMClient.objects.filter(full_name="Аделя").exists())
+
+    def test_admin_normalizes_valid_phone_on_save(self) -> None:
+        """Корректный номер сохраняется в едином формате +7XXXXXXXXXX."""
+        response = self.client.post(
+            reverse("admin:training_trainingcrmclient_add"),
+            {
+                "full_name": "Юлия Соколова",
+                "source": TrainingCRMClientSource.SITE,
+                "status": TrainingCRMClientStatus.LEAD,
+                "phone": "+7 (916) 389-08-86",
+                "sports": ["tennis"],
+            },
+            secure=True,
         )
+
+        self.assertEqual(response.status_code, 302)
+        crm_client = TrainingCRMClient.objects.get(full_name="Юлия Соколова")
+        self.assertEqual(crm_client.phone, "+79163890886")
+        self.assertEqual(crm_client.phone_url, "tel:+79163890886")
 
     def test_manual_off_platform_client_and_quick_session_and_contact_workflow(
         self,

@@ -249,23 +249,8 @@ def check_and_generate_past_deadline_brackets() -> int:
         # Открытое окно обрабатывает финализатор постоплаты, а не повторный cron.
         if t.postpayment_window_started_at is not None:
             continue
-        if t.allow_postpayment:
-            pending_users = get_pending_postpayment_users(t)
-            if pending_users:
-                try:
-                    open_postpayment_window(t)
-                except PostpaymentWindowError as exc:
-                    postpayment_log.warning(
-                        "Не открыто окно постоплаты турнира {}: {}", t.pk, exc
-                    )
-                    continue
-                logger.info(
-                    "Opened postpayment window for %s with %s pending users",
-                    t.slug,
-                    len(pending_users),
-                )
-                continue
-        # Проверка минимального количества участников/команд
+        # Проверка минимального количества участников/команд ПЕРЕД запуском окна постоплаты,
+        # чтобы не рассылать счета на оплату участникам в турнире с недобором.
         min_required = t.min_teams if t.is_doubles() else t.min_participants
         if min_required is not None:
             count = t.full_teams_count() if t.is_doubles() else t.participants.count()
@@ -349,6 +334,23 @@ def check_and_generate_past_deadline_brackets() -> int:
                         count,
                         min_required,
                     )
+                continue
+
+        if t.allow_postpayment:
+            pending_users = get_pending_postpayment_users(t)
+            if pending_users:
+                try:
+                    open_postpayment_window(t)
+                except PostpaymentWindowError as exc:
+                    postpayment_log.warning(
+                        "Не открыто окно постоплаты турнира {}: {}", t.pk, exc
+                    )
+                    continue
+                logger.info(
+                    "Opened postpayment window for %s with %s pending users",
+                    t.slug,
+                    len(pending_users),
+                )
                 continue
 
         if t.format == "single_elimination":

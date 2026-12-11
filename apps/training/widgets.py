@@ -222,3 +222,25 @@ class SportCheckboxSelectMultiple(forms.CheckboxSelectMultiple):
         )
         option["attrs"]["class"] = "form-checkbox"
         return option
+
+
+class RussianPhoneInput(forms.TextInput):
+    """Поле телефона с маской +7 (999) 123-45-67.
+
+    Код страны подставляется автоматически, ввести можно только 10 цифр
+    национального номера — за этим следит скрипт ``admin_phone_mask.js``.
+    """
+
+    class Media:
+        js = ("js/admin_phone_mask.js",)
+
+    def __init__(self, attrs: dict[str, str] | None = None) -> None:
+        base_attrs = {
+            "class": "vTextField js-phone-ru",
+            "inputmode": "tel",
+            "autocomplete": "tel",
+            "placeholder": "+7 (999) 123-45-67",
+            "maxlength": "18",
+        }
+        base_attrs.update(attrs or {})
+        super().__init__(base_attrs)

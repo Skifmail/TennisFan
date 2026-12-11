@@ -1,0 +1,14 @@
+{% extends "admin/change_form.html" %}
+{% load static tournaments_admin_tags %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/tournaments_workspace.css' %}">
+{% endblock %}
+
+{% block content %}
+{% if opts.app_label == "tournaments" %}
+{% tournaments_workspace_nav %}
+{% endif %}
+{{ block.super }}
+{% endblock %}

@@ -237,8 +237,18 @@ def cancel_tournament(
     ]
 
     tournament.status = TournamentStatus.CANCELLED
-    tournament.save(update_fields=["status", "updated_at"])
+    tournament.postpayment_window_started_at = None
+    tournament.save(
+        update_fields=["status", "postpayment_window_started_at", "updated_at"]
+    )
     original.status = tournament.status
+    original.postpayment_window_started_at = None
+    tournament.postpayment_invoices.filter(
+        status__in=(
+            TournamentPostpaymentInvoice.Status.PENDING,
+            TournamentPostpaymentInvoice.Status.EXPIRED,
+        )
+    ).update(status=TournamentPostpaymentInvoice.Status.CANCELLED)
 
     url = None
     try:

@@ -197,6 +197,9 @@ EVENTS: Final[dict[str, EventDefinition]] = {
     "tournament.added_by_admin": EventDefinition(
         "Добавление в турнир администратором", "Турниры", "inbox", False
     ),
+    "tournament.postpayment_cancelled": EventDefinition(
+        "Окно оплаты турнира остановлено", "Турниры", "inbox", False
+    ),
     "sparring.published": EventDefinition(
         "Новый спарринг в городе", "Спарринги", "inbox", False
     ),
@@ -395,6 +398,7 @@ PRODUCER_EVENTS: Final[dict[str, str]] = {
     "apps.tournaments.postpayment:_remove_unpaid_players": "tournament.unpaid_removed",
     "apps.tournaments.postpayment:_send_fancoin_settled_notification": "tournament.fancoin_paid",
     "apps.tournaments.postpayment:_send_postpayment_opened_notification": "tournament.payment_opened",
+    "apps.tournaments.postpayment:cancel_postpayment_window": "tournament.postpayment_cancelled",
     "apps.tournaments.postpayment:resend_postpayment_payment_link": "tournament.payment_link",
     "apps.tournaments.postpayment:send_1h_reminders": "tournament.payment_reminder",
     "apps.tournaments.proposal_service:notify_participants_match_result_confirmed": "match.result_confirmed",
@@ -440,6 +444,7 @@ INBOX_ONLY_EVENTS: Final = frozenset(
         "match.overdue_result",
         "tournament.partner_added",
         "tournament.payment_requested",
+        "tournament.postpayment_cancelled",
         "tournament.removed",
         "tournament.solo_removed",
         "tournament.team_joined",

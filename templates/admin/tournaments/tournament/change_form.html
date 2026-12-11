@@ -1,6 +1,165 @@
 {% extends "admin/change_form.html" %}
+{% load static tournaments_admin_tags %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/tournaments_workspace.css' %}">
+{% endblock %}
+
 {% block extrahead %}
 {{ block.super }}
 {{ geo_areas_payload|json_script:"geo-areas-payload" }}
 {{ outreach_payload|json_script:"tournament-outreach-payload" }}
+{% endblock %}
+
+{% block content %}
+{% if opts.app_label == "tournaments" %}
+{% tournaments_workspace_nav "tournaments" %}
+{% endif %}
+
+{% if lifecycle_panel %}
+<section class="tws-lifecycle{% if lifecycle_panel.tone %} tws-lifecycle--{{ lifecycle_panel.tone }}{% endif %}" aria-label="Управление турниром и окном постоплаты">
+    <div class="tws-lifecycle-head">
+        <div class="tws-lifecycle-title-wrap">
+            <div style="display:flex; align-items:center; flex-wrap:wrap; gap:0.45rem;">
+                <h2 class="tws-lifecycle-title">Операционное управление турниром</h2>
+                <span class="tws-pill {{ lifecycle_panel.status_pill_class }}">{{ lifecycle_panel.status_label }}</span>
+                {% if lifecycle_panel.window_open %}
+                <span class="tws-pill tws-pill--blue">Постоплата открыта</span>
+                {% elif lifecycle_panel.allow_postpayment and not lifecycle_panel.bracket_generated %}
+                <span class="tws-pill tws-pill--neutral">Постоплата включена ({{ lifecycle_panel.deadline_hours }} ч)</span>
+                {% endif %}
+                {% if lifecycle_panel.bracket_generated %}
+                <span class="tws-pill tws-pill--green">Сетка / группы сформированы</span>
+                {% endif %}
+            </div>
+            <div class="tws-lifecycle-meta">
+                <span>Набор: <strong>{{ lifecycle_panel.current_fill }}</strong>{% if lifecycle_panel.min_required %} (мин. {{ lifecycle_panel.min_required }}){% endif %}{% if lifecycle_panel.max_limit %} / {{ lifecycle_panel.max_limit }}{% endif %} {{ lifecycle_panel.fill_unit }}</span>
+                {% if lifecycle_panel.registration_deadline %}
+                <span>· Дедлайн регистрации: <strong>{{ lifecycle_panel.registration_deadline|date:"d.m.Y H:i" }}</strong></span>
+                {% endif %}
+                {% if lifecycle_panel.planned_postpayment_open and not lifecycle_panel.window_open and not lifecycle_panel.bracket_generated %}
+                <span>· План запуска постоплаты: <strong>{{ lifecycle_panel.planned_postpayment_open|date:"d.m.Y H:i" }}</strong></span>
+                {% endif %}
+                {% if lifecycle_panel.public_url %}
+                <span>· <a href="{{ lifecycle_panel.public_url }}" target="_blank" rel="noopener">Страница на сайте ↗</a></span>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    {% if lifecycle_panel.window_open %}
+    <div class="tws-lifecycle-alert tws-lifecycle-alert--info">
+        <strong>Окно постоплаты активно:</strong> открыто {{ lifecycle_panel.window_started_at|date:"d.m.Y H:i" }}, оплатить до <strong>{{ lifecycle_panel.window_ends_at|date:"d.m.Y H:i" }}</strong>.
+        Счетов всего: {{ lifecycle_panel.progress.total }}, оплачено ₽: <strong>{{ lifecycle_panel.progress.paid }}</strong>, ожидают оплату ₽: <strong>{{ lifecycle_panel.progress.pending }}</strong>.
+        Если окно запущено рано или вы решили перенести турнир — нажмите «Остановить окно постоплаты»: неоплаченные счета отменятся, а уже оплаченные сохранятся.
+    </div>
+    {% elif lifecycle_panel.is_underfilled and not lifecycle_panel.bracket_generated and lifecycle_panel.status != "cancelled" and lifecycle_panel.status != "completed" %}
+    <div class="tws-lifecycle-alert tws-lifecycle-alert--warn">
+        <strong>Не набран минимальный состав ({{ lifecycle_panel.current_fill }} из {{ lifecycle_panel.min_required }} {{ lifecycle_panel.fill_unit }}).</strong>
+        Автоматическая рассылка счетов постоплаты заблокирована, чтобы не беспокоить игроков раньше времени. Вы можете продлить регистрацию, отменить турнир или при необходимости открыть постоплату принудительно.
+        {% if lifecycle_panel.auto_cancel_at %}
+        <br>Автоотмена при недоборе запланирована на <strong>{{ lifecycle_panel.auto_cancel_at|date:"d.m.Y H:i" }}</strong>.
+        {% endif %}
+    </div>
+    {% endif %}
+
+    {% if lifecycle_panel.can_change %}
+    <div class="tws-lifecycle-actions">
+        {% if lifecycle_panel.can_open_postpayment %}
+            {% if lifecycle_panel.is_underfilled %}
+            <form method="post" action="{{ lifecycle_panel.urls.open_postpayment }}" onsubmit="return confirm('Набрано {{ lifecycle_panel.current_fill }} из минимум {{ lifecycle_panel.min_required }}. Всё равно открыть окно постоплаты и разослать участникам счета на оплату?');">
+                {% csrf_token %}
+                <input type="hidden" name="force" value="1">
+                <button type="submit" class="tws-btn tws-btn--sm tws-btn--warn">Открыть постоплату принудительно</button>
+            </form>
+            {% else %}
+            <form method="post" action="{{ lifecycle_panel.urls.open_postpayment }}" onsubmit="return confirm('Запустить окно постоплаты сейчас и отправить счета участникам без покрытия?');">
+                {% csrf_token %}
+                <button type="submit" class="tws-btn tws-btn--sm tws-btn--primary">Запустить окно постоплаты</button>
+            </form>
+            {% endif %}
+        {% endif %}
+
+        {% if lifecycle_panel.window_open %}
+        <form method="post" action="{{ lifecycle_panel.urls.cancel_postpayment }}" onsubmit="return confirm('Остановить окно постоплаты? Неоплаченные счета будут отменены, участники получат уведомление о приостановке сбора оплаты, турнир останется открытым.');">
+            {% csrf_token %}
+            <button type="submit" class="tws-btn tws-btn--sm tws-btn--warn">Остановить окно постоплаты</button>
+        </form>
+        {% endif %}
+
+        {% if lifecycle_panel.can_generate_structure %}
+        <form method="post" action="{{ lifecycle_panel.urls.generate_structure }}" onsubmit="return confirm('{{ lifecycle_panel.generate_confirm_text }}');">
+            {% csrf_token %}
+            <button type="submit" class="tws-btn tws-btn--sm tws-btn--success">{{ lifecycle_panel.generate_button_label }}</button>
+        </form>
+        {% endif %}
+
+        {% if lifecycle_panel.can_generate_playoffs %}
+        <form method="post" action="{{ lifecycle_panel.urls.generate_playoffs }}" onsubmit="return confirm('Сформировать сетку плей-офф по итогам группового этапа?');">
+            {% csrf_token %}
+            <button type="submit" class="tws-btn tws-btn--sm tws-btn--primary">Сформировать плей-офф</button>
+        </form>
+        {% endif %}
+
+        {% if lifecycle_panel.can_cancel_tournament %}
+        <form method="post" action="{{ lifecycle_panel.urls.cancel_tournament }}" onsubmit="return confirm('Отменить турнир? Активное окно постоплаты закроется, участникам вернутся FT и уйдёт уведомление об отмене.');">
+            {% csrf_token %}
+            <button type="submit" class="tws-btn tws-btn--sm tws-btn--danger">Отменить турнир</button>
+        </form>
+        {% endif %}
+    </div>
+
+    {% if lifecycle_panel.can_extend_registration %}
+    <details class="tws-inline-details">
+        <summary>Продлить регистрацию / перенести дату старта</summary>
+        <form method="post" action="{{ lifecycle_panel.urls.extend_registration }}" class="tws-inline-form">
+            {% csrf_token %}
+            <div class="tws-field">
+                <label for="tws-ext-deadline">Новый дедлайн регистрации</label>
+                <input id="tws-ext-deadline" type="datetime-local" name="registration_deadline" value="{{ lifecycle_panel.default_deadline_input }}" required>
+            </div>
+            <div class="tws-field">
+                <label for="tws-ext-start-date">Дата старта</label>
+                <input id="tws-ext-start-date" type="date" name="start_date" value="{{ lifecycle_panel.default_start_date_input }}" required>
+            </div>
+            {% if lifecycle_panel.show_start_time_input %}
+            <div class="tws-field">
+                <label for="tws-ext-start-time">Время старта</label>
+                <input id="tws-ext-start-time" type="time" name="start_time" value="{{ lifecycle_panel.default_start_time_input }}" {% if lifecycle_panel.require_start_time %}required{% endif %}>
+            </div>
+            {% endif %}
+            <button type="submit" class="tws-btn tws-btn--sm tws-btn--primary">Сохранить новые сроки</button>
+        </form>
+    </details>
+    {% endif %}
+
+    {% if lifecycle_panel.can_reopen_tournament %}
+    <details class="tws-inline-details" open>
+        <summary>Возобновить отменённый турнир с новыми датами</summary>
+        <form method="post" action="{{ lifecycle_panel.urls.reopen_tournament }}" class="tws-inline-form">
+            {% csrf_token %}
+            <div class="tws-field">
+                <label for="tws-reopen-deadline">Новый дедлайн регистрации</label>
+                <input id="tws-reopen-deadline" type="datetime-local" name="registration_deadline" value="{{ lifecycle_panel.default_deadline_input }}" required>
+            </div>
+            <div class="tws-field">
+                <label for="tws-reopen-start-date">Новая дата старта</label>
+                <input id="tws-reopen-start-date" type="date" name="start_date" value="{{ lifecycle_panel.default_start_date_input }}" required>
+            </div>
+            {% if lifecycle_panel.show_start_time_input %}
+            <div class="tws-field">
+                <label for="tws-reopen-start-time">Время старта</label>
+                <input id="tws-reopen-start-time" type="time" name="start_time" value="{{ lifecycle_panel.default_start_time_input }}" {% if lifecycle_panel.require_start_time %}required{% endif %}>
+            </div>
+            {% endif %}
+            <button type="submit" class="tws-btn tws-btn--sm tws-btn--success">Возобновить набор</button>
+        </form>
+    </details>
+    {% endif %}
+    {% endif %}
+</section>
+{% endif %}
+
+{{ block.super }}
 {% endblock %}

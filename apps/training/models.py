@@ -729,7 +729,7 @@ class TrainingEnrollment(models.Model):
 class TrainingCRMClientSource(models.TextChoices):
     """Источники привлечения клиентов на тренировки."""
 
-    SITE = "site", "Сайт Tennison"
+    SITE = "site", "Сайт TennisFan"
     TELEGRAM = "telegram", "Telegram"
     WHATSAPP = "whatsapp", "WhatsApp"
     MAX = "max", "MAX"

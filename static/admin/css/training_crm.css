@@ -249,6 +249,28 @@
     border-radius: 6px;
 }
 
+/* Телефон, который сохранён, но не приводится к формату звонка */
+.tcrm-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 30px;
+    padding: 0.26rem 0.6rem;
+    border: 1px dashed var(--tcrm-border, #cbd5e1);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--body-fg, #1f2328);
+    font-size: 0.76rem;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.tcrm-chip--invalid {
+    border-color: #d97706;
+    background: rgba(217, 119, 6, 0.12);
+    color: #b45309;
+}
+
 .tcrm-btn--primary,
 #content a.tcrm-btn--primary:link,
 #content a.tcrm-btn--primary:visited,
@@ -783,7 +805,8 @@
 }
 
 .model-trainingcrmclient #result_list .field-contacts_col .tcrm-btn--sm,
-.model-trainingcrmclient #result_list .field-contacts_col .tcrm-btn--call {
+.model-trainingcrmclient #result_list .field-contacts_col .tcrm-btn--call,
+.model-trainingcrmclient #result_list .field-contacts_col .tcrm-chip {
     min-height: 26px;
     padding: 0.2rem 0.45rem;
     font-size: 0.73rem;
@@ -978,7 +1001,8 @@
         width: 100%;
     }
 
-    .model-trainingcrmclient #result_list tbody td .tcrm-pill {
+    .model-trainingcrmclient #result_list tbody td .tcrm-pill,
+    .model-trainingcrmclient #result_list tbody td .tcrm-chip {
         align-self: flex-start;
     }
 

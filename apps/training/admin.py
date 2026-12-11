@@ -20,7 +20,7 @@ from django.urls import URLPattern, path, reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 from django.utils.decorators import method_decorator
-from django.utils.html import format_html, format_html_join
+from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.views.decorators.http import require_http_methods, require_POST
 
@@ -284,24 +284,52 @@ class TrainingCRMClientAdmin(admin.ModelAdmin):
 
     @admin.display(description="Связаться")
     def contacts_col(self, obj: TrainingCRMClient) -> str:
-        """Кнопки звонка и перехода в мессенджеры в один клик."""
-        buttons: list[tuple[str, str, str, str]] = []
-        if obj.phone_url:
-            buttons.append(
-                (
-                    obj.phone_url,
-                    "tcrm-btn tcrm-btn--sm tcrm-btn--call",
-                    "",
-                    obj.effective_phone or "Позвонить",
+        """Показать телефон и кнопки перехода в мессенджеры в один клик."""
+        chips: list[str] = []
+        if obj.effective_phone:
+            if obj.phone_url:
+                chips.append(
+                    format_html(
+                        '<a href="{}" class="tcrm-btn tcrm-btn--sm tcrm-btn--call">{}</a>',
+                        obj.phone_url,
+                        obj.phone_display,
+                    )
+                )
+            else:
+                chips.append(
+                    format_html(
+                        '<span class="tcrm-chip tcrm-chip--invalid" title="{}">{}</span>',
+                        "Номер сохранён, но формат не распознан: проверьте, "
+                        "что цифр 10 (без кода страны) или 11 (с 7/8). "
+                        "Звонок в один клик для такого номера недоступен.",
+                        obj.phone_display,
+                    )
+                )
+        if obj.telegram_url:
+            chips.append(
+                format_html(
+                    '<a href="{}" class="tcrm-btn tcrm-btn--sm" '
+                    'target="_blank" rel="noopener">TG</a>',
+                    obj.telegram_url,
                 )
             )
-        if obj.telegram_url:
-            buttons.append((obj.telegram_url, "tcrm-btn tcrm-btn--sm", "_blank", "TG"))
         if obj.whatsapp_url:
-            buttons.append((obj.whatsapp_url, "tcrm-btn tcrm-btn--sm", "_blank", "WA"))
+            chips.append(
+                format_html(
+                    '<a href="{}" class="tcrm-btn tcrm-btn--sm" '
+                    'target="_blank" rel="noopener">WA</a>',
+                    obj.whatsapp_url,
+                )
+            )
         if obj.max_url:
-            buttons.append((obj.max_url, "tcrm-btn tcrm-btn--sm", "_blank", "MAX"))
-        if not buttons:
+            chips.append(
+                format_html(
+                    '<a href="{}" class="tcrm-btn tcrm-btn--sm" '
+                    'target="_blank" rel="noopener">MAX</a>',
+                    obj.max_url,
+                )
+            )
+        if not chips:
             if obj.effective_email:
                 return _html(
                     '<a href="mailto:{}" class="tcrm-btn tcrm-btn--sm">{}</a>',
@@ -309,11 +337,7 @@ class TrainingCRMClientAdmin(admin.ModelAdmin):
                     obj.effective_email,
                 )
             return "—"
-        rendered = format_html_join(
-            "",
-            '<a href="{}" class="{}" target="{}" rel="noopener">{}</a>',
-            buttons,
-        )
+        rendered = mark_safe("".join(chips))
         return _html('<div class="tcrm-chip-row">{}</div>', rendered)
 
     @admin.display(description="Площадка", ordering="source")
@@ -415,6 +439,13 @@ class TrainingCRMClientAdmin(admin.ModelAdmin):
         if not change and obj.created_by_id is None and request.user.is_authenticated:
             obj.created_by = request.user
         super().save_model(request, obj, form, change)
+        if obj.effective_phone and not obj.phone_is_valid:
+            messages.warning(
+                request,
+                f"Телефон «{obj.effective_phone}» сохранён как есть: номер не "
+                "распознан, поэтому кнопка звонка в списке не появится. "
+                "Проверьте количество цифр — 10 без кода страны или 11 с 7/8.",
+            )
         raw_enr_id = request.GET.get("from_enrollment", "")
         if raw_enr_id.isdigit():
             TrainingEnrollment.objects.filter(

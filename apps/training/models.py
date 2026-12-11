@@ -15,6 +15,7 @@ from apps.core.contact_utils import (
     build_max_url,
     build_telegram_url,
     build_whatsapp_url,
+    format_russian_phone,
     get_max_display_contact,
     normalize_max_contact,
     normalize_russian_phone,
@@ -896,6 +897,22 @@ class TrainingCRMClient(models.Model):
         """Ссылка tel: для звонка в один клик."""
         normalized = normalize_russian_phone(self.effective_phone)
         return f"tel:{normalized}" if normalized else None
+
+    @property
+    def phone_display(self) -> str:
+        """Телефон для показа: читаемый формат, а при ошибке — как введён."""
+        raw = self.effective_phone
+        if not raw:
+            return ""
+        return format_russian_phone(raw) or raw
+
+    @property
+    def phone_is_valid(self) -> bool:
+        """Похож ли сохранённый телефон на российский номер."""
+        return (
+            bool(self.effective_phone)
+            and normalize_russian_phone(self.effective_phone) is not None
+        )
 
     @property
     def whatsapp_url(self) -> str | None:

@@ -81,6 +81,7 @@ from .models import (
     DoublesMatchKind,
     DoublesMatchRequest,
     DoublesMatchRequestStatus,
+    SparringContact,
     SparringInvitation,
     SparringMatchType,
     SparringRequest,
@@ -1060,6 +1061,16 @@ def doubles_detail(request, pk):
     if can_edit_teams and author_team and author_team.members.count() < 2:
         add_partner_form = DoublesAddPartnerForm(exclude_player_ids=exclude_for_partner)
 
+    member_contacts: list[tuple[Player, list[SparringContact]]] = []
+    if player is not None and req.match_id is not None:
+        participants = {
+            member.player_id
+            for team in req.teams.all()
+            for member in team.members.all()
+        }
+        if player.pk in participants:
+            member_contacts = req.member_contacts(exclude_player_id=player.pk)
+
     return render(
         request,
         "sparring/doubles_detail.html",
@@ -1074,6 +1085,7 @@ def doubles_detail(request, pk):
             "can_edit_teams": can_edit_teams,
             "add_partner_form": add_partner_form,
             "is_team_sparring": is_team_sparring,
+            "member_contacts": member_contacts,
             "has_sparring_access": user_has_sparring_access(request.user),
         },
     )

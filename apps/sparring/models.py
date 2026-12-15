@@ -443,6 +443,7 @@ class DoublesJoinRequestStatus(models.TextChoices):
     ACCEPTED = "accepted", "Принят"
     REJECTED = "rejected", "Отклонён"
     CANCELLED = "cancelled", "Отменён заявителем"
+    EXPIRED = "expired", "Истёк"
 
 
 class DoublesMatchRequest(models.Model):
@@ -568,6 +569,30 @@ class DoublesMatchRequest(models.Model):
         """Команда соперников, если уже создана."""
         return self._team_for_side(cast(str, TeamSide.OPPONENT))
 
+    def member_contacts(
+        self, exclude_player_id: int | None = None
+    ) -> list[tuple[Player, list["SparringContact"]]]:
+        """Собрать контакты участников обеих команд для разрешённого зрителя.
+
+        Право зрителя на контакты проверяет вызывающий код: контакты
+        открываются только после создания матча и только его участникам.
+
+        Args:
+            exclude_player_id: Игрок, чьи контакты не нужны (обычно сам зритель).
+
+        Returns:
+            Пары «игрок — контакты» в порядке команд и участников.
+        """
+        from .contacts import build_sparring_contacts
+
+        result: list[tuple[Player, list[SparringContact]]] = []
+        for team in self.teams.all():
+            for member in team.members.all():
+                if member.player_id == exclude_player_id:
+                    continue
+                result.append((member.player, build_sparring_contacts(member.player)))
+        return result
+
 
 class DoublesTeam(models.Model):
     """Команда в рамках заявки на парный матч. Не более 2 участников."""
@@ -675,6 +700,13 @@ class DoublesJoinRequest(models.Model):
     created_at = models.DateTimeField("Создано", auto_now_add=True)
     updated_at = models.DateTimeField("Обновлено", auto_now=True)
     processed_at = models.DateTimeField("Обработано", null=True, blank=True)
+    expires_at = models.DateTimeField(
+        "Действует до",
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text="После этого времени отклик перестаёт ждать решения автора.",
+    )
 
     class Meta:
         db_table = "doubles_sparring_join_request"

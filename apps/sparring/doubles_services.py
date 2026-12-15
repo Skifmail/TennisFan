@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, cast
 
 from django.db import transaction
@@ -28,9 +28,15 @@ from .models import (
     DoublesTeamMember,
     TeamSide,
 )
+from .services import SPARRING_CONFIRMATION_HOURS
 
 if TYPE_CHECKING:
     from apps.users.models import Player
+
+
+def _join_request_expiry(now: datetime | None = None) -> datetime:
+    """Вернуть момент, до которого отклик ждёт решения автора заявки."""
+    return (now or timezone.now()) + timedelta(hours=SPARRING_CONFIRMATION_HOURS)
 
 
 def _normalize_team_side(target_side: str) -> str:
@@ -87,6 +93,8 @@ def _pending_join(
     )
     if join is None:
         raise ValueError("Отклик уже обработан или не найден.")
+    if join.expires_at is not None and join.expires_at <= timezone.now():
+        raise ValueError("Срок отклика истёк. Попросите игроков откликнуться снова.")
     return join
 
 
@@ -307,6 +315,7 @@ def create_join_request(
             target_side=target_side,
             status=DoublesJoinRequestStatus.PENDING,
             created_by=created_by,
+            expires_at=_join_request_expiry(),
         )
         for i, player_id in enumerate(player_ids, start=1):
             DoublesJoinRequestMember.objects.create(
@@ -779,3 +788,48 @@ def _notify_team_sparring_ready(req: DoublesMatchRequest) -> None:
         event_key="sparring.team_ready",
     )
     notify_team_sparring_ready(req)
+
+
+@transaction.atomic
+def expire_due_doubles_join_requests(now: datetime | None = None) -> int:
+    """Пометить отклики парного и командного спарринга истёкшими.
+
+    Отклик ждёт решения автора столько же, сколько одиночный, — 48 часов.
+    Истёкший отклик больше не блокирует повторную подачу и не может быть
+    подтверждён автором.
+
+    Args:
+        now: Момент проверки; по умолчанию текущее время.
+
+    Returns:
+        int: Сколько откликов помечено истёкшими.
+    """
+    moment = now or timezone.now()
+    due = list(
+        DoublesJoinRequest.objects.select_for_update(of=("self",))
+        .filter(
+            status=DoublesJoinRequestStatus.PENDING,
+            expires_at__lte=moment,
+        )
+        .select_related("created_by__user")
+        .order_by("pk")
+    )
+    for join in due:
+        join.status = DoublesJoinRequestStatus.EXPIRED
+        join.processed_at = moment
+        join.save(update_fields=["status", "processed_at", "updated_at"])
+        create_notification(
+            user=join.created_by.user,
+            message=(
+                "Срок ожидания ответа по вашему отклику на парный или командный "
+                "спарринг истёк. Можно откликнуться снова или выбрать другую заявку."
+            ),
+            url=reverse("doubles_detail", args=[join.match_request_id]),
+            event_key="sparring.doubles_join_requested",
+        )
+        logger.info(
+            "Отклик {} на парный спарринг истёк: request_id={}",
+            join.pk,
+            join.match_request_id,
+        )
+    return len(due)

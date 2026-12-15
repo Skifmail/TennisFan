@@ -951,6 +951,7 @@ class JuniorSparringResponse(models.Model):
         PENDING = "pending", "Ожидает ответа"
         ACCEPTED = "accepted", "Согласован"
         REJECTED = "rejected", "Отклонён"
+        EXPIRED = "expired", "Истёк"
 
     request = models.ForeignKey(
         JuniorSparringRequest,
@@ -985,6 +986,13 @@ class JuniorSparringResponse(models.Model):
     message = models.TextField("Сообщение", max_length=500, blank=True)
     status = models.CharField(
         "Статус", max_length=12, choices=Status.choices, default=Status.PENDING
+    )
+    expires_at = models.DateTimeField(
+        "Действует до",
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text="После этого времени отклик перестаёт ждать решения представителя.",
     )
     created_at = models.DateTimeField("Создан", default=timezone.now, editable=False)
     updated_at = models.DateTimeField("Обновлён", auto_now=True)

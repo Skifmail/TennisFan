@@ -1,5 +1,6 @@
 """Товарищеские спарринги детей и взрослых с проверкой представителя."""
 
+from datetime import datetime, timedelta
 from typing import Any, cast
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -10,6 +11,7 @@ from django.utils import timezone
 
 from apps.core.contact_utils import build_telegram_url, build_whatsapp_url
 from apps.notifications.services import create_notification
+from apps.sparring.services import SPARRING_CONFIRMATION_HOURS
 from apps.users.models import Player, User
 
 from .models import (
@@ -230,10 +232,15 @@ def _save_response(
             raise ValidationError("Ваш отклик уже согласован.")
         response.message = message[:500]
         response.status = JuniorSparringResponse.Status.PENDING
+        response.expires_at = timezone.now() + timedelta(
+            hours=SPARRING_CONFIRMATION_HOURS
+        )
         if guardian is not None:
             response.guardian = guardian
         response.full_clean()
-        response.save(update_fields=["message", "status", "guardian", "updated_at"])
+        response.save(
+            update_fields=["message", "status", "expires_at", "guardian", "updated_at"]
+        )
         return response
     response = JuniorSparringResponse(
         request=request,
@@ -241,6 +248,7 @@ def _save_response(
         child=child,
         guardian=guardian,
         message=message[:500],
+        expires_at=timezone.now() + timedelta(hours=SPARRING_CONFIRMATION_HOURS),
     )
     response.full_clean()
     response.save()
@@ -326,6 +334,10 @@ def accept_response(*, actor: User, response_id: int) -> JuniorSparringResponse:
         raise ValidationError("Заявка уже закрыта.")
     if response.status != JuniorSparringResponse.Status.PENDING:
         raise ValidationError("Этот отклик уже обработан.")
+    if response.expires_at is not None and response.expires_at <= timezone.now():
+        raise ValidationError(
+            "Срок отклика истёк. Попросите соперника откликнуться снова."
+        )
     if not child_can_sparring(request.child):
         raise ValidationError("Подписка представителя не активна. Продлите тариф.")
     response.status = JuniorSparringResponse.Status.ACCEPTED
@@ -407,3 +419,40 @@ def close_request(*, actor: User, request_id: int) -> JuniorSparringRequest:
         status=JuniorSparringResponse.Status.REJECTED
     )
     return request
+
+
+@transaction.atomic
+def expire_due_junior_sparring_responses(now: datetime | None = None) -> int:
+    """Пометить отклики на детские спарринги, которые не согласовали за 48 часов.
+
+    Args:
+        now: Момент проверки; по умолчанию текущее время.
+
+    Returns:
+        int: Сколько откликов помечено истёкшими.
+    """
+    moment = now or timezone.now()
+    due = list(
+        JuniorSparringResponse.objects.select_for_update(of=("self",))
+        .select_related("request", "player__user", "guardian__user")
+        .filter(
+            status=JuniorSparringResponse.Status.PENDING,
+            expires_at__lte=moment,
+        )
+        .order_by("pk")
+    )
+    for response in due:
+        response.status = JuniorSparringResponse.Status.EXPIRED
+        response.save(update_fields=["status", "updated_at"])
+        respondent_user = response.respondent_user
+        if respondent_user is not None:
+            create_notification(
+                user=respondent_user,
+                message=(
+                    "Срок ожидания ответа по вашему отклику на детский спарринг "
+                    "истёк. Можно откликнуться снова или выбрать другую заявку."
+                ),
+                url=reverse("juniors:my_sparrings"),
+                event_key="junior.sparring_response",
+            )
+    return len(due)

@@ -24,7 +24,11 @@
                 </p>
                 {% if match.deadline and match.status != 'completed' and match.status != 'walkover' and match.status != 'cancelled' %}
                 <p class="text-muted mt-1" style="font-size: var(--font-size-sm);">
+                    {% if match.tournament %}
                     Если матч не сыгран до дедлайна, обоим будет проставлен Walkover (неявка: −40 очков каждому). Администратор сможет изменить стороны и штраф.
+                    {% elif match.is_sparring %}
+                    Если результат не внесён в течение 3 дней после дедлайна, спарринг отменяется без изменения рейтинга.
+                    {% endif %}
                 </p>
                 {% endif %}
                 {% if can_extend_deadline %}

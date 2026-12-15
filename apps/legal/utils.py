@@ -18,7 +18,6 @@ LEGAL_DOCUMENT_PATHS: Final[dict[str, Path]] = {
     "offer": DOCS_ROOT / "public_offer.txt",
     "terms": DOCS_ROOT / "user_agreement.txt",
     "club-organizer-rules": DOCS_ROOT / "club_organizer_rules.txt",
-    "sparring-rules": DOCS_ROOT / "sparring_rules.txt",
     "fan-token": DOCS_ROOT / "fan_token.txt",
     "chat-rules": DOCS_ROOT / "chat_rules.txt",
     "chat-personal-data": DOCS_ROOT / "chat_personal_data.txt",

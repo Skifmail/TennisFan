@@ -49,12 +49,6 @@ urlpatterns = [
         {"slug": "club-organizer-rules"},
         name="legal_club_organizer_rules",
     ),
-    path(
-        "sparring-rules/",
-        views.legal_document,
-        {"slug": "sparring-rules"},
-        name="legal_sparring_rules",
-    ),
 ]
 
 urlpatterns += [

@@ -9,6 +9,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.content.models import RulesSection
 from apps.tournaments.models import Match, Tournament
 from tests.support.factories import make_player
 
@@ -18,12 +19,12 @@ pytestmark = pytest.mark.django_db
 def test_sparring_help_dialog_matches_rules_and_links_full_page(
     client: Client,
 ) -> None:
-    """Справка на /sparring/ содержит актуальные правила и ссылку на полную страницу."""
+    """Справка на /sparring/ содержит актуальные правила и ссылку на вкладку в «Правилах»."""
     response = client.get(reverse("sparring_list"), secure=True)
     assert response.status_code == 200
     html = response.content.decode()
 
-    rules_url = reverse("legal_sparring_rules")
+    rules_url = f"{reverse('rules')}#sparring-rules"
     assert f'href="{rules_url}"' in html
     assert "Полные правила спаррингов" in html
     assert "результат применяется сразу" in html
@@ -35,17 +36,30 @@ def test_sparring_help_dialog_matches_rules_and_links_full_page(
     assert "6 ч" not in html
 
 
-def test_sparring_rules_legal_page_is_public_and_complete(client: Client) -> None:
-    """Отдельная страница «Правила спаррингов» открывается публично."""
-    response = client.get(reverse("legal_sparring_rules"), secure=True)
+def test_sparring_rules_tab_is_public_and_editable_via_rules_section(
+    client: Client,
+) -> None:
+    """Раздел «Правила спаррингов» доступен на /rules/ и редактируется через RulesSection."""
+    section = RulesSection.objects.get(slug="sparring_rules")
+    assert section.title == "Правила спаррингов"
+    assert "48 часов" in section.body
+
+    response = client.get(reverse("rules"), secure=True)
     assert response.status_code == 200
     html = response.content.decode()
 
+    assert 'data-tab="sparring-rules"' in html
+    assert 'id="sparring-rules"' in html
     assert "Правила спаррингов" in html
     assert "48 часов" in html
     assert "3 часа" in html
     assert "−40 очков рейтинга" in html
     assert "FAN-token" in html
+
+    section.body = '<h2 class="rules-doc__title">Обновлённые правила спаррингов</h2>'
+    section.save(update_fields=["body"])
+    updated_html = client.get(reverse("rules"), secure=True).content.decode()
+    assert "Обновлённые правила спаррингов" in updated_html
 
 
 def test_match_detail_hides_walkover_penalty_warning_for_sparring(

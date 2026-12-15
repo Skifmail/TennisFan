@@ -20,6 +20,9 @@
                 <button class="rules-tabs__btn" data-tab="padel-rules" role="tab" aria-selected="false">
                     Правила падела
                 </button>
+                <button class="rules-tabs__btn" data-tab="sparring-rules" role="tab" aria-selected="false">
+                    Правила спаррингов
+                </button>
                 {% if user.is_authenticated %}
                 <button class="rules-tabs__btn" data-tab="tournament-rules" role="tab" aria-selected="false">
                     Правила турниров
@@ -72,6 +75,14 @@
                         {% else %}
                             {% include 'core/rules_padel_editable.html' %}
                         {% endif %}
+                    </div>
+                </article>
+            </div>
+
+            <div class="rules-tabs__content" id="sparring-rules" role="tabpanel" style="display: none;">
+                <article class="rules-doc card">
+                    <div class="card-body rules-doc__body">
+                        {% if rules_content.sparring_rules %}{{ rules_content.sparring_rules|safe }}{% else %}{% include 'core/rules_sparring.html' %}{% endif %}
                     </div>
                 </article>
             </div>

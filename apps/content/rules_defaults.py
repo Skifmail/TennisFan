@@ -15,6 +15,7 @@ from django.conf import settings
 RULES_SECTION_TEMPLATES: dict[str, str] = {
     "tennis_rules": "core/rules_tennis_editable.html",
     "padel_rules": "core/rules_padel_editable.html",
+    "sparring_rules": "core/rules_sparring.html",
     "rules_fan": "core/rules_fan.html",
     "rules_round_robin": "core/rules_round_robin.html",
     "rules_olympic": "core/rules_olympic.html",
@@ -30,6 +31,7 @@ RULES_SECTION_TEMPLATES: dict[str, str] = {
 RULES_SECTION_TITLES: dict[str, str] = {
     "tennis_rules": "Правила тенниса",
     "padel_rules": "Правила падела",
+    "sparring_rules": "Правила спаррингов",
     "rules_fan": "Одноэтапная сетка",
     "rules_round_robin": "Круговой турнир",
     "rules_olympic": "Олимпийская система (утешительная сетка)",

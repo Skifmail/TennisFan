@@ -698,7 +698,18 @@ CRONJOBS = [
         "django.core.management.call_command",
         ["cleanup_notification_history"],
     ),
+    (
+        "*/15 * * * *",
+        "django.core.management.call_command",
+        ["sync_court_schedules"],
+    ),
 ]
+
+# Окно актуальности кэша онлайн-расписания кортов (в минутах).
+# Слоты, обновлённые раньше этого порога, скрываются на витрине.
+COURT_SCHEDULE_FRESHNESS_MINUTES = int(
+    os.environ.get("COURT_SCHEDULE_FRESHNESS_MINUTES", "90")
+)
 
 # ------------------------------------------------------------------------------
 # MISC

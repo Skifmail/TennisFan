@@ -3,6 +3,7 @@ Courts admin configuration.
 """
 
 import logging
+from typing import cast
 
 from django.conf import settings
 from django.contrib import admin, messages
@@ -14,9 +15,13 @@ from .models import (
     Court,
     CourtApplication,
     CourtApplicationStatus,
+    CourtAvailabilitySlot,
     CourtPhoto,
     CourtRating,
+    CourtScheduleSource,
 )
+from .schedule.detector import detect_schedule_sources_for_url
+from .schedule.sync import sync_all_sources
 from .surfaces import CourtSurface
 
 logger = logging.getLogger(__name__)
@@ -87,6 +92,26 @@ class CourtPhotoInline(admin.TabularInline):
     model = CourtPhoto
     extra = 0
     max_num = 4
+
+
+class CourtScheduleSourceInline(admin.TabularInline):
+    """Источники онлайн-расписания (виджеты бронирования) площадки."""
+
+    model = CourtScheduleSource
+    extra = 0
+    fields = (
+        "name",
+        "provider",
+        "external_id",
+        "booking_url",
+        "is_indoor",
+        "surface_label",
+        "is_enabled",
+        "last_synced_at",
+        "last_slots_count",
+        "last_error",
+    )
+    readonly_fields = ("last_synced_at", "last_slots_count", "last_error")
 
 
 class CourtSurfaceListFilter(admin.SimpleListFilter):
@@ -165,7 +190,7 @@ class CourtAdmin(admin.ModelAdmin):
         )
         css = {"all": ("css/admin_court_surfaces.css",)}
 
-    inlines = [CourtPhotoInline]
+    inlines = [CourtPhotoInline, CourtScheduleSourceInline]
 
     list_display = (
         "name",
@@ -195,7 +220,11 @@ class CourtAdmin(admin.ModelAdmin):
     list_editable = ("is_active",)
     # Не используем prepopulated_fields: для кириллицы JS оставляет slug пустым,
     # форма падает с «Обязательное поле», а загруженные фото при этом пропадают.
-    actions = ["geocode_selected_courts"]
+    actions = [
+        "geocode_selected_courts",
+        "detect_schedule_sources_for_selected_courts",
+        "sync_schedules_for_selected_courts",
+    ]
 
     fieldsets = (
         (
@@ -329,6 +358,73 @@ class CourtAdmin(admin.ModelAdmin):
                 "Не удалось получить координаты (проверьте адреса или ключ API).",
             )
 
+    @admin.action(description="Определить виджет расписания по сайту")
+    def detect_schedule_sources_for_selected_courts(self, request, queryset):
+        """Просканировать сайты выбранных кортов и добавить поддерживаемые виджеты."""
+        checked = 0
+        created = 0
+        existing = 0
+        unsupported = 0
+        for court in queryset.exclude(website=""):
+            checked += 1
+            detected = detect_schedule_sources_for_url(court.website)
+            for item in detected:
+                if not item.supported:
+                    unsupported += 1
+                    continue
+                _, was_created = CourtScheduleSource.objects.get_or_create(
+                    court=court,
+                    provider=item.provider,
+                    external_id=item.external_id,
+                    defaults={
+                        "booking_url": item.booking_url,
+                        "config": item.config,
+                        "is_enabled": True,
+                    },
+                )
+                if was_created:
+                    created += 1
+                else:
+                    existing += 1
+        if created:
+            messages.success(
+                request,
+                f"Проверено сайтов: {checked}. Создано источников расписания: {created} "
+                f"(уже были: {existing}, неподдерживаемых виджетов: {unsupported}).",
+            )
+        else:
+            messages.info(
+                request,
+                f"Проверено сайтов: {checked}. Новых поддерживаемых виджетов не добавлено "
+                f"(уже были: {existing}, неподдерживаемых: {unsupported}).",
+            )
+
+    @admin.action(description="Синхронизировать онлайн-расписание")
+    def sync_schedules_for_selected_courts(self, request, queryset):
+        """Немедленно обновить свободные слоты для выбранных кортов."""
+        court_ids = list(queryset.values_list("pk", flat=True))
+        results = sync_all_sources(court_ids=court_ids, max_workers=4)
+        if not results:
+            messages.warning(
+                request,
+                "У выбранных кортов нет включённых источников онлайн-расписания.",
+            )
+            return
+        ok_count = sum(1 for r in results if r.ok)
+        err_count = len(results) - ok_count
+        slots_count = sum(r.slots_count for r in results if r.ok)
+        if err_count:
+            messages.warning(
+                request,
+                f"Обновлено источников: {ok_count}/{len(results)}, слотов: {slots_count}, "
+                f"ошибок: {err_count}. Подробности в карточке источника.",
+            )
+        else:
+            messages.success(
+                request,
+                f"Расписание обновлено: источников {ok_count}, свободных слотов {slots_count}.",
+            )
+
 
 @admin.action(description="Одобрить и добавить корт на сайт")
 def approve_court_applications(modeladmin, request, queryset):
@@ -454,3 +550,151 @@ class CourtRatingAdmin(admin.ModelAdmin):
     list_filter = ("score",)
     search_fields = ("court__name", "user__email")
     raw_id_fields = ("court", "user")
+
+
+@admin.register(CourtScheduleSource)
+class CourtScheduleSourceAdmin(admin.ModelAdmin):
+    """Управление источниками онлайн-расписания кортов (FindSport, VivaCRM, YCLIENTS)."""
+
+    list_display = (
+        "court",
+        "name",
+        "provider",
+        "external_id",
+        "is_enabled",
+        "last_slots_count",
+        "last_synced_at",
+        "sync_status_badge",
+    )
+    list_filter = ("provider", "is_enabled", "court__city")
+    search_fields = (
+        "court__name",
+        "court__city",
+        "name",
+        "external_id",
+        "booking_url",
+    )
+    raw_id_fields = ("court",)
+    list_editable = ("is_enabled",)
+    readonly_fields = (
+        "last_synced_at",
+        "last_slots_count",
+        "last_error",
+        "created_at",
+        "updated_at",
+    )
+    actions = ["sync_selected_sources"]
+
+    fieldsets = (
+        (
+            "Подключение виджета",
+            {
+                "fields": (
+                    "court",
+                    "name",
+                    "provider",
+                    "external_id",
+                    "booking_url",
+                    "config",
+                    "is_enabled",
+                )
+            },
+        ),
+        (
+            "Переопределение метаданных слотов",
+            {"fields": ("is_indoor", "surface_label")},
+        ),
+        (
+            "Состояние синхронизации",
+            {
+                "fields": (
+                    "last_synced_at",
+                    "last_slots_count",
+                    "last_error",
+                    "created_at",
+                    "updated_at",
+                )
+            },
+        ),
+    )
+
+    @admin.display(description="Статус")
+    def sync_status_badge(self, obj: CourtScheduleSource) -> str:
+        """Цветовой индикатор статуса последней синхронизации."""
+        if obj.last_error:
+            return cast(
+                str,
+                format_html(
+                    '<span style="background:#d9534f;color:#fff;padding:2px 8px;border-radius:4px;">Ошибка</span>'
+                ),
+            )
+        if obj.last_synced_at:
+            return cast(
+                str,
+                format_html(
+                    '<span style="background:#5cb85c;color:#fff;padding:2px 8px;border-radius:4px;">OK</span>'
+                ),
+            )
+        return cast(
+            str,
+            format_html(
+                '<span style="background:#777;color:#fff;padding:2px 8px;border-radius:4px;">Ожидает</span>'
+            ),
+        )
+
+    @admin.action(description="Синхронизировать выбранные источники")
+    def sync_selected_sources(self, request, queryset) -> None:
+        """Обновить кэш слотов для выбранных источников."""
+        source_ids = list(queryset.values_list("pk", flat=True))
+        results = sync_all_sources(source_ids=source_ids, max_workers=4)
+        if not results:
+            messages.warning(
+                request,
+                "Среди выбранных нет активных включённых источников.",
+            )
+            return
+        ok_count = sum(1 for r in results if r.ok)
+        err_count = len(results) - ok_count
+        slots_count = sum(r.slots_count for r in results if r.ok)
+        if err_count:
+            messages.warning(
+                request,
+                f"Синхронизировано {ok_count}/{len(results)}, слотов: {slots_count}, "
+                f"ошибок: {err_count}.",
+            )
+        else:
+            messages.success(
+                request,
+                f"Синхронизировано источников: {ok_count}, слотов: {slots_count}.",
+            )
+
+
+@admin.register(CourtAvailabilitySlot)
+class CourtAvailabilitySlotAdmin(admin.ModelAdmin):
+    """Просмотр кэшированных свободных слотов кортов (только чтение)."""
+
+    list_display = (
+        "court",
+        "date",
+        "start_time_display",
+        "max_duration_minutes",
+        "court_label",
+        "price",
+        "is_indoor",
+        "source",
+        "synced_at",
+    )
+    list_filter = ("date", "is_indoor", "source__provider", "court__city")
+    search_fields = ("court__name", "court_label")
+    raw_id_fields = ("court", "source")
+    date_hierarchy = "date"
+    ordering = ("date", "start_minute", "court__name")
+
+    @admin.display(description="Начало", ordering="start_minute")
+    def start_time_display(self, obj: CourtAvailabilitySlot) -> str:
+        """Время начала слота в формате ЧЧ:ММ."""
+        return obj.start_time_label
+
+    def has_add_permission(self, request) -> bool:
+        """Слоты заполняются автоматически при синхронизации."""
+        return False

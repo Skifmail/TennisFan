@@ -183,6 +183,107 @@
         </div>
     </div>
 
+    {% if schedule.has_schedule %}
+    <section class="card mt-4 court-schedule" id="court-schedule" data-court-schedule>
+        <div class="card-body court-schedule__body">
+            <div class="court-schedule__header">
+                <div class="court-schedule__heading">
+                    <h2 class="section-title court-schedule__title">Свободное время онлайн</h2>
+                    <div class="court-schedule__meta">
+                        {% if schedule.synced_ago %}
+                        <span class="court-schedule__freshness">
+                            <span class="courts-schedule-dot" aria-hidden="true"></span>
+                            {{ schedule.synced_ago }}
+                        </span>
+                        {% endif %}
+                        {% if schedule.price_min_display %}
+                        <span class="court-schedule__price-min">от {{ schedule.price_min_display }}</span>
+                        {% endif %}
+                    </div>
+                </div>
+                {% if schedule.booking_url %}
+                <a href="{{ schedule.booking_url }}" class="btn btn-primary court-schedule__cta" target="_blank" rel="noopener noreferrer">
+                    На сайт клуба &#8599;
+                </a>
+                {% endif %}
+            </div>
+
+            <div class="court-schedule__days" role="tablist" aria-label="Выбор даты расписания">
+                {% for day in schedule.days %}
+                <button
+                    type="button"
+                    class="court-schedule__day-tab{% if day.is_active %} is-active{% endif %}{% if not day.slots_count %} is-empty{% endif %}"
+                    role="tab"
+                    aria-selected="{% if day.is_active %}true{% else %}false{% endif %}"
+                    aria-controls="schedule-panel-{{ day.date_iso }}"
+                    id="schedule-tab-{{ day.date_iso }}"
+                    data-schedule-tab="{{ day.date_iso }}"
+                >
+                    <span class="court-schedule__day-label">{{ day.label }}</span>
+                    <span class="court-schedule__day-count">{% if day.slots_count %}{{ day.slots_count }}{% else %}—{% endif %}</span>
+                </button>
+                {% endfor %}
+            </div>
+
+            <div class="court-schedule__panels">
+                {% for day in schedule.days %}
+                <div
+                    class="court-schedule__panel"
+                    id="schedule-panel-{{ day.date_iso }}"
+                    role="tabpanel"
+                    aria-labelledby="schedule-tab-{{ day.date_iso }}"
+                    data-schedule-panel="{{ day.date_iso }}"
+                    {% if not day.is_active %}hidden{% endif %}
+                >
+                    {% if day.slots %}
+                    <div class="court-schedule__grid">
+                        {% for slot in day.slots %}
+                        {% if slot.booking_url or schedule.booking_url %}
+                        <a
+                            href="{{ slot.booking_url|default:schedule.booking_url }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="court-schedule__slot"
+                            title="{% if slot.court_labels_joined %}{{ slot.court_labels_joined }} — {% endif %}Перейти к бронированию на сайте клуба"
+                        >
+                        {% else %}
+                        <div class="court-schedule__slot">
+                        {% endif %}
+                            <div class="court-schedule__slot-top">
+                                <span class="court-schedule__slot-time">{{ slot.start_time }}</span>
+                                {% if slot.max_duration_label %}
+                                <span class="court-schedule__slot-dur">{% if slot.max_duration_minutes > 60 %}до {% endif %}{{ slot.max_duration_label }}</span>
+                                {% endif %}
+                            </div>
+                            <div class="court-schedule__slot-bottom">
+                                {% if slot.price_display %}
+                                <span class="court-schedule__slot-price">{{ slot.price_display }}</span>
+                                {% endif %}
+                                <span class="court-schedule__slot-courts">{{ slot.courts_summary }}</span>
+                            </div>
+                        {% if slot.booking_url or schedule.booking_url %}
+                        </a>
+                        {% else %}
+                        </div>
+                        {% endif %}
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <p class="court-schedule__empty">
+                        На выбранную дату свободных окон не найдено. Выберите другой день или уточните наличие на сайте клуба.
+                    </p>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+
+            <p class="court-schedule__disclaimer">
+                Расписание обновляется автоматически с сайта клуба. Свободный слот может быть уже занят в момент перехода — актуальное наличие и итоговую стоимость подтверждает клуб при бронировании.
+            </p>
+        </div>
+    </section>
+    {% endif %}
+
     {% if court.description %}
     <div class="card mt-4">
         <div class="card-body">{{ court.description }}</div>
@@ -741,6 +842,52 @@ document.addEventListener('DOMContentLoaded', function () {
     setActiveStars(getSelectedScore());
 });
 </script>
+{% if schedule.has_schedule %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    var root = document.querySelector('[data-court-schedule]');
+    if (!root) {
+        return;
+    }
+    var tabs = Array.prototype.slice.call(root.querySelectorAll('[data-schedule-tab]'));
+    var panels = Array.prototype.slice.call(root.querySelectorAll('[data-schedule-panel]'));
+    if (!tabs.length || !panels.length) {
+        return;
+    }
+
+    function activateDate(dateIso) {
+        tabs.forEach(function (tab) {
+            var isTarget = tab.getAttribute('data-schedule-tab') === dateIso;
+            tab.classList.toggle('is-active', isTarget);
+            tab.setAttribute('aria-selected', isTarget ? 'true' : 'false');
+        });
+        panels.forEach(function (panel) {
+            var isTarget = panel.getAttribute('data-schedule-panel') === dateIso;
+            panel.hidden = !isTarget;
+        });
+    }
+
+    tabs.forEach(function (tab, index) {
+        tab.addEventListener('click', function () {
+            activateDate(tab.getAttribute('data-schedule-tab'));
+        });
+        tab.addEventListener('keydown', function (event) {
+            var nextIndex = null;
+            if (event.key === 'ArrowRight') {
+                nextIndex = (index + 1) % tabs.length;
+            } else if (event.key === 'ArrowLeft') {
+                nextIndex = (index - 1 + tabs.length) % tabs.length;
+            }
+            if (nextIndex !== null) {
+                event.preventDefault();
+                tabs[nextIndex].focus();
+                activateDate(tabs[nextIndex].getAttribute('data-schedule-tab'));
+            }
+        });
+    });
+});
+</script>
+{% endif %}
 {% if court_has_coords and yandex_maps_api_key %}
 <script src="https://api-maps.yandex.ru/2.1?apikey={{ yandex_maps_api_key }}&lang=ru_RU" type="text/javascript"></script>
 <script>

@@ -1,0 +1,434 @@
+"""Интеграционные тесты синхронизации, команд, админки и витрины онлайн-расписания кортов."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from decimal import Decimal
+from io import StringIO
+from unittest.mock import patch
+
+from django.conf import settings as django_settings
+from django.contrib import admin
+from django.core.management import call_command
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.courts.admin import CourtAdmin, CourtScheduleSourceInline
+from apps.courts.models import (
+    Court,
+    CourtAvailabilitySlot,
+    CourtScheduleProvider,
+    CourtScheduleSource,
+)
+from apps.courts.schedule.sync import sync_source
+from apps.courts.schedule.types import DetectedScheduleSource, ProviderError, SlotData
+from apps.courts.surfaces import CourtSurface
+
+
+def _make_court(
+    *,
+    name: str,
+    slug: str,
+    city: str = "Москва",
+    website: str = "",
+    is_indoor: bool = True,
+    is_outdoor: bool = False,
+    indoor_surfaces: list[str] | None = None,
+) -> Court:
+    """Создать активный тестовый корт."""
+    return Court.objects.create(
+        name=name,
+        slug=slug,
+        city=city,
+        address="ул. Спортивная, 1",
+        indoor_surfaces=(
+            indoor_surfaces if indoor_surfaces is not None else [CourtSurface.HARD]
+        ),
+        is_indoor=is_indoor,
+        is_outdoor=is_outdoor,
+        website=website,
+        is_active=True,
+    )
+
+
+class CourtScheduleSyncTestCase(TestCase):
+    """Тесты сервиса синхронизации и management-команд."""
+
+    def setUp(self) -> None:
+        self.court = _make_court(
+            name="Теннис Марфино",
+            slug="tennis-marfino",
+            website="https://tennis-marfino.ru/",
+        )
+        self.source = CourtScheduleSource.objects.create(
+            court=self.court,
+            provider=CourtScheduleProvider.VIVACRM,
+            external_id="AsLVD1",
+            booking_url="https://tennis-marfino.ru/booking",
+            config={"master_service_id": "ms-1"},
+            is_enabled=True,
+        )
+
+    def test_sync_source_deduplicates_and_replaces_slots(self) -> None:
+        now = timezone.now()
+        tomorrow = timezone.localdate(now) + timedelta(days=1)
+
+        fake_provider = patch(
+            "apps.courts.schedule.sync.get_provider",
+        )
+        with fake_provider as get_prov_mock:
+            get_prov_mock.return_value.fetch_slots.return_value = [
+                SlotData(
+                    date=tomorrow,
+                    start_minute=1140,  # 19:00
+                    duration_minutes=30,
+                    max_duration_minutes=90,
+                    court_label="Корт 1",
+                    price=Decimal("2500.00"),
+                ),
+                # Дубликат того же корта и времени с большей длительностью и меньшей ценой
+                SlotData(
+                    date=tomorrow,
+                    start_minute=1140,
+                    duration_minutes=30,
+                    max_duration_minutes=120,
+                    court_label="Корт 1",
+                    price=Decimal("2200.00"),
+                ),
+            ]
+            result = sync_source(self.source, days=3, now=now)
+
+        self.assertTrue(result.ok)
+        self.assertEqual(result.slots_count, 1)
+        self.source.refresh_from_db()
+        self.assertEqual(self.source.last_slots_count, 1)
+        self.assertEqual(self.source.last_error, "")
+        self.assertIsNotNone(self.source.last_synced_at)
+
+        slot = CourtAvailabilitySlot.objects.get(source=self.source)
+        self.assertEqual(slot.max_duration_minutes, 120)
+        self.assertEqual(slot.price, Decimal("2200.00"))
+        self.assertTrue(slot.is_indoor)
+        self.assertEqual(slot.surface, "Хард")
+
+    def test_sync_error_keeps_existing_slots_and_records_error(self) -> None:
+        now = timezone.now()
+        tomorrow = timezone.localdate(now) + timedelta(days=1)
+        CourtAvailabilitySlot.objects.create(
+            court=self.court,
+            source=self.source,
+            date=tomorrow,
+            start_minute=600,
+            duration_minutes=60,
+            max_duration_minutes=60,
+            court_label="Корт 1",
+            synced_at=now,
+        )
+
+        with patch("apps.courts.schedule.sync.get_provider") as get_prov_mock:
+            get_prov_mock.return_value.fetch_slots.side_effect = ProviderError(
+                "HTTP 503"
+            )
+            result = sync_source(self.source, days=2, now=now)
+
+        self.assertFalse(result.ok)
+        self.assertIn("HTTP 503", result.error)
+        self.source.refresh_from_db()
+        self.assertIn("HTTP 503", self.source.last_error)
+        # Существующие слоты не затёрты временным сбоем провайдера
+        self.assertEqual(
+            CourtAvailabilitySlot.objects.filter(source=self.source).count(), 1
+        )
+
+    def test_sync_all_sources_cleans_past_slots_and_command_runs(self) -> None:
+        now = timezone.now()
+        yesterday = timezone.localdate(now) - timedelta(days=1)
+        tomorrow = timezone.localdate(now) + timedelta(days=1)
+
+        CourtAvailabilitySlot.objects.create(
+            court=self.court,
+            source=self.source,
+            date=yesterday,
+            start_minute=600,
+            duration_minutes=60,
+            max_duration_minutes=60,
+            synced_at=now,
+        )
+
+        with patch("apps.courts.schedule.sync.get_provider") as get_prov_mock:
+            get_prov_mock.return_value.fetch_slots.return_value = [
+                SlotData(
+                    date=tomorrow,
+                    start_minute=600,
+                    duration_minutes=60,
+                    max_duration_minutes=60,
+                    court_label="Корт 2",
+                )
+            ]
+            out = StringIO()
+            call_command(
+                "sync_court_schedules", "--days", "3", "--workers", "1", stdout=out
+            )
+
+        self.assertIn("[OK]", out.getvalue())
+        self.assertFalse(CourtAvailabilitySlot.objects.filter(date=yesterday).exists())
+        self.assertEqual(CourtAvailabilitySlot.objects.filter(date=tomorrow).count(), 1)
+
+        # Dry-run не обращается к провайдеру
+        dry_out = StringIO()
+        call_command("sync_court_schedules", "--dry-run", stdout=dry_out)
+        self.assertIn("Dry-run", dry_out.getvalue())
+        self.assertIn("AsLVD1", dry_out.getvalue())
+
+    def test_detect_command_creates_supported_sources_idempotently(self) -> None:
+        club = _make_court(
+            name="Fly Tennis",
+            slug="fly-tennis",
+            website="https://fly-tennis.ru/",
+        )
+        detected_items = [
+            DetectedScheduleSource(
+                provider=CourtScheduleProvider.YCLIENTS,
+                external_id="971026",
+                booking_url="https://n971026.yclients.com/",
+                supported=True,
+                note="YCLIENTS форма",
+            ),
+            DetectedScheduleSource(
+                provider="reservi_1c",
+                external_id="salon-1",
+                booking_url="https://fly-tennis.ru/",
+                supported=False,
+                note="1C info",
+            ),
+        ]
+
+        with patch(
+            "apps.courts.management.commands.detect_court_schedule_sources."
+            "detect_schedule_sources_for_url",
+            return_value=detected_items,
+        ):
+            out1 = StringIO()
+            call_command(
+                "detect_court_schedule_sources",
+                "--court-id",
+                str(club.pk),
+                "--create",
+                stdout=out1,
+            )
+            out2 = StringIO()
+            call_command(
+                "detect_court_schedule_sources",
+                "--court-id",
+                str(club.pk),
+                "--create",
+                stdout=out2,
+            )
+
+        self.assertIn("[СОЗДАН]", out1.getvalue())
+        self.assertIn("[уже есть]", out2.getvalue())
+        self.assertEqual(
+            CourtScheduleSource.objects.filter(
+                court=club,
+                provider=CourtScheduleProvider.YCLIENTS,
+                external_id="971026",
+            ).count(),
+            1,
+        )
+        self.assertFalse(
+            CourtScheduleSource.objects.filter(provider="reservi_1c").exists()
+        )
+
+
+class CourtScheduleViewsTestCase(TestCase):
+    """Тесты отображения и фильтрации онлайн-расписания в каталоге и на странице корта."""
+
+    def setUp(self) -> None:
+        self.now = timezone.now()
+        self.tomorrow = timezone.localdate(self.now) + timedelta(days=1)
+        self.day_after = timezone.localdate(self.now) + timedelta(days=2)
+
+        self.club_online = _make_court(
+            name="Клуб Онлайн",
+            slug="club-online",
+            city="Москва",
+            website="https://club-online.ru/",
+        )
+        self.club_offline = _make_court(
+            name="Клуб Без Виджета",
+            slug="club-offline",
+            city="Москва",
+        )
+        self.source = CourtScheduleSource.objects.create(
+            court=self.club_online,
+            provider=CourtScheduleProvider.FINDSPORT,
+            external_id="5154",
+            booking_url="https://findsport.ru/playground/5154",
+            is_enabled=True,
+            last_synced_at=self.now - timedelta(minutes=5),
+            last_slots_count=2,
+        )
+
+    def _add_slot(
+        self,
+        *,
+        slot_date=None,
+        start_minute: int = 1140,
+        max_duration: int = 120,
+        court_label: str = "Корт 1",
+        price: Decimal | None = Decimal("3500.00"),
+        synced_at: datetime | None = None,
+    ) -> CourtAvailabilitySlot:
+        return CourtAvailabilitySlot.objects.create(
+            court=self.club_online,
+            source=self.source,
+            date=slot_date or self.tomorrow,
+            start_minute=start_minute,
+            duration_minutes=30,
+            max_duration_minutes=max_duration,
+            court_label=court_label,
+            price=price,
+            synced_at=synced_at or (self.now - timedelta(minutes=5)),
+        )
+
+    def test_catalog_hides_schedule_bar_when_no_fresh_slots(self) -> None:
+        response = self.client.get(reverse("court_list"), secure=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "courts-schedule-bar")
+        self.assertContains(response, "Клуб Онлайн")
+        self.assertContains(response, "Клуб Без Виджета")
+
+    def test_catalog_shows_schedule_chips_and_filters_by_online_date_time_duration(
+        self,
+    ) -> None:
+        # Утренний короткий слот (1 час) и вечерний длинный слот (2 часа)
+        self._add_slot(
+            slot_date=self.tomorrow,
+            start_minute=540,  # 09:00
+            max_duration=60,
+            court_label="Корт 1",
+        )
+        self._add_slot(
+            slot_date=self.tomorrow,
+            start_minute=1140,  # 19:00
+            max_duration=120,
+            court_label="Корт 2",
+        )
+
+        # Общий каталог показывает панель расписания и превью слотов на карточке
+        all_resp = self.client.get(reverse("court_list"), secure=True)
+        self.assertEqual(all_resp.status_code, 200)
+        self.assertContains(all_resp, "courts-schedule-bar")
+        self.assertContains(all_resp, "court-card__schedule")
+        self.assertContains(all_resp, "09:00")
+        self.assertContains(all_resp, "19:00")
+
+        # Фильтр online=1 оставляет только клуб со свободными слотами
+        online_resp = self.client.get(
+            reverse("court_list"),
+            {"online": "1"},
+            secure=True,
+        )
+        self.assertContains(online_resp, "Клуб Онлайн")
+        self.assertNotContains(online_resp, "Клуб Без Виджета")
+
+        # Фильтр по дате, вечеру и длительности от 2 часов находит 19:00
+        evening_resp = self.client.get(
+            reverse("court_list"),
+            {
+                "date": self.tomorrow.isoformat(),
+                "time": "evening",
+                "duration": "120",
+            },
+            secure=True,
+        )
+        self.assertContains(evening_resp, "Клуб Онлайн")
+        self.assertContains(evening_resp, "19:00")
+        self.assertNotContains(evening_resp, "09:00")
+
+        # Фильтр «утро + от 2 часов» ничего не находит (утренний слот только 1 ч)
+        morning_2h = self.client.get(
+            reverse("court_list"),
+            {
+                "date": self.tomorrow.isoformat(),
+                "time": "morning",
+                "duration": "120",
+            },
+            secure=True,
+        )
+        self.assertNotContains(morning_2h, "Клуб Онлайн")
+        self.assertContains(morning_2h, "Корты не найдены.")
+
+    def test_stale_slots_are_hidden_on_catalog_and_detail(self) -> None:
+        stale_time = self.now - timedelta(hours=5)
+        self.source.last_synced_at = stale_time
+        self.source.save(update_fields=["last_synced_at"])
+        self._add_slot(synced_at=stale_time)
+
+        list_resp = self.client.get(reverse("court_list"), {"online": "1"}, secure=True)
+        self.assertNotContains(list_resp, "Клуб Онлайн")
+
+        detail_resp = self.client.get(
+            reverse("court_detail", kwargs={"slug": self.club_online.slug}),
+            secure=True,
+        )
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertNotContains(detail_resp, 'id="court-schedule"')
+
+    def test_court_detail_renders_interactive_schedule_and_disclaimer(self) -> None:
+        self._add_slot(
+            slot_date=self.tomorrow,
+            start_minute=1140,  # 19:00
+            max_duration=120,
+            court_label="Корт 3",
+            price=Decimal("2800.00"),
+        )
+        self._add_slot(
+            slot_date=self.day_after,
+            start_minute=600,  # 10:00
+            max_duration=60,
+            court_label="Корт 1",
+            price=Decimal("2400.00"),
+        )
+
+        response = self.client.get(
+            reverse("court_detail", kwargs={"slug": self.club_online.slug}),
+            {"date": self.day_after.isoformat()},
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="court-schedule"')
+        self.assertContains(response, "Свободное время онлайн")
+        self.assertContains(response, "На сайт клуба")
+        self.assertContains(response, "https://findsport.ru/playground/5154")
+        self.assertContains(response, "обновлено")
+        self.assertContains(response, "19:00")
+        self.assertContains(response, "10:00")
+        self.assertContains(response, "Свободный слот может быть уже занят")
+        self.assertEqual(
+            response.context["schedule"]["active_date_iso"],
+            self.day_after.isoformat(),
+        )
+
+
+class CourtScheduleConfigAndAdminTestCase(TestCase):
+    """Проверка регистрации cron-задачи, настроек и Django Admin."""
+
+    def test_cronjob_and_freshness_setting_registered(self) -> None:
+        self.assertIn(
+            (
+                "*/15 * * * *",
+                "django.core.management.call_command",
+                ["sync_court_schedules"],
+            ),
+            django_settings.CRONJOBS,
+        )
+        self.assertGreaterEqual(django_settings.COURT_SCHEDULE_FRESHNESS_MINUTES, 15)
+
+    def test_admin_registration(self) -> None:
+        self.assertIn(CourtScheduleSource, admin.site._registry)
+        self.assertIn(CourtAvailabilitySlot, admin.site._registry)
+        self.assertIn(CourtScheduleSourceInline, CourtAdmin.inlines)
+        self.assertIn("detect_schedule_sources_for_selected_courts", CourtAdmin.actions)
+        self.assertIn("sync_schedules_for_selected_courts", CourtAdmin.actions)

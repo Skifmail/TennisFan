@@ -23,6 +23,9 @@
 
     <div class="container">
         <form method="get" class="filter-bar courts-filters">
+            {% if schedule_filter_active %}
+            <input type="hidden" name="online" value="1">
+            {% endif %}
             <div class="courts-filters__row courts-filters__row--search">
             <div class="courts-filters__field{% if current_sport %} is-active{% endif %}">
                 <label class="courts-filters__label" for="court-filter-sport">Вид спорта</label>
@@ -106,12 +109,56 @@
                 </div>
             </div>
             </div>
+            {% if show_schedule_bar %}
+            <div class="courts-schedule-bar">
+                <div class="courts-schedule-mode" role="group" aria-label="Режим показа кортов">
+                    <a
+                        href="{% url 'court_list' %}{% if schedule_all_query %}?{{ schedule_all_query }}{% endif %}"
+                        class="courts-schedule-mode__tab{% if not schedule_filter_active %} is-active{% endif %}"
+                    >Все корты</a>
+                    <a
+                        href="{% url 'court_list' %}?{{ schedule_online_query }}"
+                        class="courts-schedule-mode__tab{% if schedule_filter_active %} is-active{% endif %}"
+                    >
+                        <span class="courts-schedule-dot" aria-hidden="true"></span>
+                        <span>Свободные окна</span>
+                        <span class="courts-schedule-mode__count">{{ online_courts_count }}</span>
+                    </a>
+                </div>
+                <div class="courts-schedule-controls">
+                    <div class="courts-filters__field courts-filters__field--compact{% if current_schedule_date != 'any' %} is-active{% endif %}">
+                        <label class="courts-filters__label" for="court-filter-date">Дата</label>
+                        <select id="court-filter-date" name="date" class="form-control" onchange="this.form.submit()">
+                            {% for opt in schedule_date_options %}
+                            <option value="{{ opt.value }}" {% if current_schedule_date == opt.value %}selected{% endif %}>{{ opt.label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="courts-filters__field courts-filters__field--compact{% if current_schedule_time != 'any' %} is-active{% endif %}">
+                        <label class="courts-filters__label" for="court-filter-time">Время</label>
+                        <select id="court-filter-time" name="time" class="form-control" onchange="this.form.submit()">
+                            {% for value, label in schedule_time_choices %}
+                            <option value="{{ value }}" {% if current_schedule_time == value %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="courts-filters__field courts-filters__field--compact{% if current_schedule_duration > 60 %} is-active{% endif %}">
+                        <label class="courts-filters__label" for="court-filter-duration">Длительность</label>
+                        <select id="court-filter-duration" name="duration" class="form-control" onchange="this.form.submit()">
+                            {% for value, label in schedule_duration_choices %}
+                            <option value="{{ value }}" {% if current_schedule_duration == value %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+            </div>
+            {% endif %}
         </form>
 
         {% if courts %}
         <div class="courts-grid">
             {% for court in courts %}
-            <a href="{% url 'court_detail' slug=court.slug %}" class="card court-card">
+            <a href="{% url 'court_detail' slug=court.slug %}{% if court.schedule_summary and current_schedule_date != 'any' %}?date={{ current_schedule_date }}#court-schedule{% elif court.schedule_summary and schedule_filter_active %}#court-schedule{% endif %}" class="card court-card">
                 <div class="court-card__media">
                     {% if court.image %}
                     {% if forloop.counter <= 3 %}
@@ -142,6 +189,27 @@
                         <span class="court-card__chip">Открытый</span>
                         {% endif %}
                     </div>
+                    {% if court.schedule_summary %}
+                    <div class="court-card__schedule">
+                        <div class="court-card__schedule-head">
+                            <span class="court-card__schedule-day">
+                                <span class="courts-schedule-dot" aria-hidden="true"></span>
+                                {{ court.schedule_summary.display_date_label }}
+                            </span>
+                            {% if court.schedule_summary.synced_ago %}
+                            <span class="court-card__schedule-fresh">{{ court.schedule_summary.synced_ago }}</span>
+                            {% endif %}
+                        </div>
+                        <div class="court-card__slots">
+                            {% for slot in court.schedule_summary.slots %}
+                            <span class="court-card__slot-chip"{% if slot.price_display %} title="{{ slot.price_display }}"{% endif %}>{{ slot.start_time }}</span>
+                            {% endfor %}
+                            {% if court.schedule_summary.extra_count %}
+                            <span class="court-card__slot-chip court-card__slot-chip--more">+{{ court.schedule_summary.extra_count }}</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% endif %}
                     <div class="court-card__footer">
                         {% if court.rental_price_min or court.rental_price_max or court.price_per_hour %}
                         <span class="court-card__price">
@@ -188,7 +256,11 @@
         {% else %}
         <div class="courts-empty">
             <h2 class="courts-empty__title">Корты не найдены.</h2>
+            {% if schedule_filter_active %}
+            <p class="courts-empty__text">По выбранным параметрам свободных окон не найдено. Попробуйте другую дату, время или посмотрите все корты.</p>
+            {% else %}
             <p class="courts-empty__text">Попробуйте другое название, город или покрытие.</p>
+            {% endif %}
             {% if has_court_filters %}
             <a class="btn btn-outline courts-empty__reset" href="{% url 'court_list' %}">Сбросить фильтры</a>
             {% endif %}

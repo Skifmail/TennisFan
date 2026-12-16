@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import io
+import re
 from datetime import date, timedelta
+from pathlib import Path
 
+from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
 from django.urls import reverse
@@ -554,3 +557,47 @@ class PhotoUploadPromptViewsTestCase(TestCase):
         response = self.client.post(self.dismiss_url, secure=True)
         self.assertEqual(response.status_code, 403)
         self.assertFalse(TournamentPhotoPromptDismissal.objects.exists())
+
+
+class TournamentPhotoTileDisplayTestCase(TestCase):
+    """Проверка отображения плитки фото турнира без обрезки кадров."""
+
+    def test_detail_renders_photo_backdrop_var_and_contain_css(self) -> None:
+        """Плитка фото передаёт фон-подложку и вписывает снимок через object-fit: contain."""
+        tournament = Tournament.objects.create(
+            name="Турнир Воскресенск",
+            slug="turnir-voskresensk-tile",
+            city="Воскресенск",
+            start_date=date.today(),
+            format="round_robin",
+        )
+        TournamentPhoto.objects.create(
+            tournament=tournament,
+            image=_make_test_image("vertical.jpg", size=(600, 900)),
+            caption="Поздравляем с победой!",
+        )
+
+        response = self.client.get(
+            reverse("tournament_detail", kwargs={"slug": tournament.slug}),
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "--tournament-photo-bg: url(")
+
+        img_rule_re = re.compile(
+            r"\.tournament-photos__item\s+img\s*\{(?P<body>[^}]*)\}",
+            re.DOTALL,
+        )
+        base_dir = Path(settings.BASE_DIR)
+        for rel_path in (
+            "static/css/pages/tournament-pages-extra.css",
+            "static/css/style.min.css",
+        ):
+            css = (base_dir / rel_path).read_text(encoding="utf-8")
+            match = img_rule_re.search(css)
+            self.assertIsNotNone(match, msg=rel_path)
+            assert match is not None
+            body = match.group("body")
+            self.assertIn("object-fit: contain;", body, msg=rel_path)
+            self.assertNotIn("object-fit: cover;", body, msg=rel_path)
+            self.assertIn(".tournament-photos__item::before", css, msg=rel_path)

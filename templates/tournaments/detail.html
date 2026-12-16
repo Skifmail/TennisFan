@@ -116,6 +116,7 @@
                     <figure class="tournament-photos__item-wrap">
                         <a href="{{ photo.image.url }}"
                            class="js-lightbox tournament-photos__item"
+                           style="--tournament-photo-bg: url('{{ photo.image|media_variant:'thumb'|escape }}');"
                            data-lightbox-src="{{ photo.image.url }}"
                            data-lightbox-caption="{{ photo.caption|default:'' }}"
                            data-lightbox-group="tournament-photos"{% if photo.is_winner_photo %}

@@ -5,6 +5,8 @@ from typing import Final
 
 import pytest
 import yaml
+from channels_redis.core import RedisChannelLayer
+from django.conf import settings
 
 ROOT: Final = Path(__file__).resolve().parents[3]
 
@@ -98,3 +100,20 @@ def test_ci_when_building_image_should_check_removed_server_packages_are_absent(
     assert "find_spec" in checks
     for package in ("daphne", "twisted", "uvicorn", "websockets"):
         assert package in checks
+
+
+def test_channel_layer_when_configured_should_exceed_brpop_timeout() -> None:
+    """Таймаут сокета RedisChannelLayer строго больше brpop_timeout (BZPOPMIN).
+
+    В redis-py 8+ socket_timeout по умолчанию равен 5 с и совпадает с
+    RedisChannelLayer.brpop_timeout, из-за чего пустой WebSocket падает каждые 5 с.
+    """
+    layer_config = settings.CHANNEL_LAYERS["default"]["CONFIG"]
+    layer = RedisChannelLayer(**layer_config)
+    pool = layer.create_pool(0)
+    connection = pool.make_connection()
+    socket_timeout = connection.socket_timeout
+    socket_connect_timeout = connection.socket_connect_timeout
+    assert socket_timeout is None or socket_timeout > RedisChannelLayer.brpop_timeout
+    assert socket_connect_timeout is not None and socket_connect_timeout > 0
+    assert layer.hosts[0]["address"] == settings.CHAT_REDIS_URL

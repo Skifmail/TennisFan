@@ -622,23 +622,17 @@ class CourtScheduleSourceAdmin(admin.ModelAdmin):
     def sync_status_badge(self, obj: CourtScheduleSource) -> str:
         """Цветовой индикатор статуса последней синхронизации."""
         if obj.last_error:
-            return cast(
-                str,
-                format_html(
-                    '<span style="background:#d9534f;color:#fff;padding:2px 8px;border-radius:4px;">Ошибка</span>'
-                ),
-            )
-        if obj.last_synced_at:
-            return cast(
-                str,
-                format_html(
-                    '<span style="background:#5cb85c;color:#fff;padding:2px 8px;border-radius:4px;">OK</span>'
-                ),
-            )
+            color, label = "#d9534f", "Ошибка"
+        elif obj.last_synced_at:
+            color, label = "#5cb85c", "OK"
+        else:
+            color, label = "#777", "Ожидает"
         return cast(
             str,
             format_html(
-                '<span style="background:#777;color:#fff;padding:2px 8px;border-radius:4px;">Ожидает</span>'
+                '<span style="background:{};color:#fff;padding:2px 8px;border-radius:4px;">{}</span>',
+                color,
+                label,
             ),
         )
 

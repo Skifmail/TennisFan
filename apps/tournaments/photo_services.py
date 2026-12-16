@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from django.db.models import Q
 
@@ -109,3 +109,50 @@ def get_next_photo_order(tournament: Tournament) -> int:
     if last is None:
         return 0
     return int(last) + 1
+
+
+def can_manage_all_tournament_winner_photos(user: Any, tournament: Tournament) -> bool:
+    """Проверить, может ли пользователь отмечать победными любые фото турнира.
+
+    Доступ есть у администраторов платформы (``is_staff`` / ``is_superuser``)
+    и у управляющих клубом данного турнира.
+
+    Args:
+        user: Пользователь запроса.
+        tournament: Турнир, которому принадлежит галерея.
+
+    Returns:
+        bool: ``True``, если пользователь может переключать отметку на всех фото.
+    """
+    if not user or not getattr(user, "is_authenticated", False):
+        return False
+    if getattr(user, "is_staff", False) or getattr(user, "is_superuser", False):
+        return True
+    if tournament.club_id and tournament.club is not None:
+        from apps.clubs.services import user_can_manage_club
+
+        return user_can_manage_club(user, tournament.club)
+    return False
+
+
+def can_toggle_tournament_photo_winner(
+    user: Any, tournament: Tournament, photo: TournamentPhoto
+) -> bool:
+    """Проверить, может ли пользователь переключить отметку победного фото.
+
+    Доступ есть у администраторов платформы, управляющих турнира и автора фото.
+
+    Args:
+        user: Пользователь запроса.
+        tournament: Турнир, которому принадлежит фото.
+        photo: Фотография турнира.
+
+    Returns:
+        bool: ``True``, если переключение разрешено.
+    """
+    if can_manage_all_tournament_winner_photos(user, tournament):
+        return True
+    if not user or not getattr(user, "is_authenticated", False):
+        return False
+    player = getattr(user, "player", None)
+    return bool(player and getattr(photo, "uploaded_by_id", None) == player.pk)

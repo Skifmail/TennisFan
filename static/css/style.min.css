@@ -8767,6 +8767,7 @@ body.has-fullscreen-loader {
 }
 
 .lightbox-close,
+.lightbox-sound,
 .lightbox-prev,
 .lightbox-next {
     position: fixed;
@@ -8781,13 +8782,19 @@ body.has-fullscreen-loader {
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: background 0.2s;
+    transition: background 0.2s, border-color 0.2s, transform 0.15s;
     padding: 0;
     line-height: 1;
     z-index: 1;
 }
 
+.lightbox-sound[hidden],
+.lightbox-winner-pill[hidden] {
+    display: none;
+}
+
 .lightbox-close:hover,
+.lightbox-sound:hover,
 .lightbox-prev:hover,
 .lightbox-next:hover {
     background: var(--color-primary);
@@ -8797,6 +8804,102 @@ body.has-fullscreen-loader {
     top: var(--spacing-md);
     right: var(--spacing-md);
     font-size: 2.5rem;
+}
+
+.lightbox-sound {
+    top: var(--spacing-md);
+    right: calc(var(--spacing-md) + 58px);
+    font-size: 1.25rem;
+    border: 1px solid rgb(234 179 8 / 45%);
+    background: rgb(234 179 8 / 22%);
+}
+
+.lightbox-sound.is-muted {
+    border-color: rgb(255 255 255 / 20%);
+    background: rgb(15 23 42 / 72%);
+    opacity: 0.85;
+}
+
+.lightbox-winner-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 var(--spacing-sm);
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid rgb(234 179 8 / 50%);
+    background: linear-gradient(135deg, rgb(234 179 8 / 24%), rgb(166 130 74 / 28%));
+    color: #fde68a;
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    flex-shrink: 0;
+}
+
+.lightbox-overlay--winner .lightbox-img {
+    box-shadow:
+        0 0 0 1px rgb(234 179 8 / 55%),
+        0 16px 48px rgb(234 179 8 / 20%);
+}
+
+/* Отметка и бейдж «На фото победители» на превью фотографий */
+.gallery-photo-wrap {
+    position: relative;
+    height: 100%;
+}
+
+.photo-winner-toggle-form {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    z-index: 3;
+    margin: 0;
+}
+
+.photo-winner-btn,
+.photo-winner-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 999px;
+    font-size: 14px;
+    line-height: 1;
+}
+
+.photo-winner-btn {
+    border: 1px solid rgb(255 255 255 / 22%);
+    background: rgb(15 23 42 / 72%);
+    color: rgb(248 250 252 / 55%);
+    cursor: pointer;
+    filter: grayscale(1);
+    transition: background 0.18s, border-color 0.18s, transform 0.15s, filter 0.18s, box-shadow 0.18s;
+}
+
+.photo-winner-btn:hover {
+    filter: grayscale(0.2);
+    border-color: rgb(234 179 8 / 65%);
+    background: rgb(15 23 42 / 88%);
+    transform: scale(1.06);
+}
+
+.photo-winner-btn.is-active,
+.photo-winner-badge {
+    border: 1px solid rgb(250 204 21 / 80%);
+    background: linear-gradient(135deg, rgb(180 130 34 / 92%), rgb(120 78 16 / 92%));
+    color: #fef3c7;
+    filter: none;
+    box-shadow: 0 2px 10px rgb(234 179 8 / 38%);
+}
+
+.photo-winner-badge {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    z-index: 3;
+    pointer-events: none;
 }
 
 .lightbox-prev {
@@ -8818,6 +8921,20 @@ body.has-fullscreen-loader {
         height: 40px;
         font-size: 1.75rem;
         background: rgb(166 130 74 / 55%);
+    }
+
+    .lightbox-sound {
+        width: 42px;
+        height: 42px;
+        font-size: 1.15rem;
+        right: calc(var(--spacing-md) + 54px);
+    }
+
+    .photo-winner-btn,
+    .photo-winner-badge {
+        width: 25px;
+        height: 25px;
+        font-size: 13px;
     }
 
     .lightbox-prev {
@@ -20011,6 +20128,24 @@ html.export-loader-open {
 
 .tournament-photos__upload-label .form-control {
     max-width: 100%;
+}
+
+.tournament-photos__winner-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--color-text);
+    cursor: pointer;
+    user-select: none;
+}
+
+.tournament-photos__winner-check input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--color-primary);
+    cursor: pointer;
 }
 
 .tournament-photos__upload-hint {

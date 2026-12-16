@@ -13,5 +13,10 @@ urlpatterns = [
         views.tournament_gallery_detail,
         name="tournament_gallery_detail",
     ),
+    path(
+        "<slug:slug>/photos/<int:pk>/toggle-winner/",
+        views.gallery_photo_toggle_winner,
+        name="gallery_photo_toggle_winner",
+    ),
     path("<slug:slug>/", views.gallery_detail, name="gallery_detail"),
 ]

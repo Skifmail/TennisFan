@@ -89,6 +89,10 @@
                                     <span>Подпись</span>
                                     <input type="text" name="caption" maxlength="200" placeholder="Необязательно" class="form-control">
                                 </label>
+                                <label class="tournament-photos__winner-check">
+                                    <input type="checkbox" name="is_winner_photo" value="1">
+                                    <span>🏆 На фото победители / награждение</span>
+                                </label>
                                 {% if not can_manage_tournament_photos %}
                                 <p class="tournament-photos__upload-hint">
                                     Загружено {{ participant_photo_count }} из {{ participant_photo_limit }} ваших фото.
@@ -114,12 +118,29 @@
                            class="js-lightbox tournament-photos__item"
                            data-lightbox-src="{{ photo.image.url }}"
                            data-lightbox-caption="{{ photo.caption|default:'' }}"
-                           data-lightbox-group="tournament-photos">
+                           data-lightbox-group="tournament-photos"{% if photo.is_winner_photo %}
+                           data-lightbox-winner="1"{% endif %}>
                             {% media_img photo.image "thumb" alt=photo.caption %}
                             {% if photo.caption %}
                             <span class="tournament-photos__caption">{{ photo.caption }}</span>
                             {% endif %}
                         </a>
+                        {% if can_toggle_all_tournament_winner_photos or current_player and photo.uploaded_by_id == current_player.id %}
+                        <form method="post"
+                              action="{% url 'tournament_photo_toggle_winner' slug=tournament.slug pk=photo.pk %}"
+                              class="photo-winner-toggle-form"
+                              data-winner-toggle-form>
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                            <button type="submit"
+                                    class="photo-winner-btn{% if photo.is_winner_photo %} is-active{% endif %}"
+                                    aria-pressed="{{ photo.is_winner_photo|yesno:'true,false' }}"
+                                    aria-label="{% if photo.is_winner_photo %}Убрать отметку «На фото победители»{% else %}Отметить «На фото победители»{% endif %}"
+                                    title="{% if photo.is_winner_photo %}На фото победители (играет музыка) — нажмите, чтобы снять отметку{% else %}Отметить: на фото победители (включить победную музыку){% endif %}">🏆</button>
+                        </form>
+                        {% elif photo.is_winner_photo %}
+                        <span class="photo-winner-badge" title="Победители турнира" aria-label="На фото победители">🏆</span>
+                        {% endif %}
                         {% if current_player and photo.uploaded_by_id == current_player.id %}
                         <form method="post"
                               action="{% url 'tournament_photo_delete' slug=tournament.slug pk=photo.pk %}"

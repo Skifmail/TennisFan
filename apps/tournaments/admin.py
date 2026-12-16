@@ -446,7 +446,7 @@ class TournamentPhotoInline(admin.TabularInline):
 
     model = TournamentPhoto
     extra = 1
-    fields = ("image", "caption")
+    fields = ("image", "caption", "is_winner_photo")
 
 
 class ParticipantSelect(forms.SelectMultiple):

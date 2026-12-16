@@ -8,14 +8,17 @@ import markdown
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.contenttypes.models import ContentType
-from django.http import Http404
+from django.http import Http404, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from apps.comments.models import Comment
 from apps.subscriptions.models import RegionalTierPrice, SubscriptionTier
 from apps.subscriptions.utils import user_can_read_comments, user_can_write_comments
 from apps.tournaments.models import Tournament
+from apps.tournaments.photo_services import can_manage_all_tournament_winner_photos
 from apps.tournaments.platform_home import order_with_cancelled_last
 from apps.users.models import Player
 
@@ -26,6 +29,7 @@ from .models import (
     Gallery,
     News,
     Page,
+    Photo,
     StringerCompany,
     StringerCompanyRating,
     StringerPage,
@@ -144,15 +148,59 @@ def gallery_list(request):
 
 
 def gallery_detail(request, slug):
-    """Gallery detail page."""
+    """Страница фотогалереи сайта."""
     gallery = get_object_or_404(
         Gallery.objects.prefetch_related("photos"), slug=slug, is_published=True
     )
-    return render(request, "content/gallery_detail.html", {"gallery": gallery})
+    can_toggle = bool(
+        request.user.is_authenticated
+        and (request.user.is_staff or request.user.is_superuser)
+    )
+    return render(
+        request,
+        "content/gallery_detail.html",
+        {
+            "gallery": gallery,
+            "can_toggle_gallery_winner_photos": can_toggle,
+        },
+    )
+
+
+@login_required
+@require_POST
+def gallery_photo_toggle_winner(request, slug: str, pk: int):
+    """Переключить отметку «На фото победители» у фотографии в ручной галерее."""
+    if not (request.user.is_staff or request.user.is_superuser):
+        return HttpResponseForbidden(
+            "Отмечать победные фото в галерее могут только администраторы."
+        )
+    gallery = get_object_or_404(Gallery, slug=slug)
+    photo = get_object_or_404(Photo, pk=pk, gallery=gallery)
+    photo.is_winner_photo = not photo.is_winner_photo
+    photo.save(update_fields=["is_winner_photo"])
+
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return JsonResponse(
+            {
+                "ok": True,
+                "photo_id": photo.pk,
+                "is_winner_photo": photo.is_winner_photo,
+            }
+        )
+
+    fallback = reverse("gallery_detail", kwargs={"slug": slug})
+    raw_next = (request.POST.get("next") or "").strip()
+    if raw_next and url_has_allowed_host_and_scheme(
+        url=raw_next,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return redirect(raw_next)
+    return redirect(fallback)
 
 
 def tournament_gallery_detail(request, slug):
-    """Автогалерея турнира: фото, загруженные в турнир через админку.
+    """Автогалерея турнира: фото, загруженные в турнир.
 
     Args:
         request (HttpRequest): HTTP-запрос.
@@ -165,15 +213,25 @@ def tournament_gallery_detail(request, slug):
         Http404: если турнир не найден или в нём нет фото.
     """
     tournament = get_object_or_404(
-        Tournament.objects.prefetch_related("photos"), slug=slug
+        Tournament.objects.select_related("club").prefetch_related("photos"), slug=slug
     )
     photos = list(tournament.photos.all())
     if not photos:
         raise Http404("У турнира нет фотографий")
+    current_player = (
+        getattr(request.user, "player", None) if request.user.is_authenticated else None
+    )
     return render(
         request,
         "content/tournament_gallery_detail.html",
-        {"tournament": tournament, "photos": photos},
+        {
+            "tournament": tournament,
+            "photos": photos,
+            "current_player": current_player,
+            "can_toggle_all_tournament_winner_photos": can_manage_all_tournament_winner_photos(
+                request.user, tournament
+            ),
+        },
     )
 
 

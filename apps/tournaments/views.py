@@ -140,8 +140,10 @@ from .models import (
 from .olympic_consolation import _is_olympic
 from .olympic_consolation import generate_bracket as olympic_generate_bracket
 from .photo_services import (
+    can_manage_all_tournament_winner_photos,
     can_participant_delete_photo,
     can_participant_upload_photo,
+    can_toggle_tournament_photo_winner,
     dismiss_photo_upload_prompt,
     get_next_photo_order,
     get_participant_photo_count,
@@ -1583,6 +1585,9 @@ def _get_participant_photo_context(request, tournament):
     return {
         "can_upload_tournament_photo": can_upload_as_participant or can_manage,
         "can_manage_tournament_photos": can_manage,
+        "can_toggle_all_tournament_winner_photos": can_manage_all_tournament_winner_photos(
+            request.user, tournament
+        ),
         "show_tournament_photo_upload_ui": is_active_participant or can_manage,
         "participant_photo_count": count,
         "participant_photo_limit": limit,
@@ -1652,6 +1657,7 @@ def tournament_photo_upload(request, slug):
             tournament=tournament,
             image=form.cleaned_data["image"],
             caption=form.cleaned_data.get("caption", ""),
+            is_winner_photo=bool(form.cleaned_data.get("is_winner_photo")),
             order=get_next_photo_order(tournament),
             uploaded_by=player,
         )
@@ -1702,6 +1708,40 @@ def tournament_photo_prompt_dismiss(request, slug):
         )
 
     dismiss_photo_upload_prompt(tournament, player)
+    fallback = reverse("tournament_detail", kwargs={"slug": slug})
+    return redirect(_get_safe_next_url(request, fallback))
+
+
+@login_required
+def tournament_photo_toggle_winner(request, slug: str, pk: int):
+    """Переключить отметку «На фото победители» у фотографии турнира."""
+    if request.method != "POST":
+        return redirect("tournament_detail", slug=slug)
+
+    tournament = get_object_or_404(Tournament.objects.select_related("club"), slug=slug)
+    photo = get_object_or_404(TournamentPhoto, pk=pk, tournament=tournament)
+
+    if not can_toggle_tournament_photo_winner(request.user, tournament, photo):
+        from django.http import HttpResponseForbidden
+
+        return HttpResponseForbidden(
+            "Отмечать победные фото могут администраторы, организаторы турнира или автор снимка."
+        )
+
+    photo.is_winner_photo = not photo.is_winner_photo
+    photo.save(update_fields=["is_winner_photo"])
+
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        from django.http import JsonResponse
+
+        return JsonResponse(
+            {
+                "ok": True,
+                "photo_id": photo.pk,
+                "is_winner_photo": photo.is_winner_photo,
+            }
+        )
+
     fallback = reverse("tournament_detail", kwargs={"slug": slug})
     return redirect(_get_safe_next_url(request, fallback))
 

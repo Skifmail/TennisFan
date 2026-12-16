@@ -160,9 +160,7 @@ def test_catalog_layout_and_information(
             expect(page.locator(".training-offer")).to_have_count(3)
             featured = page.locator(".training-offer--highest-category")
             expect(featured).to_have_count(1)
-            expect(
-                featured.get_by_text("Тренер высшей категории", exact=True)
-            ).to_be_visible()
+            expect(page.locator(".training-offer__category")).to_have_count(0)
             avatar = featured.locator(".training-offer__avatar")
             expect(avatar).to_be_visible()
             avatar.scroll_into_view_if_needed()
@@ -176,13 +174,6 @@ def test_catalog_layout_and_information(
             assert featured.evaluate(
                 "el => getComputedStyle(el).boxShadow.includes('inset')"
             )
-            badge_layout = """el => {
-                    const badge = el.querySelector('.training-offer__category').getBoundingClientRect();
-                    const media = el.querySelector('.training-offer__media').getBoundingClientRect();
-                    const card = el.getBoundingClientRect();
-                    return badge.bottom <= media.top && badge.right < card.right && badge.left > card.left;
-                }"""
-            assert featured.evaluate(badge_layout)
             expect(
                 page.get_by_role("button", name="Показать тренировки")
             ).to_be_visible()
@@ -226,7 +217,7 @@ def test_catalog_layout_and_information(
 def test_catalog_coach_frame_and_large_text(
     catalog_documents: dict[str, bytes], width: int
 ) -> None:
-    """Рамка тренера постоянная; бейдж и имя выдерживают увеличенный текст."""
+    """Рамка тренера постоянная; имя и карточка выдерживают увеличенный текст."""
     with sync_playwright() as driver:
         browser = driver.chromium.launch(
             executable_path=environ["CHAT_BROWSER_EXECUTABLE"]
@@ -252,9 +243,7 @@ def test_catalog_coach_frame_and_large_text(
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.goto("https://testserver/training/")
             page.add_style_tag(content="html { font-size: 200% !important; }")
-            expect(
-                page.get_by_text("Тренер высшей категории", exact=True)
-            ).to_be_visible()
+            expect(page.locator(".training-offer__title").first).to_be_visible()
             # Увеличенный текст проверяем в границах каталога, не переделывая общий футер.
             assert page.locator(".training-catalog").evaluate(
                 "el => el.scrollWidth <= el.clientWidth + 1"

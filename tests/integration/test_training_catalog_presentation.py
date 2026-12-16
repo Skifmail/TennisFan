@@ -66,7 +66,8 @@ class TrainingCatalogPresentationTests(TestCase):
         self.assertContains(response, player_thumb, count=2)
         self.assertNotContains(response, coach_thumb)
         self.assertContains(response, "training-offer--highest-category", count=2)
-        self.assertContains(response, "Тренер высшей категории", count=2)
+        self.assertNotContains(response, "Тренер высшей категории")
+        self.assertNotContains(response, "training-offer__category")
 
     def test_avatar_falls_back_to_photo_then_initial(self) -> None:
         """Нет аватара — показать фото; нет ни одного снимка — сохранить инициалы."""
@@ -91,12 +92,13 @@ class TrainingCatalogPresentationTests(TestCase):
         self.assertIsNone(self.other_coach.catalog_avatar)
 
     def test_same_name_is_not_highlighted(self) -> None:
-        """Имя не определяет категорию: другой профиль не получает рамку и бейдж."""
+        """Имя не определяет категорию: другой профиль не получает рамку."""
         self.other_coach.name = self.coach.name
         self.other_coach.save(update_fields=["name"])
         self.assertFalse(self.other_coach.is_highest_category)
         response = self.client.get(reverse("training_list"), secure=True)
-        self.assertContains(response, "Тренер высшей категории", count=2)
+        self.assertContains(response, "training-offer--highest-category", count=2)
+        self.assertNotContains(response, "Тренер высшей категории")
 
     def test_city_filters_pin_all_matching_leonid_offers(self) -> None:
         """В двух целевых городах сначала все предложения Леонида, новые выше старых."""
@@ -160,6 +162,7 @@ class TrainingCatalogPresentationTests(TestCase):
             [training.pk for training in response.context["trainings"]],
             [self.other_offer.pk],
         )
+        self.assertNotContains(response, "training-offer--highest-category")
         self.assertNotContains(response, "Тренер высшей категории")
 
     def test_coach_list_pins_global_and_regional_results(self) -> None:

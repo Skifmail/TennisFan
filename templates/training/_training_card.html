@@ -1,9 +1,4 @@
 {% load media_tags %}<article class="training-offer{% if training.coach.is_highest_category %} training-offer--highest-category{% endif %}">
-    {% if training.coach.is_highest_category %}
-    <div class="training-offer__category-row">
-        <span class="training-offer__category">Тренер высшей категории</span>
-    </div>
-    {% endif %}
     <div class="training-offer__media">
         {% if training.image %}
         {% media_img training.image "thumb" alt="" css_class="training-offer__image" %}

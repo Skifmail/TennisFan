@@ -24,6 +24,7 @@ from apps.courts.models import (
 from apps.courts.schedule.sync import sync_source
 from apps.courts.schedule.types import DetectedScheduleSource, ProviderError, SlotData
 from apps.courts.surfaces import CourtSurface
+from apps.users.models import User
 
 
 def _make_court(
@@ -432,3 +433,75 @@ class CourtScheduleConfigAndAdminTestCase(TestCase):
         self.assertIn(CourtScheduleSourceInline, CourtAdmin.inlines)
         self.assertIn("detect_schedule_sources_for_selected_courts", CourtAdmin.actions)
         self.assertIn("sync_schedules_for_selected_courts", CourtAdmin.actions)
+
+    def test_admin_schedule_changelist_and_change_views_render(self) -> None:
+        """Список источников, карточка источника и список слотов открываются без ошибок."""
+        superuser = User.objects.create_superuser(
+            email="courts-schedule-admin@example.test",
+            password="test-only-password",
+        )
+        self.client.force_login(superuser)
+
+        court = _make_court(name="Клуб Админка", slug="club-adminka")
+        now = timezone.now()
+        source_ok = CourtScheduleSource.objects.create(
+            court=court,
+            name="Основной",
+            provider=CourtScheduleProvider.FINDSPORT,
+            external_id="1001",
+            booking_url="https://findsport.ru/playground/1001",
+            last_synced_at=now,
+            last_slots_count=1,
+        )
+        CourtScheduleSource.objects.create(
+            court=court,
+            name="С ошибкой",
+            provider=CourtScheduleProvider.VIVACRM,
+            external_id="err-alias",
+            booking_url="https://club.example/book",
+            last_synced_at=now,
+            last_error="HTTP 502",
+        )
+        CourtScheduleSource.objects.create(
+            court=court,
+            name="Новый",
+            provider=CourtScheduleProvider.YCLIENTS,
+            external_id="2002",
+            booking_url="https://yclients.com/company/2002",
+        )
+        CourtAvailabilitySlot.objects.create(
+            court=court,
+            source=source_ok,
+            date=timezone.localdate() + timedelta(days=1),
+            start_minute=600,
+            max_duration_minutes=60,
+            court_label="Корт 1",
+            price=Decimal("2000.00"),
+            is_indoor=True,
+            synced_at=now,
+        )
+
+        changelist = self.client.get(
+            reverse("admin:courts_courtschedulesource_changelist"), secure=True
+        )
+        self.assertEqual(changelist.status_code, 200)
+        self.assertContains(changelist, "OK")
+        self.assertContains(changelist, "Ошибка")
+        self.assertContains(changelist, "Ожидает")
+
+        change_view = self.client.get(
+            reverse("admin:courts_courtschedulesource_change", args=[source_ok.pk]),
+            secure=True,
+        )
+        self.assertEqual(change_view.status_code, 200)
+
+        slots_list = self.client.get(
+            reverse("admin:courts_courtavailabilityslot_changelist"), secure=True
+        )
+        self.assertEqual(slots_list.status_code, 200)
+        self.assertContains(slots_list, "10:00")
+
+        court_change = self.client.get(
+            reverse("admin:courts_court_change", args=[court.pk]), secure=True
+        )
+        self.assertEqual(court_change.status_code, 200)

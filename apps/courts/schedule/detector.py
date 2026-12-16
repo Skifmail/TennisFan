@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import html as html_lib
+import json
 import re
 from urllib.parse import urlparse
 
@@ -11,6 +13,7 @@ from loguru import logger
 from apps.courts.models import CourtScheduleProvider
 
 from .providers.base import BROWSER_USER_AGENT, DEFAULT_HTTP_TIMEOUT
+from .providers.reservi import probe_reservi_rental_rooms
 from .providers.vivacrm import extract_vivacrm_widget_params
 from .types import DetectedScheduleSource
 
@@ -35,14 +38,72 @@ _VIVACRM_TENANT_RE = re.compile(
     r"https?://(?:cabinet|api)\.vivacrm\.ru/(?:end-user/api/v\d/)?([A-Za-z0-9_-]{4,16})",
     re.IGNORECASE,
 )
-_RESERVI_SALON_RE = re.compile(
-    r"salon_id\s*[:=]\s*['\"]([0-9a-f-]{36})['\"]",
+_RESERVI_SCRIPT_RE = re.compile(
+    r"reservi\.ru/widget-fit1c",
     re.IGNORECASE,
+)
+_UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+_RESERVI_TAG_RE = re.compile(
+    rf"<(?:script|div)\b[^>]*data-fit-(?:salon-id|apikey)\s*=\s*['\"]({_UUID_PATTERN})['\"][^>]*>",
+    re.IGNORECASE | re.DOTALL,
+)
+_RESERVI_DATA_ATTR_RE = re.compile(
+    rf"data-fit-(?:salon-id|apikey)\s*=\s*['\"]({_UUID_PATTERN})['\"]",
+    re.IGNORECASE,
+)
+_RESERVI_SALON_RE = re.compile(
+    rf"salon_id\s*[:=]\s*['\"]({_UUID_PATTERN})['\"]",
+    re.IGNORECASE,
+)
+_RESERVI_DATA_SETTINGS_RE = re.compile(
+    r"data-settings\s*=\s*(?:'([^']*)'|\"([^\"]*)\")",
+    re.IGNORECASE | re.DOTALL,
 )
 _MOBIFITNESS_RE = re.compile(
     r"mobifitness\.ru|com\.mobifitness\.([a-z0-9_]+)",
     re.IGNORECASE,
 )
+
+
+def _extract_reservi_widgets(clean_html: str) -> list[tuple[str, dict[str, str]]]:
+    """Извлечь виджеты 1С:Фитнес / Reservi (``api_key`` и опциональный ``club_id``) из HTML."""
+    by_key: dict[str, dict[str, str]] = {}
+
+    def _register(raw_key: str, club_id: str = "") -> None:
+        key = raw_key.strip().lower()
+        if not key:
+            return
+        cfg = by_key.setdefault(key, {})
+        if club_id and "club_id" not in cfg:
+            cfg["club_id"] = club_id
+
+    for tag_match in _RESERVI_TAG_RE.finditer(clean_html):
+        api_key = tag_match.group(1)
+        club_id = ""
+        settings_match = _RESERVI_DATA_SETTINGS_RE.search(tag_match.group(0))
+        if settings_match:
+            raw_json = html_lib.unescape(
+                settings_match.group(1) or settings_match.group(2) or ""
+            ).strip()
+            if raw_json:
+                try:
+                    parsed = json.loads(raw_json)
+                except ValueError:
+                    parsed = None
+                if isinstance(parsed, dict):
+                    url_data = parsed.get("url_data")
+                    if isinstance(url_data, dict) and url_data.get("club_id"):
+                        club_id = str(url_data["club_id"]).strip()
+        _register(api_key, club_id=club_id)
+
+    for attr_match in _RESERVI_DATA_ATTR_RE.finditer(clean_html):
+        _register(attr_match.group(1))
+
+    if _RESERVI_SCRIPT_RE.search(clean_html):
+        for salon_match in _RESERVI_SALON_RE.finditer(clean_html):
+            _register(salon_match.group(1))
+
+    return list(by_key.items())
 
 
 def _extract_origin(url: str) -> str:
@@ -184,20 +245,55 @@ def detect_schedule_sources_from_html(
                     )
                 )
 
-    # 4. Информационное определение пока неподдерживаемых популярных CRM (для отчёта аудита)
-    if "reservi.ru/widget-fit1c" in clean_html:
-        salon_match = _RESERVI_SALON_RE.search(clean_html)
-        salon_id = salon_match.group(1) if salon_match else "unknown"
+    # 4. 1С:Фитнес / Reservi (виджеты widget-fit1c.v2/v4, data-fit-salon-id, data-fit-apikey)
+    reservi_widgets = _extract_reservi_widgets(clean_html)
+    if reservi_widgets:
+        for api_key, cfg in reservi_widgets:
+            supported = True
+            note = "1С:Фитнес / Reservi"
+            if fetch_linked_widgets:
+                if http is None:
+                    http = requests.Session()
+                    http.headers.update({"User-Agent": BROWSER_USER_AGENT})
+                probe = probe_reservi_rental_rooms(
+                    api_key,
+                    club_id=cfg.get("club_id"),
+                    session=http,
+                    timeout=timeout,
+                )
+                if probe is not None:
+                    ok, rooms_count, err_mess = probe
+                    if not ok:
+                        supported = False
+                        note = f"1С:Фитнес / Reservi ({err_mess})"
+                    elif rooms_count == 0:
+                        supported = False
+                        note = "1С:Фитнес / Reservi (виджет без раздела аренды кортов)"
+                    else:
+                        supported = True
+                        note = f"1С:Фитнес / Reservi (площадок аренды: {rooms_count})"
+            _add(
+                DetectedScheduleSource(
+                    provider=str(CourtScheduleProvider.RESERVI),
+                    external_id=api_key,
+                    booking_url=page_url,
+                    config=cfg,
+                    supported=supported,
+                    note=note,
+                )
+            )
+    elif _RESERVI_SCRIPT_RE.search(clean_html):
         _add(
             DetectedScheduleSource(
-                provider="reservi_1c",
-                external_id=salon_id,
+                provider=str(CourtScheduleProvider.RESERVI),
+                external_id="unknown",
                 booking_url=page_url,
                 supported=False,
-                note="1С:Фитнес / Reservi (обнаружен, адаптер не подключён)",
+                note="1С:Фитнес / Reservi (виджет найден, но api_key/salon_id не извлечён)",
             )
         )
 
+    # 5. Информационное определение пока неподдерживаемых популярных CRM (для отчёта аудита)
     mobi_match = _MOBIFITNESS_RE.search(clean_html)
     if mobi_match:
         _add(

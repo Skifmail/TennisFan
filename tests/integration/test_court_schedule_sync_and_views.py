@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from decimal import Decimal
 from io import StringIO
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from django.conf import settings as django_settings
 from django.contrib import admin
@@ -197,11 +197,18 @@ class CourtScheduleSyncTestCase(TestCase):
                 note="YCLIENTS форма",
             ),
             DetectedScheduleSource(
-                provider="reservi_1c",
-                external_id="salon-1",
+                provider=CourtScheduleProvider.RESERVI,
+                external_id="14d225bc-2d69-40c9-92be-f949252fd250",
+                booking_url="https://fly-tennis.ru/",
+                supported=True,
+                note="1С:Фитнес / Reservi (площадок аренды: 6)",
+            ),
+            DetectedScheduleSource(
+                provider="mobifitness",
+                external_id="784266",
                 booking_url="https://fly-tennis.ru/",
                 supported=False,
-                note="1C info",
+                note="Mobifitness info",
             ),
         ]
 
@@ -237,9 +244,100 @@ class CourtScheduleSyncTestCase(TestCase):
             ).count(),
             1,
         )
-        self.assertFalse(
-            CourtScheduleSource.objects.filter(provider="reservi_1c").exists()
+        self.assertEqual(
+            CourtScheduleSource.objects.filter(
+                court=club,
+                provider=CourtScheduleProvider.RESERVI,
+                external_id="14d225bc-2d69-40c9-92be-f949252fd250",
+            ).count(),
+            1,
         )
+        self.assertFalse(
+            CourtScheduleSource.objects.filter(provider="mobifitness").exists()
+        )
+
+    def test_sync_source_reservi_persists_slots(self) -> None:
+        club = _make_court(
+            name="WeGym Мытищи",
+            slug="wegym-mytishchi",
+            website="https://wegym.ru/tennis/mytishchi/",
+        )
+        source = CourtScheduleSource.objects.create(
+            court=club,
+            provider=CourtScheduleProvider.RESERVI,
+            external_id="14d225bc-2d69-40c9-92be-f949252fd250",
+            booking_url="https://wegym.ru/tennis/mytishchi/",
+            is_enabled=True,
+        )
+        now = timezone.now()
+        today = timezone.localdate(now)
+
+        resp_init = MagicMock()
+        resp_init.raise_for_status.return_value = None
+        resp_init.json.return_value = {
+            "error": False,
+            "page_data": {
+                "club": {"id": "club-1"},
+                "rental_rooms": {
+                    "room-1": {
+                        "id": "room-1",
+                        "title": "Теннисный Корт 1",
+                        "price": 2200,
+                    }
+                },
+            },
+        }
+        resp_room = MagicMock()
+        resp_room.raise_for_status.return_value = None
+        resp_room.json.return_value = {
+            "error": False,
+            "page_data": {
+                "start_week_day": today.strftime("%d-%m-%Y"),
+                "count_week": 1,
+                "schedule_table": [
+                    {
+                        "18:00": {
+                            "1": [
+                                {
+                                    "time": "18:00",
+                                    "date_time": f"{today.isoformat()} 18:00",
+                                    "seance_length": 60,
+                                    "price": 3200,
+                                    "is_busy": False,
+                                }
+                            ]
+                        },
+                        "19:00": {
+                            "1": [
+                                {
+                                    "time": "19:00",
+                                    "date_time": f"{today.isoformat()} 19:00",
+                                    "seance_length": 60,
+                                    "price": 3200,
+                                    "is_busy": False,
+                                }
+                            ]
+                        },
+                    }
+                ],
+            },
+        }
+        session = MagicMock()
+        session.post.side_effect = [resp_init, resp_room]
+
+        result = sync_source(source, days=2, now=now, session=session)
+
+        self.assertTrue(result.ok)
+        self.assertEqual(result.slots_count, 2)
+        slots = list(
+            CourtAvailabilitySlot.objects.filter(source=source).order_by("start_minute")
+        )
+        self.assertEqual(len(slots), 2)
+        self.assertEqual(slots[0].court_label, "Теннисный Корт 1")
+        self.assertEqual(slots[0].start_minute, 1080)
+        self.assertEqual(slots[0].max_duration_minutes, 120)
+        self.assertEqual(slots[0].price, Decimal("3200.00"))
+        self.assertTrue(slots[0].is_indoor)
 
 
 class CourtScheduleViewsTestCase(TestCase):

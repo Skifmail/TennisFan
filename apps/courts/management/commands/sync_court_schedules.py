@@ -19,7 +19,7 @@ class Command(BaseCommand):
 
     help = (
         "Опросить настроенные виджеты бронирования кортов (FindSport, VivaCRM, "
-        "YCLIENTS) и обновить локальный кэш свободных слотов."
+        "YCLIENTS, 1С:Фитнес / Reservi) и обновить локальный кэш свободных слотов."
     )
 
     def add_arguments(self, parser) -> None:

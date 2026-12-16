@@ -554,7 +554,7 @@ class CourtRatingAdmin(admin.ModelAdmin):
 
 @admin.register(CourtScheduleSource)
 class CourtScheduleSourceAdmin(admin.ModelAdmin):
-    """Управление источниками онлайн-расписания кортов (FindSport, VivaCRM, YCLIENTS)."""
+    """Управление источниками онлайн-расписания кортов (FindSport, VivaCRM, YCLIENTS, Reservi)."""
 
     list_display = (
         "court",

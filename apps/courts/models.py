@@ -478,6 +478,7 @@ class CourtScheduleProvider(models.TextChoices):
     FINDSPORT = "findsport", "FindSport"
     VIVACRM = "vivacrm", "VivaCRM"
     YCLIENTS = "yclients", "YCLIENTS"
+    RESERVI = "reservi", "1С:Фитнес (Reservi)"
 
 
 class CourtScheduleSource(models.Model):
@@ -512,7 +513,8 @@ class CourtScheduleSource(models.Model):
         help_text=(
             "FindSport: ID площадки (напр. 5154); "
             "VivaCRM: tenantKey (напр. AsLVD1) или UUID виджета; "
-            "YCLIENTS: ID формы (напр. 971026) или филиала."
+            "YCLIENTS: ID формы (напр. 971026) или филиала; "
+            "1С:Фитнес (Reservi): UUID api_key / salon_id."
         ),
     )
     booking_url = models.URLField(
@@ -528,7 +530,8 @@ class CourtScheduleSource(models.Model):
         blank=True,
         help_text=(
             "Дополнительные параметры JSON: например master_service_id/widget_url "
-            "для VivaCRM, company_id/staff_ids для YCLIENTS, exclude_keywords."
+            "для VivaCRM, company_id/staff_ids для YCLIENTS, "
+            "club_id/room_ids/service_id для Reservi, exclude_keywords."
         ),
     )
     is_indoor = models.BooleanField(

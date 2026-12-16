@@ -17,6 +17,17 @@ from apps.users.models import Player
 
 from .forms import CourtApplicationForm
 from .models import Court, CourtRating
+from .schedule.queries import (
+    DURATION_CHOICES,
+    TIME_BUCKET_CHOICES,
+    build_catalog_schedule_summaries,
+    build_court_detail_schedule,
+    fresh_slots_queryset,
+    get_schedule_date_options,
+    parse_min_duration_param,
+    parse_schedule_date_param,
+    parse_time_bucket_param,
+)
 from .surfaces import CourtSurface, filter_courts_by_surfaces, format_surface_labels
 
 # Карточек на странице каталога кортов: хватает на экран и не раздувает вес.
@@ -60,6 +71,20 @@ def court_list(request):
     query = (request.GET.get("q") or "").strip()
     selected_surfaces = request.GET.getlist("surface")
 
+    raw_online = (request.GET.get("online") or "").strip().lower()
+    online_only = raw_online in {"1", "true", "on", "yes"}
+    selected_schedule_date_str, selected_schedule_date = parse_schedule_date_param(
+        request.GET.get("date")
+    )
+    selected_time_bucket = parse_time_bucket_param(request.GET.get("time"))
+    selected_duration = parse_min_duration_param(request.GET.get("duration"))
+    schedule_filter_active = (
+        online_only
+        or (selected_schedule_date is not None)
+        or (selected_time_bucket != "any")
+        or (selected_duration > 60)
+    )
+
     courts = Court.objects.filter(is_active=True).annotate(
         average_rating=Avg("ratings__score"),
         rating_count=Count("ratings"),
@@ -87,12 +112,64 @@ def court_list(request):
         else:
             c.average_rating = None
 
+    base_court_ids = [c.pk for c in courts]
+    matching_slots_qs = fresh_slots_queryset(
+        target_date=selected_schedule_date,
+        time_bucket=selected_time_bucket,
+        min_duration=selected_duration,
+    )
+    earliest_slot_by_court: dict[int, tuple] = {}
+    if base_court_ids:
+        for cid, s_date, s_min in matching_slots_qs.filter(
+            court_id__in=base_court_ids
+        ).values_list("court_id", "date", "start_minute"):
+            candidate = (s_date, int(s_min))
+            prev = earliest_slot_by_court.get(cid)
+            if prev is None or candidate < prev:
+                earliest_slot_by_court[cid] = candidate
+
+    online_courts_count = len(earliest_slot_by_court)
+    has_any_online_schedule = (
+        bool(earliest_slot_by_court) or fresh_slots_queryset().exists()
+    )
+
+    if schedule_filter_active:
+        courts = [c for c in courts if c.pk in earliest_slot_by_court]
+        courts.sort(
+            key=lambda c: (
+                earliest_slot_by_court[c.pk][0],
+                earliest_slot_by_court[c.pk][1],
+                c.name.lower(),
+            )
+        )
+
     # Одна страница — это до 129 фото кортов. Даже с уменьшенными копиями
     # выводим их порциями, чтобы не качать мегабайты на первом экране.
     page = Paginator(courts, COURTS_PAGE_SIZE).get_page(request.GET.get("page"))
+
+    page_court_ids = [c.pk for c in page.object_list]
+    schedule_summaries = build_catalog_schedule_summaries(
+        page_court_ids,
+        target_date=selected_schedule_date,
+        time_bucket=selected_time_bucket,
+        min_duration=selected_duration,
+        preview_limit=6,
+    )
+    for c in page.object_list:
+        c.schedule_summary = schedule_summaries.get(c.pk)
+
     pagination_params = request.GET.copy()
     pagination_params.pop("page", None)
     pagination_query = pagination_params.urlencode()
+
+    base_params = request.GET.copy()
+    for param_name in ("online", "date", "time", "duration", "page"):
+        base_params.pop(param_name, None)
+    schedule_all_query = base_params.urlencode()
+
+    online_params = base_params.copy()
+    online_params["online"] = "1"
+    schedule_online_query = online_params.urlencode()
 
     context = {
         "courts": page.object_list,
@@ -100,7 +177,9 @@ def court_list(request):
         "pagination_query": pagination_query,
         "courts_count": len(courts),
         "courts_count_label": format_courts_count(len(courts)),
-        "has_court_filters": bool(query or city or selected_surfaces),
+        "has_court_filters": bool(
+            query or city or selected_surfaces or schedule_filter_active
+        ),
         "current_city": city,
         "current_query": query,
         "current_surfaces": selected_surfaces,
@@ -120,6 +199,17 @@ def court_list(request):
             else format_surface_labels(selected_surfaces)
         )
         or "Все покрытия",
+        "show_schedule_bar": bool(has_any_online_schedule or schedule_filter_active),
+        "schedule_filter_active": schedule_filter_active,
+        "online_courts_count": online_courts_count,
+        "schedule_date_options": get_schedule_date_options(),
+        "schedule_time_choices": TIME_BUCKET_CHOICES,
+        "schedule_duration_choices": DURATION_CHOICES,
+        "current_schedule_date": selected_schedule_date_str,
+        "current_schedule_time": selected_time_bucket,
+        "current_schedule_duration": selected_duration,
+        "schedule_all_query": schedule_all_query,
+        "schedule_online_query": schedule_online_query,
     }
     return render(request, "courts/list.html", context)
 
@@ -244,9 +334,12 @@ def court_detail(request, slug):
                 return redirect("court_detail", slug=court.slug)
 
     recent_matches = matches_for_court(court)
+    _, selected_schedule_date = parse_schedule_date_param(request.GET.get("date"))
+    schedule = build_court_detail_schedule(court, selected_date=selected_schedule_date)
 
     context = {
         "court": court,
+        "schedule": schedule,
         "recent_matches": recent_matches,
         "comments": comments,
         "can_read_comments": can_read_comments,

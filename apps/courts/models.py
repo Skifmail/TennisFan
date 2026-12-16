@@ -470,3 +470,201 @@ class CourtRating(models.Model):
 
     def __str__(self) -> str:
         return f"{self.court.name}: {self.score} от {self.user}"
+
+
+class CourtScheduleProvider(models.TextChoices):
+    """Провайдер онлайн-расписания кортов."""
+
+    FINDSPORT = "findsport", "FindSport"
+    VIVACRM = "vivacrm", "VivaCRM"
+    YCLIENTS = "yclients", "YCLIENTS"
+
+
+class CourtScheduleSource(models.Model):
+    """Источник онлайн-расписания (виджет бронирования) для площадки.
+
+    У одного клуба может быть несколько источников — например, отдельно
+    крытые и открытые корты, либо разные виды спорта.
+    """
+
+    court = models.ForeignKey(
+        Court,
+        on_delete=models.CASCADE,
+        related_name="schedule_sources",
+        verbose_name="Корт",
+    )
+    name = models.CharField(
+        "Название источника",
+        max_length=120,
+        blank=True,
+        default="",
+        help_text="Например: «Крытый хард» или «Открытый грунт». Можно оставить пустым.",
+    )
+    provider = models.CharField(
+        "Провайдер расписания",
+        max_length=32,
+        choices=CourtScheduleProvider.choices,
+        db_index=True,
+    )
+    external_id = models.CharField(
+        "Внешний ID",
+        max_length=120,
+        help_text=(
+            "FindSport: ID площадки (напр. 5154); "
+            "VivaCRM: tenantKey (напр. AsLVD1) или UUID виджета; "
+            "YCLIENTS: ID формы (напр. 971026) или филиала."
+        ),
+    )
+    booking_url = models.URLField(
+        "Ссылка на бронирование",
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Прямая ссылка на виджет или страницу брони. Если пусто — берётся сайт корта.",
+    )
+    config = models.JSONField(
+        "Параметры провайдера",
+        default=dict,
+        blank=True,
+        help_text=(
+            "Дополнительные параметры JSON: например master_service_id/widget_url "
+            "для VivaCRM, company_id/staff_ids для YCLIENTS, exclude_keywords."
+        ),
+    )
+    is_indoor = models.BooleanField(
+        "Крытые корты",
+        null=True,
+        blank=True,
+        help_text="Переопределяет тип корта (крытый/открытый) для слотов этого источника.",
+    )
+    surface_label = models.CharField(
+        "Покрытие для слотов",
+        max_length=80,
+        blank=True,
+        default="",
+        help_text="Если пусто — используется покрытие из карточки корта.",
+    )
+    is_enabled = models.BooleanField("Включён", default=True, db_index=True)
+    last_synced_at = models.DateTimeField(
+        "Последняя синхронизация",
+        null=True,
+        blank=True,
+        db_index=True,
+    )
+    last_slots_count = models.PositiveIntegerField(
+        "Слотов при последней синхронизации",
+        default=0,
+    )
+    last_error = models.TextField("Последняя ошибка", blank=True, default="")
+    created_at = models.DateTimeField("Создан", auto_now_add=True)
+    updated_at = models.DateTimeField("Обновлён", auto_now=True)
+
+    class Meta:
+        verbose_name = "Источник расписания корта"
+        verbose_name_plural = "Источники расписания кортов"
+        ordering = ["court__name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["court", "provider", "external_id"],
+                name="unique_court_schedule_source",
+            )
+        ]
+
+    def __str__(self) -> str:
+        suffix = f" ({self.name})" if self.name else ""
+        return f"{self.court.name}{suffix} — {self.get_provider_display()} [{self.external_id}]"
+
+    @property
+    def resolved_booking_url(self) -> str:
+        """Вернуть итоговую ссылку для перехода к бронированию на сайте клуба."""
+        if self.booking_url:
+            return str(self.booking_url)
+        if self.provider == CourtScheduleProvider.FINDSPORT and self.external_id:
+            return f"https://findsport.ru/playground/{self.external_id}"
+        if (
+            self.provider == CourtScheduleProvider.YCLIENTS
+            and self.external_id.isdigit()
+            and not (isinstance(self.config, dict) and self.config.get("is_company_id"))
+        ):
+            return f"https://n{self.external_id}.yclients.com/"
+        return str(self.court.website or "")
+
+
+class CourtAvailabilitySlot(models.Model):
+    """Кэшированный свободный слот корта, полученный из внешнего виджета."""
+
+    court = models.ForeignKey(
+        Court,
+        on_delete=models.CASCADE,
+        related_name="availability_slots",
+        verbose_name="Корт",
+    )
+    source = models.ForeignKey(
+        CourtScheduleSource,
+        on_delete=models.CASCADE,
+        related_name="slots",
+        verbose_name="Источник расписания",
+    )
+    date = models.DateField("Дата", db_index=True)
+    start_minute = models.PositiveSmallIntegerField(
+        "Начало (минуты от 00:00)",
+        db_index=True,
+    )
+    duration_minutes = models.PositiveSmallIntegerField(
+        "Шаг слота (мин)",
+        default=60,
+    )
+    max_duration_minutes = models.PositiveSmallIntegerField(
+        "Доступно подряд (мин)",
+        default=60,
+    )
+    court_label = models.CharField(
+        "Корт / площадка",
+        max_length=120,
+        blank=True,
+        default="",
+    )
+    surface = models.CharField("Покрытие", max_length=80, blank=True, default="")
+    is_indoor = models.BooleanField("Крытый", null=True, blank=True)
+    price = models.DecimalField(
+        "Цена (₽/час)",
+        max_digits=9,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    synced_at = models.DateTimeField("Обновлён", db_index=True)
+
+    class Meta:
+        verbose_name = "Свободный слот корта"
+        verbose_name_plural = "Свободные слоты кортов"
+        ordering = ["date", "start_minute", "court_label", "id"]
+        indexes = [
+            models.Index(
+                fields=["court", "date", "start_minute"],
+                name="court_slot_court_date_idx",
+            ),
+            models.Index(
+                fields=["date", "start_minute"],
+                name="court_slot_date_start_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        label = f" · {self.court_label}" if self.court_label else ""
+        return (
+            f"{self.court.name} {self.date.isoformat()} {self.start_time_label}{label}"
+        )
+
+    @property
+    def start_time_label(self) -> str:
+        """Время начала в формате ЧЧ:ММ."""
+        hours, minutes = divmod(int(self.start_minute), 60)
+        return f"{hours:02d}:{minutes:02d}"
+
+    @property
+    def end_time_label(self) -> str:
+        """Время окончания базового слота в формате ЧЧ:ММ."""
+        end_total = int(self.start_minute) + int(self.duration_minutes)
+        hours, minutes = divmod(end_total, 60)
+        return f"{hours:02d}:{minutes:02d}"

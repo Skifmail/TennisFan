@@ -22658,6 +22658,429 @@ html.export-loader-open {
     }
 }
 
+/* ==========================================================================
+ * Онлайн-расписание кортов (каталог и карточка площадки)
+ * ========================================================================== */
+
+.courts-schedule-dot {
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.5rem;
+    flex-shrink: 0;
+    border-radius: 999px;
+    background: #35c47c;
+    box-shadow: 0 0 0 3px rgb(53 196 124 / 0.18);
+}
+
+.courts-schedule-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.85rem 1rem;
+    width: 100%;
+    padding: 0.85rem 1rem;
+    background: var(--color-bg-card);
+    border: 1px solid var(--courts-gold-line);
+    border-radius: var(--radius-lg);
+}
+
+.courts-schedule-mode {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.25rem;
+    background: var(--color-bg);
+    border: 1px solid var(--courts-gold-line);
+    border-radius: var(--radius-md);
+}
+
+.courts-schedule-mode__tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 2.5rem;
+    padding: 0.35rem 0.85rem;
+    color: var(--color-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    border-radius: calc(var(--radius-md) - 2px);
+    transition:
+        background-color 180ms ease,
+        color 180ms ease;
+}
+
+.courts-schedule-mode__tab:hover {
+    color: var(--color-primary);
+    background: rgb(166 130 74 / 0.12);
+}
+
+.courts-schedule-mode__tab.is-active {
+    color: #03110d;
+    background: var(--color-primary);
+}
+
+.courts-schedule-mode__tab.is-active .courts-schedule-dot {
+    background: #03110d;
+    box-shadow: 0 0 0 2px rgb(3 17 13 / 0.2);
+}
+
+.courts-schedule-mode__count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.45rem;
+    padding: 0.08rem 0.4rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: rgb(255 255 255 / 0.12);
+    border-radius: 999px;
+}
+
+.courts-schedule-mode__tab.is-active .courts-schedule-mode__count {
+    background: rgb(3 17 13 / 0.18);
+    color: #03110d;
+}
+
+.courts-schedule-controls {
+    display: flex;
+    flex: 1 1 28rem;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    min-width: 0;
+}
+
+.courts-filters__field--compact {
+    flex: 1 1 9.5rem;
+    min-width: min(100%, 9.5rem);
+}
+
+.courts-catalog .courts-schedule-controls .form-control {
+    height: 2.75rem;
+    min-height: 2.75rem;
+}
+
+/* Превью свободных слотов на карточке каталога */
+.court-card__schedule {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin-top: 0.25rem;
+    padding: 0.6rem 0.7rem;
+    background: rgb(1 43 28 / 0.72);
+    border: 1px solid rgb(53 196 124 / 0.25);
+    border-radius: var(--radius-md);
+}
+
+.court-card__schedule-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.75rem;
+}
+
+.court-card__schedule-day {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: #e4efe9;
+    font-weight: 700;
+}
+
+.court-card__schedule-fresh {
+    color: var(--color-text-muted);
+    font-size: 0.6875rem;
+    white-space: nowrap;
+}
+
+.court-card__slots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.court-card__slot-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.2rem 0.5rem;
+    color: #e4efe9;
+    font-size: 0.75rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: rgb(53 196 124 / 0.14);
+    border: 1px solid rgb(53 196 124 / 0.35);
+    border-radius: 6px;
+}
+
+.court-card__slot-chip--more {
+    color: var(--color-primary);
+    background: rgb(166 130 74 / 0.14);
+    border-color: rgb(166 130 74 / 0.38);
+}
+
+/* Блок расписания на детальной странице корта */
+.court-schedule {
+    border: 1px solid rgb(166 130 74 / 0.35);
+    background: var(--color-bg-card);
+}
+
+.court-schedule__body {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.court-schedule__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.25rem;
+}
+
+.court-schedule__heading {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.court-schedule__title {
+    margin: 0;
+}
+
+.court-schedule__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    font-size: 0.875rem;
+}
+
+.court-schedule__freshness {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--color-text-muted);
+}
+
+.court-schedule__price-min {
+    color: var(--color-primary);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.court-schedule__cta {
+    white-space: nowrap;
+}
+
+.court-schedule__days {
+    display: flex;
+    gap: 0.45rem;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+    scrollbar-width: thin;
+}
+
+.court-schedule__day-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex: 0 0 auto;
+    padding: 0.55rem 0.9rem;
+    color: var(--color-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+    background: var(--color-bg);
+    border: 1px solid rgb(166 130 74 / 0.28);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    transition:
+        border-color 160ms ease,
+        background-color 160ms ease,
+        color 160ms ease;
+}
+
+.court-schedule__day-tab:hover {
+    border-color: rgb(166 130 74 / 0.75);
+    color: var(--color-primary);
+}
+
+.court-schedule__day-tab.is-active {
+    color: #03110d;
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+}
+
+.court-schedule__day-tab.is-empty:not(.is-active) {
+    opacity: 0.58;
+}
+
+.court-schedule__day-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.4rem;
+    padding: 0.08rem 0.4rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: rgb(255 255 255 / 0.1);
+    border-radius: 999px;
+}
+
+.court-schedule__day-tab.is-active .court-schedule__day-count {
+    background: rgb(3 17 13 / 0.18);
+    color: #03110d;
+}
+
+.court-schedule__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+    gap: 0.6rem;
+}
+
+.court-schedule__slot {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.65rem 0.75rem;
+    color: var(--color-text);
+    text-decoration: none;
+    background: var(--color-bg);
+    border: 1px solid rgb(53 196 124 / 0.32);
+    border-radius: var(--radius-md);
+    transition:
+        transform 160ms ease,
+        border-color 160ms ease,
+        background-color 160ms ease;
+}
+
+a.court-schedule__slot:hover {
+    color: var(--color-text);
+    border-color: var(--color-primary);
+    background: rgb(166 130 74 / 0.12);
+    transform: translateY(-2px);
+}
+
+a.court-schedule__slot:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.court-schedule__slot-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.4rem;
+}
+
+.court-schedule__slot-time {
+    color: #f2f7f4;
+    font-size: 1.05rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.court-schedule__slot-dur {
+    color: #7ee2ae;
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.court-schedule__slot-bottom {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem 0.5rem;
+    font-size: 0.78rem;
+}
+
+.court-schedule__slot-price {
+    color: var(--color-primary);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.court-schedule__slot-courts {
+    color: var(--color-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+}
+
+.court-schedule__empty {
+    margin: 0;
+    padding: 0.85rem 1rem;
+    color: var(--color-text-muted);
+    background: var(--color-bg);
+    border: 1px dashed rgb(166 130 74 / 0.28);
+    border-radius: var(--radius-md);
+}
+
+.court-schedule__disclaimer {
+    margin: 0;
+    padding-top: 0.65rem;
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    border-top: 1px solid rgb(166 130 74 / 0.2);
+}
+
+@media (width <= 768px) {
+    .courts-schedule-bar {
+        padding: 0.65rem 0.75rem;
+        gap: 0.65rem;
+    }
+
+    .courts-schedule-mode {
+        width: 100%;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .courts-schedule-mode__tab {
+        justify-content: center;
+        font-size: 0.8125rem;
+        padding-inline: 0.5rem;
+    }
+
+    .courts-schedule-controls {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.45rem;
+        width: 100%;
+    }
+
+    .courts-filters__field--compact {
+        min-width: 0;
+    }
+
+    .court-schedule__cta {
+        width: 100%;
+        text-align: center;
+    }
+
+    .court-schedule__grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .court-schedule__slot,
+    a.court-schedule__slot:hover {
+        transform: none;
+        transition: none;
+    }
+}
+
 /* END courts.css */
 
 /* BEGIN home.css */

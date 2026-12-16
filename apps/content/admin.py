@@ -55,7 +55,7 @@ class PhotoInline(admin.TabularInline):
 
     model = Photo
     extra = 3
-    fields = ("image", "caption", "order")
+    fields = ("image", "caption", "is_winner_photo", "order")
 
 
 @admin.register(News)

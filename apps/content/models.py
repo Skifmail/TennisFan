@@ -5,7 +5,7 @@ Content models: News, Gallery, Pages.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 if TYPE_CHECKING:
     from django.db.models.manager import RelatedManager
@@ -21,6 +21,7 @@ from apps.core.contact_utils import (
     build_whatsapp_url,
     normalize_russian_phone,
 )
+from apps.core.winner_photos import caption_indicates_winner
 from config.validators import CompressImageFieldsMixin, validate_image_max_2mb
 
 
@@ -150,6 +151,11 @@ class Photo(CompressImageFieldsMixin, models.Model):
         "Фото", upload_to="galleries/photos/", validators=[validate_image_max_2mb]
     )
     caption = models.CharField("Подпись", max_length=200, blank=True)
+    is_winner_photo = models.BooleanField(
+        "На фото победители",
+        default=False,
+        help_text="При просмотре такого фото в галерее звучит победная музыка.",
+    )
     order = models.PositiveSmallIntegerField("Порядок", default=0)
 
     created_at = models.DateTimeField("Загружено", auto_now_add=True)
@@ -161,6 +167,16 @@ class Photo(CompressImageFieldsMixin, models.Model):
 
     def __str__(self) -> str:
         return f"Фото {self.id} в {self.gallery}"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        """Сохранить фото галереи с автоопределением победного снимка по подписи."""
+        if (
+            self._state.adding
+            and not self.is_winner_photo
+            and caption_indicates_winner(self.caption)
+        ):
+            self.is_winner_photo = True
+        super().save(*args, **kwargs)
 
 
 class AboutUs(CompressImageFieldsMixin, models.Model):

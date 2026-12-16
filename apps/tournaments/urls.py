@@ -249,6 +249,11 @@ urlpatterns = [
         views.tournament_photo_delete,
         name="tournament_photo_delete",
     ),
+    path(
+        "<slug:slug>/photos/<int:pk>/toggle-winner/",
+        views.tournament_photo_toggle_winner,
+        name="tournament_photo_toggle_winner",
+    ),
     path("<slug:slug>/", views.tournament_detail, name="tournament_detail"),
     path("match/<int:pk>/", views.match_detail, name="match_detail"),
 ]

@@ -120,3 +120,7 @@ class TournamentPhotoUploadForm(forms.Form):
             }
         ),
     )
+    is_winner_photo = forms.BooleanField(
+        label="На фото победители / награждение",
+        required=False,
+    )

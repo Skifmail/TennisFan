@@ -21,15 +21,33 @@
 
     <div class="grid grid-4">
         {% for photo in photos %}
-        <a href="{{ photo.image.url }}" class="js-lightbox card" style="overflow: hidden; text-decoration: none; color: inherit;"
-            data-lightbox-src="{{ photo.image.url }}" data-lightbox-caption="{{ photo.caption|default:'' }}" data-lightbox-group="tournament-{{ tournament.slug }}">
-            {% media_img photo.image "thumb" alt=photo.caption style="width: 100%; aspect-ratio: 1; object-fit: cover;" %}
-            {% if photo.caption %}
-            <div class="card-body" style="padding: var(--spacing-sm);">
-                <p class="text-secondary" style="font-size: var(--font-size-xs);">{{ photo.caption }}</p>
-            </div>
+        <div class="gallery-photo-wrap">
+            <a href="{{ photo.image.url }}" class="js-lightbox card" style="display: block; height: 100%; overflow: hidden; text-decoration: none; color: inherit;"
+                data-lightbox-src="{{ photo.image.url }}" data-lightbox-caption="{{ photo.caption|default:'' }}" data-lightbox-group="tournament-{{ tournament.slug }}"{% if photo.is_winner_photo %} data-lightbox-winner="1"{% endif %}>
+                {% media_img photo.image "thumb" alt=photo.caption style="width: 100%; aspect-ratio: 1; object-fit: cover;" %}
+                {% if photo.caption %}
+                <div class="card-body" style="padding: var(--spacing-sm);">
+                    <p class="text-secondary" style="font-size: var(--font-size-xs);">{{ photo.caption }}</p>
+                </div>
+                {% endif %}
+            </a>
+            {% if can_toggle_all_tournament_winner_photos or current_player and photo.uploaded_by_id == current_player.id %}
+            <form method="post"
+                  action="{% url 'tournament_photo_toggle_winner' slug=tournament.slug pk=photo.pk %}"
+                  class="photo-winner-toggle-form"
+                  data-winner-toggle-form>
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit"
+                        class="photo-winner-btn{% if photo.is_winner_photo %} is-active{% endif %}"
+                        aria-pressed="{{ photo.is_winner_photo|yesno:'true,false' }}"
+                        aria-label="{% if photo.is_winner_photo %}Убрать отметку «На фото победители»{% else %}Отметить «На фото победители»{% endif %}"
+                        title="{% if photo.is_winner_photo %}На фото победители (играет музыка) — нажмите, чтобы снять отметку{% else %}Отметить: на фото победители (включить победную музыку){% endif %}">🏆</button>
+            </form>
+            {% elif photo.is_winner_photo %}
+            <span class="photo-winner-badge" title="Победители турнира" aria-label="На фото победители">🏆</span>
             {% endif %}
-        </a>
+        </div>
         {% endfor %}
     </div>
 </div>

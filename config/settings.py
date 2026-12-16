@@ -872,12 +872,28 @@ LOGGING = {
 
 # Городские чаты: Redis обязателен для обмена между процессами.
 CHAT_REDIS_URL = os.environ.get("CHAT_REDIS_URL", REDIS_URL)
+# В redis-py 8+ socket_timeout по умолчанию равен 5 с и совпадает с
+# RedisChannelLayer.brpop_timeout (5 с), из-за чего пустой BZPOPMIN роняет
+# WebSocket каждые 5 секунд с TimeoutError. Таймаут чтения обязан быть больше brpop_timeout.
+CHAT_REDIS_SOCKET_CONNECT_TIMEOUT = float(
+    os.environ.get("CHAT_REDIS_SOCKET_CONNECT_TIMEOUT", "5.0")
+)
+CHAT_REDIS_SOCKET_TIMEOUT = float(os.environ.get("CHAT_REDIS_SOCKET_TIMEOUT", "15.0"))
 # Отказ транспорта чата не снимает HTTP-сайт с маршрутизации.
 HEALTHCHECK_CHAT_REDIS = os.environ.get("HEALTHCHECK_CHAT_REDIS", "False") == "True"
 CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
-        "CONFIG": {"hosts": [CHAT_REDIS_URL], "prefix": "tennison_chat"},
+        "CONFIG": {
+            "hosts": [
+                {
+                    "address": CHAT_REDIS_URL,
+                    "socket_connect_timeout": CHAT_REDIS_SOCKET_CONNECT_TIMEOUT,
+                    "socket_timeout": CHAT_REDIS_SOCKET_TIMEOUT,
+                }
+            ],
+            "prefix": "tennison_chat",
+        },
     }
 }
 

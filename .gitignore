@@ -47,6 +47,7 @@ media/
 # AI/Planning local artifacts
 .cursor/
 .planning/
+graphify-out/
 AGENTS.md
 htmlcov/
 

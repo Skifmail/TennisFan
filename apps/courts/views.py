@@ -7,7 +7,9 @@ from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
 from django.core.paginator import Paginator
 from django.db.models import Avg, Count, Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 
 from apps.comments.models import Comment
 from apps.core.text_search import filter_field_contains_ci
@@ -104,48 +106,70 @@ def court_list(request):
     else:
         courts = filter_courts_by_surfaces(courts, selected_surfaces)
 
-    courts = list(courts)
-    for c in courts:
-        avg_rating = c.average_rating
-        if avg_rating is not None:
-            c.average_rating = round(float(avg_rating), 1)
-        else:
-            c.average_rating = None
+    is_partial = request.GET.get("partial") == "1"
 
-    base_court_ids = [c.pk for c in courts]
     matching_slots_qs = fresh_slots_queryset(
         target_date=selected_schedule_date,
         time_bucket=selected_time_bucket,
         min_duration=selected_duration,
     )
-    earliest_slot_by_court: dict[int, tuple] = {}
-    if base_court_ids:
-        for cid, s_date, s_min in matching_slots_qs.filter(
-            court_id__in=base_court_ids
-        ).values_list("court_id", "date", "start_minute"):
-            candidate = (s_date, int(s_min))
-            prev = earliest_slot_by_court.get(cid)
-            if prev is None or candidate < prev:
-                earliest_slot_by_court[cid] = candidate
-
-    online_courts_count = len(earliest_slot_by_court)
-    has_any_online_schedule = (
-        bool(earliest_slot_by_court) or fresh_slots_queryset().exists()
-    )
 
     if schedule_filter_active:
-        courts = [c for c in courts if c.pk in earliest_slot_by_court]
-        courts.sort(
+        courts_list = list(courts)
+        base_court_ids = [c.pk for c in courts_list]
+        earliest_slot_by_court: dict[int, tuple] = {}
+        if base_court_ids:
+            for cid, s_date, s_min in matching_slots_qs.filter(
+                court_id__in=base_court_ids
+            ).values_list("court_id", "date", "start_minute"):
+                candidate = (s_date, int(s_min))
+                prev = earliest_slot_by_court.get(cid)
+                if prev is None or candidate < prev:
+                    earliest_slot_by_court[cid] = candidate
+
+        online_courts_count = len(earliest_slot_by_court)
+        has_any_online_schedule = (
+            bool(earliest_slot_by_court) or fresh_slots_queryset().exists()
+        )
+        filtered_courts = [c for c in courts_list if c.pk in earliest_slot_by_court]
+        filtered_courts.sort(
             key=lambda c: (
                 earliest_slot_by_court[c.pk][0],
                 earliest_slot_by_court[c.pk][1],
                 c.name.lower(),
             )
         )
+        # Одна страница — это до 129 фото кортов. Даже с уменьшенными копиями
+        # выводим их порциями, чтобы не качать мегабайты на первом экране.
+        page = Paginator(filtered_courts, COURTS_PAGE_SIZE).get_page(
+            request.GET.get("page")
+        )
+        total_courts_count = len(filtered_courts)
+    else:
+        if is_partial:
+            online_courts_count = 0
+            has_any_online_schedule = False
+        else:
+            online_courts_count = (
+                matching_slots_qs.filter(court_id__in=courts.values("pk"))
+                .values("court_id")
+                .distinct()
+                .count()
+            )
+            has_any_online_schedule = (
+                bool(online_courts_count) or fresh_slots_queryset().exists()
+            )
+        page = Paginator(courts.order_by("name", "pk"), COURTS_PAGE_SIZE).get_page(
+            request.GET.get("page")
+        )
+        total_courts_count = page.paginator.count
 
-    # Одна страница — это до 129 фото кортов. Даже с уменьшенными копиями
-    # выводим их порциями, чтобы не качать мегабайты на первом экране.
-    page = Paginator(courts, COURTS_PAGE_SIZE).get_page(request.GET.get("page"))
+    for c in page.object_list:
+        avg_rating = c.average_rating
+        if avg_rating is not None:
+            c.average_rating = round(float(avg_rating), 1)
+        else:
+            c.average_rating = None
 
     page_court_ids = [c.pk for c in page.object_list]
     schedule_summaries = build_catalog_schedule_summaries(
@@ -160,10 +184,29 @@ def court_list(request):
 
     pagination_params = request.GET.copy()
     pagination_params.pop("page", None)
+    pagination_params.pop("partial", None)
     pagination_query = pagination_params.urlencode()
 
+    if is_partial:
+        partial_context = {
+            "courts": page.object_list,
+            "courts_page": page,
+            "pagination_query": pagination_query,
+            "courts_count": total_courts_count,
+            "courts_count_label": format_courts_count(total_courts_count),
+            "has_court_filters": bool(
+                query or city or selected_surfaces or schedule_filter_active
+            ),
+            "schedule_filter_active": schedule_filter_active,
+            "current_schedule_date": selected_schedule_date_str,
+        }
+        return HttpResponse(
+            render_to_string("courts/_results.html", partial_context),
+            content_type="text/html; charset=utf-8",
+        )
+
     base_params = request.GET.copy()
-    for param_name in ("online", "date", "time", "duration", "page"):
+    for param_name in ("online", "date", "time", "duration", "page", "partial"):
         base_params.pop(param_name, None)
     schedule_all_query = base_params.urlencode()
 
@@ -175,8 +218,8 @@ def court_list(request):
         "courts": page.object_list,
         "courts_page": page,
         "pagination_query": pagination_query,
-        "courts_count": len(courts),
-        "courts_count_label": format_courts_count(len(courts)),
+        "courts_count": total_courts_count,
+        "courts_count_label": format_courts_count(total_courts_count),
         "has_court_filters": bool(
             query or city or selected_surfaces or schedule_filter_active
         ),

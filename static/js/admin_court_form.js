@@ -67,6 +67,7 @@
             "submit",
             function (event) {
                 event.preventDefault();
+                var submitter = event.submitter;
                 var nativeSubmit = HTMLFormElement.prototype.submit.bind(form);
 
                 findUnreadableFileInput(form).then(function (badInput) {
@@ -74,6 +75,23 @@
                         window.alert(FILE_ERROR_MSG);
                         badInput.focus();
                         return;
+                    }
+                    // HTMLFormElement.prototype.submit() не отправляет name/value нажатой кнопки
+                    // (_save, _continue, _addanother, _save_and_detect_schedule). Сохраняем его
+                    // в скрытом input перед отправкой, чтобы Django Admin знал, какая кнопка нажата.
+                    var existingHidden = form.querySelector(
+                        'input[data-preserved-submitter="1"]'
+                    );
+                    if (existingHidden && existingHidden.parentNode) {
+                        existingHidden.parentNode.removeChild(existingHidden);
+                    }
+                    if (submitter && submitter.name) {
+                        var hidden = document.createElement("input");
+                        hidden.type = "hidden";
+                        hidden.name = submitter.name;
+                        hidden.value = submitter.value || "1";
+                        hidden.setAttribute("data-preserved-submitter", "1");
+                        form.appendChild(hidden);
                     }
                     nativeSubmit();
                 });

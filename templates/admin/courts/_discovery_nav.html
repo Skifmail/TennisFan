@@ -2,10 +2,19 @@
     <div class="cd-nav-top">
         <div class="cd-brand">
             <span class="cd-brand-title">Автопоиск кортов</span>
+            {% if discovery_nav.twogis_configured %}
+                <span class="cd-pill cd-pill--green">2ГИС ✓</span>
+            {% elif discovery_nav.yandex_configured %}
+                <span class="cd-pill cd-pill--neutral" title="Опционально: добавьте TWOGIS_API_KEY (бесплатный демо-ключ на 30 дней в platform.2gis.ru)">2ГИС не задан</span>
+            {% else %}
+                <span class="cd-pill cd-pill--red" title="Добавьте TWOGIS_API_KEY (бесплатный демо-ключ в platform.2gis.ru) или YANDEX_SEARCH_API_KEY">2ГИС не задан</span>
+            {% endif %}
             {% if discovery_nav.yandex_configured %}
                 <span class="cd-pill cd-pill--green">Яндекс Поиск ✓</span>
+            {% elif discovery_nav.twogis_configured %}
+                <span class="cd-pill cd-pill--neutral" title="Опционально: отдельный ключ платного сервиса «API Поиска по организациям» (YANDEX_SEARCH_API_KEY)">Яндекс Поиск не задан</span>
             {% else %}
-                <span class="cd-pill cd-pill--red" title="Задайте YANDEX_GEOCODER_API_KEY или YANDEX_SEARCH_API_KEY">Яндекс API не задан</span>
+                <span class="cd-pill cd-pill--amber" title="Требуется отдельный ключ YANDEX_SEARCH_API_KEY (ключи Геокодера и JS API Карт не подходят)">Яндекс Поиск не задан</span>
             {% endif %}
             {% if discovery_nav.gigachat_configured %}
                 <span class="cd-pill cd-pill--green">GigaChat ✓ · {{ discovery_nav.gigachat_model }}</span>

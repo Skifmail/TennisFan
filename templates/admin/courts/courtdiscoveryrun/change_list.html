@@ -59,10 +59,20 @@
                 <h1 class="cd-hero-name">Запустить поиск кортов и клубов по городу</h1>
             </div>
             <p class="cd-hero-subtitle">
-                Яндекс Поиск по организациям найдёт клубы в выбранном городе, система обойдёт их сайты,
-                соберёт фото и виджеты онлайн-расписания, заполнит описание через GigaChat и отсеет дубли.
+                Выбранный справочник (2ГИС Places API или Яндекс Поиск по организациям) найдёт клубы в городе,
+                система обойдёт их сайты, соберёт фото и виджеты онлайн-расписания, заполнит описание через GigaChat и отсеет дубли.
             </p>
         </div>
+
+        {% if not any_search_configured %}
+        <div class="cd-warn-banner" role="alert">
+            <span>
+                Не задан ни один ключ поиска организаций. Добавьте в переменные окружения
+                <code>TWOGIS_API_KEY</code> (бесплатный демо-ключ на 30 дней в <strong>platform.2gis.ru</strong>)
+                или <code>YANDEX_SEARCH_API_KEY</code> (отдельный ключ «API Поиска по организациям»; ключи Геокодера/Карт не подходят).
+            </span>
+        </div>
+        {% endif %}
 
         <form id="cd-launch-form" method="post" action="{% url 'admin:courts_courtdiscoveryrun_start' %}">
             {% csrf_token %}
@@ -78,6 +88,15 @@
                         autocomplete="off"
                         required
                     >
+                </div>
+
+                <div class="cd-field">
+                    <label for="id_discovery_provider">Источник</label>
+                    <select id="id_discovery_provider" name="provider">
+                        {% for val, label in provider_choices %}
+                        <option value="{{ val }}"{% if val == default_provider %} selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
                 </div>
 
                 <div class="cd-field">

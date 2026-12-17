@@ -564,7 +564,15 @@ YANDEX_METRIKA_ID: Final = (
 YANDEX_MAPS_API_KEY = os.environ.get("YANDEX_MAPS_API_KEY", "")
 YANDEX_GEOCODER_API_KEY = os.environ.get("YANDEX_GEOCODER_API_KEY", "")
 YANDEX_GEOCODER_REFERER = os.environ.get("YANDEX_GEOCODER_REFERER", "")
+# Отдельный ключ сервиса Яндекса «API Поиска по организациям» (search-maps.yandex.ru).
+# Ключи Геокодера и JS API Карт к нему НЕ подходят.
 YANDEX_SEARCH_API_KEY = os.environ.get("YANDEX_SEARCH_API_KEY", "")
+
+# ------------------------------------------------------------------------------
+# 2GIS PLACES API (автопоиск кортов и клубов по городам)
+# ------------------------------------------------------------------------------
+# Ключ из личного кабинета platform.2gis.ru (доступен бесплатный демо-ключ на 30 дней).
+TWOGIS_API_KEY = os.environ.get("TWOGIS_API_KEY", "")
 
 # ------------------------------------------------------------------------------
 # GIGACHAT (AI Studio aistudio.giga.chat / Сбер OAuth / Cloud.ru)

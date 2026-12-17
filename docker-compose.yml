@@ -34,6 +34,8 @@ x-app-env: &app-env
   YANDEX_GEOCODER_API_KEY: ${YANDEX_GEOCODER_API_KEY}
   YANDEX_GEOCODER_REFERER: ${YANDEX_GEOCODER_REFERER}
   YANDEX_SEARCH_API_KEY: ${YANDEX_SEARCH_API_KEY:-}
+  # 2ГИС Places API (platform.2gis.ru) — основной источник автопоиска кортов.
+  TWOGIS_API_KEY: ${TWOGIS_API_KEY:-}
   # GigaChat (AI Studio aistudio.giga.chat / Сбер OAuth) — без явного проброса контейнер не увидит переменные.
   GIGACHAT_API_KEY: ${GIGACHAT_API_KEY:-}
   GIGACHAT_AUTH_KEY: ${GIGACHAT_AUTH_KEY:-}

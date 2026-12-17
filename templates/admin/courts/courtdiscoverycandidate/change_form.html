@@ -18,6 +18,9 @@
                 {% if original.city %}
                     <span class="cd-pill cd-pill--neutral">{{ original.city }}</span>
                 {% endif %}
+                {% if original.external_source %}
+                    <span class="cd-pill cd-pill--neutral">{{ original.get_external_source_display }}</span>
+                {% endif %}
                 {% if original.status == 'ready' %}
                     <span class="cd-pill cd-pill--green">{{ original.get_status_display }}</span>
                 {% elif original.status == 'needs_review' %}

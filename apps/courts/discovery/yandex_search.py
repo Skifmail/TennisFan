@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from typing import Any
 
 import requests
@@ -11,55 +10,45 @@ from loguru import logger
 
 from apps.courts.geocoder import REQUEST_HEADERS, _request_yandex
 
+from .base import (
+    SPORT_QUERIES as _SPORT_QUERIES,
+)
+from .base import (
+    DiscoveredOrg as DiscoveredOrg,
+)
+from .base import (
+    OrgSearchError,
+    normalize_website_url,
+)
+from .base import (
+    is_relevant_org as _is_relevant_org,
+)
+from .base import (
+    strip_city_prefix_from_address as _strip_city_prefix_from_address,
+)
+
 YANDEX_ORG_SEARCH_URL = "https://search-maps.yandex.ru/v1/"
 DEFAULT_TIMEOUT = 15
 
-# Запросы к Яндекс Поиску по организациям в зависимости от вида спорта.
-_SPORT_QUERIES: dict[str, tuple[str, ...]] = {
-    "tennis": ("теннисный корт", "теннисный клуб"),
-    "padel": ("падел корт", "падел клуб"),
-    "both": ("теннисный корт", "теннисный клуб", "падел корт"),
-}
 
-# Ключевые слова для отсева нерелевантных организаций (напр. настольный теннис, магазины).
-_EXCLUDE_KEYWORDS = (
-    "настольн",
-    "пинг-понг",
-    "ping-pong",
-    "ping pong",
-    "магазин",
-    "ремонт ракеток",
-    "стрингер",
-)
-
-
-class YandexOrgSearchError(RuntimeError):
+class YandexOrgSearchError(OrgSearchError):
     """Ошибка запроса к Yandex Search API (Поиск по организациям)."""
 
 
-@dataclass(slots=True)
-class DiscoveredOrg:
-    """Сырая организация, найденная в Яндекс Поиске по организациям."""
-
-    external_id: str
-    name: str
-    city: str
-    address: str
-    full_address: str = ""
-    latitude: float | None = None
-    longitude: float | None = None
-    phone: str = ""
-    website: str = ""
-    working_hours: str = ""
-    categories: list[str] = field(default_factory=list)
-    raw: dict[str, Any] = field(default_factory=dict)
-
-
 def get_yandex_search_api_key() -> str:
-    """Вернуть API-ключ для Поиска по организациям (отдельный или общий с картами)."""
+    """Вернуть API-ключ для «API Поиска по организациям» (``YANDEX_SEARCH_API_KEY``).
+
+    Ключи Геокодера и JS API Карт (``YANDEX_GEOCODER_API_KEY``, ``YANDEX_MAPS_API_KEY``)
+    не принимаются endpoint-ом ``search-maps.yandex.ru/v1/`` (Яндекс возвращает HTTP 403
+    ``Invalid key``), поэтому fallback на них намеренно не используется.
+    """
+    return str(getattr(settings, "YANDEX_SEARCH_API_KEY", "") or "").strip()
+
+
+def _get_yandex_geocoder_api_key() -> str:
+    """Вернуть API-ключ Яндекс Геокодера для определения границ города."""
     return str(
-        getattr(settings, "YANDEX_SEARCH_API_KEY", "")
-        or getattr(settings, "YANDEX_GEOCODER_API_KEY", "")
+        getattr(settings, "YANDEX_GEOCODER_API_KEY", "")
         or getattr(settings, "YANDEX_MAPS_API_KEY", "")
         or ""
     ).strip()
@@ -114,40 +103,6 @@ def _get_city_bbox(
     return (lon, lat), (0.35, 0.35)
 
 
-def _strip_city_prefix_from_address(full_address: str, city: str) -> str:
-    """Убрать «Россия, ..., <город>, » из полного адреса для чистого поля address."""
-    raw = (full_address or "").strip()
-    if not raw:
-        return ""
-    parts = [p.strip() for p in raw.split(",") if p.strip()]
-    city_low = (city or "").strip().lower()
-    cleaned: list[str] = []
-    skip_until_after_city = False
-    for idx, part in enumerate(parts):
-        low = part.lower().removeprefix("г. ").removeprefix("город ").strip()
-        if low == city_low:
-            cleaned = parts[idx + 1 :]
-            skip_until_after_city = True
-            break
-    if skip_until_after_city and cleaned:
-        return ", ".join(cleaned)
-    filtered = [
-        p
-        for p in parts
-        if p.lower() not in ("россия", "russia")
-        and not p.lower().endswith(" область")
-        and not p.lower().endswith(" край")
-        and not p.lower().startswith("республика ")
-    ]
-    return ", ".join(filtered) if filtered else raw
-
-
-def _is_relevant_org(name: str, categories: list[str]) -> bool:
-    """Отсечь настольный теннис, магазины инвентаря и прочий шум."""
-    haystack = f"{name} {' '.join(categories)}".lower()
-    return not any(bad in haystack for bad in _EXCLUDE_KEYWORDS)
-
-
 def _parse_feature(
     feature: dict[str, Any], *, default_city: str
 ) -> DiscoveredOrg | None:
@@ -186,9 +141,7 @@ def _parse_feature(
             phone = str(ph["formatted"]).strip()[:50]
             break
 
-    website = str(meta.get("url") or "").strip()
-    if website and "://" not in website:
-        website = f"https://{website}"
+    website = normalize_website_url(str(meta.get("url") or ""))
 
     hours_obj = meta.get("Hours") or {}
     working_hours = str(hours_obj.get("text") or "").strip()[:255]
@@ -206,14 +159,16 @@ def _parse_feature(
         latitude=lat,
         longitude=lon,
         phone=phone,
-        website=website[:500],
+        website=website,
         working_hours=working_hours,
         categories=categories,
         raw={
             "id": external_id,
+            "source": "yandex_search",
             "categories": categories,
             "full_address": full_address,
         },
+        external_source="yandex_search",
     )
 
 
@@ -223,13 +178,20 @@ def search_organizations_yandex(
     venue_sport: str = "tennis",
     max_results: int = 30,
     api_key: str | None = None,
+    geocoder_api_key: str | None = None,
     referer: str | None = None,
 ) -> list[DiscoveredOrg]:
     """Найти теннисные/падел-клубы в городе через Yandex Search API."""
-    resolved_key = (api_key or get_yandex_search_api_key()).strip()
+    resolved_key = (
+        api_key if api_key is not None else get_yandex_search_api_key()
+    ).strip()
     if not resolved_key:
         raise YandexOrgSearchError(
-            "Не задан API-ключ Яндекса (YANDEX_SEARCH_API_KEY / YANDEX_GEOCODER_API_KEY)."
+            "Не задан API-ключ Яндекс Поиска по организациям (переменная окружения "
+            "YANDEX_SEARCH_API_KEY). Ключи Геокодера и JS API Карт "
+            "(YANDEX_GEOCODER_API_KEY / YANDEX_MAPS_API_KEY) не подходят для "
+            "search-maps.yandex.ru. Задайте YANDEX_SEARCH_API_KEY или переключите "
+            "источник поиска на «2ГИС (Places API)»."
         )
 
     clean_city = (city or "").strip()
@@ -242,10 +204,19 @@ def search_organizations_yandex(
         else str(getattr(settings, "YANDEX_GEOCODER_REFERER", "") or "")
     ).strip() or None
 
-    bbox = _get_city_bbox(
-        clean_city,
-        api_key=resolved_key,
-        referer=resolved_referer,
+    resolved_geocoder_key = (
+        geocoder_api_key
+        if geocoder_api_key is not None
+        else _get_yandex_geocoder_api_key()
+    ).strip()
+    bbox = (
+        _get_city_bbox(
+            clean_city,
+            api_key=resolved_geocoder_key,
+            referer=resolved_referer,
+        )
+        if resolved_geocoder_key
+        else None
     )
     queries = _SPORT_QUERIES.get(venue_sport, _SPORT_QUERIES["tennis"])
     limit = max(1, min(int(max_results), 100))
@@ -291,6 +262,14 @@ def search_organizations_yandex(
 
             if resp.status_code != 200:
                 detail = resp.text[:300]
+                if resp.status_code == 403:
+                    raise YandexOrgSearchError(
+                        "Yandex Search API вернул HTTP 403 (ключ отклонён): убедитесь, "
+                        "что в YANDEX_SEARCH_API_KEY указан ключ именно от сервиса "
+                        "«API Поиска по организациям» (не от Геокодера и не от JS API Карт), "
+                        "и что тариф/лимиты активны. Либо выберите источник «2ГИС (Places API)». "
+                        f"Ответ: {detail}"
+                    )
                 raise YandexOrgSearchError(
                     f"Yandex Search API вернул HTTP {resp.status_code}: {detail}"
                 )

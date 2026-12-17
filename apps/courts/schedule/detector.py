@@ -110,6 +110,30 @@ _MOBIFITNESS_RE = re.compile(
     r"mobifitness\.ru|com\.mobifitness\.([a-z0-9_]+)",
     re.IGNORECASE,
 )
+_YANDEX_METRIKA_COUNTER_LIMIT = 5
+_YANDEX_METRIKA_DIRECT_RES = (
+    re.compile(r"""\bym\s*\(\s*["']?(\d{5,12})["']?\s*[,)]""", re.IGNORECASE),
+    re.compile(r"""\byaCounter(\d{5,12})\b""", re.IGNORECASE),
+    re.compile(
+        r"""mc\.yandex\.(?:ru|com)/(?:metrika/)?watch/(\d{5,12})""",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"""new\s+Ya\.Metrika2?\s*\(\s*\{[^}]{0,500}?\bid\s*:\s*["']?(\d{5,12})""",
+        re.IGNORECASE | re.DOTALL,
+    ),
+)
+_YANDEX_METRIKA_LIST_RE = re.compile(
+    r"""["']?(?:yandex[_\- ]?metrics?|yandexMetrikaIds?|metrika[_\- ]?ids?)["']?"""
+    r"""\s*[:=]\s*\[([^\]]{0,1000})\]""",
+    re.IGNORECASE | re.DOTALL,
+)
+_YANDEX_METRIKA_SCALAR_RE = re.compile(
+    r"""["']?(?:yandex[_\- ]?metrika(?:_?id)?|metrika[_\- ]?id)["']?"""
+    r"""\s*[:=]\s*["']?(\d{5,12})["']?""",
+    re.IGNORECASE,
+)
+_NUMBER_RE = re.compile(r"\b(\d{5,12})\b")
 
 
 def _extract_reservi_widgets(clean_html: str) -> list[tuple[str, dict[str, str]]]:
@@ -185,6 +209,87 @@ def _extract_lundapadel_widgets(clean_html: str) -> list[tuple[str, dict[str, st
             if sport_type and "sport_type" not in cfg:
                 cfg["sport_type"] = sport_type
     return list(by_uid.items())
+
+
+def _extract_yandex_metrika_ids(source: str) -> list[str]:
+    """Извлечь ID счётчиков Яндекс.Метрики из HTML/JS страницы."""
+    found: list[str] = []
+    seen: set[str] = set()
+    text = source or ""
+
+    def _add(raw: str) -> None:
+        counter_id = raw.strip()
+        if (
+            counter_id.isdigit()
+            and counter_id not in seen
+            and len(found) < _YANDEX_METRIKA_COUNTER_LIMIT
+        ):
+            seen.add(counter_id)
+            found.append(counter_id)
+
+    for pattern in _YANDEX_METRIKA_DIRECT_RES:
+        for match in pattern.finditer(text):
+            _add(match.group(1))
+    for list_match in _YANDEX_METRIKA_LIST_RE.finditer(text):
+        for number_match in _NUMBER_RE.finditer(list_match.group(1)):
+            _add(number_match.group(1))
+    for scalar_match in _YANDEX_METRIKA_SCALAR_RE.finditer(text):
+        _add(scalar_match.group(1))
+    return found
+
+
+def _collect_ytm_html_fragments(data: object) -> list[str]:
+    """Собрать HTML-фрагменты тегов из JSON-конфигурации Яндекс.Метрики (YTM)."""
+    fragments: list[str] = []
+
+    def _walk(node: object) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if isinstance(value, str):
+                    lowered = value.lower()
+                    key_is_html = isinstance(key, str) and key.lower() == "html"
+                    if key_is_html or "<script" in lowered or "<iframe" in lowered:
+                        fragments.append(value)
+                        continue
+                _walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                _walk(item)
+
+    _walk(data)
+    return fragments
+
+
+def _fetch_yandex_metrika_tags(
+    counter_ids: list[str],
+    *,
+    http: requests.Session,
+    timeout: int,
+) -> str:
+    """Загрузить HTML-теги из YTM-конфигурации найденных счётчиков Метрики."""
+    chunks: list[str] = []
+    for counter_id in counter_ids:
+        url = f"https://mc.yandex.ru/ytm-config/{counter_id}?wmode=7"
+        try:
+            resp = http.get(url, timeout=timeout)
+            if not resp.ok:
+                continue
+            try:
+                payload = resp.json()
+            except ValueError:
+                payload = None
+            if payload is None:
+                chunks.append(resp.text)
+            else:
+                chunks.extend(_collect_ytm_html_fragments(payload))
+        except requests.RequestException as exc:
+            logger.warning(
+                "Не удалось загрузить конфигурацию YTM Яндекс.Метрики | "
+                "counter_id={} err={}",
+                counter_id,
+                exc,
+            )
+    return "\n".join(chunks)[:200_000]
 
 
 def _find_booking_subpage_urls(
@@ -268,6 +373,24 @@ def detect_schedule_sources_from_html(
     seen: set[tuple[str, str]] = set()
     origin = _extract_origin(page_url)
     clean_html = _HTML_COMMENT_RE.sub("", html or "")
+    http = session
+
+    # Некоторые сайты подключают виджеты бронирования через теги Яндекс.Метрики
+    # (YTM): в HTML остаётся только ID счётчика, а скрипт виджета приходит из
+    # конфигурации https://mc.yandex.ru/ytm-config/<id>.
+    if fetch_linked_widgets:
+        metrika_ids = _extract_yandex_metrika_ids(clean_html)
+        if metrika_ids:
+            if http is None:
+                http = requests.Session()
+                http.headers.update({"User-Agent": BROWSER_USER_AGENT})
+            metrika_html = _fetch_yandex_metrika_tags(
+                metrika_ids,
+                http=http,
+                timeout=timeout,
+            )
+            if metrika_html:
+                clean_html = f"{clean_html}\n{metrika_html}"
 
     def _add(item: DetectedScheduleSource) -> None:
         key = (item.provider, item.external_id)
@@ -290,7 +413,6 @@ def detect_schedule_sources_from_html(
             )
 
     # 2. VivaCRM (JS-виджет на supadb.vivacrm.ru)
-    http = session
     for match in _VIVACRM_WIDGET_JS_RE.finditer(clean_html):
         widget_url = match.group(0)
         widget_uuid = match.group(1)

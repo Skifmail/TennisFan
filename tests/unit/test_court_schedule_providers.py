@@ -715,6 +715,72 @@ class WidgetDetectorTestCase(SimpleTestCase):
         self.assertIn(("mobifitness", "detected"), by_provider)
         self.assertFalse(by_provider[("mobifitness", "detected")].supported)
 
+    def test_detects_yclients_loaded_via_yandex_metrika_ytm_tag(self) -> None:
+        """Виджет YCLIENTS может подключаться HTML-тегом из YTM-конфигурации Метрики."""
+        html = """
+        <html>
+          <head>
+            <script id="json-data" type="application/ld+json">
+              {"providerId":"21933","yandexMetrics":["89152163"]}
+            </script>
+            <script src="/js/main.min.js"></script>
+          </head>
+        </html>
+        """
+        ytm_payload = {
+            "containerVersion": "1",
+            "containerId": 3442421,
+            "tags": [
+                {
+                    "id": "5669962",
+                    "type": "html",
+                    "data": {
+                        "html": (
+                            '<script type="text/ytmscript" '
+                            'data-ytmsrc="https://w2877600.yclients.ru/widgetJS" '
+                            'charset="UTF-8"></script>'
+                        )
+                    },
+                }
+            ],
+        }
+        session = MagicMock()
+        session.get.return_value = _mock_response(json_data=ytm_payload)
+
+        detected = detect_schedule_sources_from_html(
+            html,
+            page_url="https://goldentennisclub.ru/",
+            fetch_linked_widgets=True,
+            session=session,
+        )
+
+        self.assertEqual(len(detected), 1)
+        source = detected[0]
+        self.assertEqual(source.provider, CourtScheduleProvider.YCLIENTS)
+        self.assertEqual(source.external_id, "2877600")
+        self.assertEqual(source.booking_url, "https://n2877600.yclients.com/")
+        self.assertTrue(source.supported)
+        session.get.assert_called_once_with(
+            "https://mc.yandex.ru/ytm-config/89152163?wmode=7",
+            timeout=20,
+        )
+
+    def test_yandex_metrika_tags_not_fetched_when_linked_widgets_disabled(
+        self,
+    ) -> None:
+        html = """
+        <html><body><script>ym(12345678, "init", {});</script></body></html>
+        """
+        session = MagicMock()
+        detected = detect_schedule_sources_from_html(
+            html,
+            page_url="https://club.example.ru/",
+            fetch_linked_widgets=False,
+            session=session,
+        )
+        self.assertEqual(detected, [])
+        session.get.assert_not_called()
+
     def test_detects_reservi_v2_v4_attributes_club_id_and_filters_empty_or_inactive(
         self,
     ) -> None:

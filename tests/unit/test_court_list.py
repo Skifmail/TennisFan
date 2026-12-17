@@ -93,6 +93,21 @@ class CourtListCatalogTestCase(TestCase):
         self.assertContains(response, "courts-empty__reset")
         self.assertContains(response, "Сбросить фильтры")
 
+    def test_partial_search_returns_fragment_without_full_layout(self) -> None:
+        """Частичный AJAX-поиск отдаёт только сетку кортов без базового шаблона."""
+        response = self.client.get(
+            reverse("court_list"),
+            {"q": "Территория", "partial": "1"},
+            secure=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "data-court-results")
+        self.assertContains(response, 'data-courts-count-label="1 корт"')
+        self.assertContains(response, "Территория тенниса")
+        self.assertNotContains(response, "TennisCapital на Мечуринской")
+        self.assertNotContains(response, "<!DOCTYPE html>")
+
 
 class CourtSportSelectCssTests(SimpleTestCase):
     """Пункты «Вид спорта» читаются на тёмной теме."""

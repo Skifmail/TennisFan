@@ -544,10 +544,15 @@ def test_invitation_when_worker_command_registered_should_process_only_local_que
     )
     call_command("process_chat_invitations")
     worker.assert_called_once_with()
+    from apps.core.management.commands.run_minute_cron_tasks import (
+        MINUTE_CRON_COMMANDS,
+    )
+
+    assert "process_chat_invitations" in MINUTE_CRON_COMMANDS
     assert (
         "* * * * *",
         "django.core.management.call_command",
-        ["process_chat_invitations"],
+        ["run_minute_cron_tasks"],
     ) in django_settings.CRONJOBS
 
 

@@ -126,6 +126,97 @@
         }
         var timer = null;
         var lastSubmitted = input.value;
+        var activeController = null;
+
+        function buildQueryParams() {
+            var formData = new FormData(form);
+            var params = new URLSearchParams();
+            formData.forEach(function (value, key) {
+                var str = String(value);
+                if (key === "q" || key === "city") {
+                    str = str.trim();
+                }
+                if (str !== "") {
+                    params.append(key, str);
+                }
+            });
+            return params;
+        }
+
+        function fetchResults() {
+            var resultsEl = document.querySelector("[data-court-results]");
+            if (!resultsEl || typeof window.fetch !== "function") {
+                form.submit();
+                return;
+            }
+            if (activeController) {
+                activeController.abort();
+            }
+            var controller = typeof AbortController === "function" ? new AbortController() : null;
+            activeController = controller;
+
+            var publicParams = buildQueryParams();
+            var fetchParams = new URLSearchParams(publicParams.toString());
+            fetchParams.set("partial", "1");
+
+            var basePath = form.getAttribute("action") || window.location.pathname;
+            var fetchUrl = basePath + "?" + fetchParams.toString();
+            var publicUrl = publicParams.toString()
+                ? basePath + "?" + publicParams.toString()
+                : basePath;
+
+            resultsEl.setAttribute("aria-busy", "true");
+            resultsEl.style.opacity = "0.65";
+
+            fetch(fetchUrl, {
+                method: "GET",
+                credentials: "same-origin",
+                headers: { "X-Requested-With": "XMLHttpRequest" },
+                signal: controller ? controller.signal : undefined,
+            })
+                .then(function (response) {
+                    if (!response.ok) {
+                        throw new Error("HTTP " + response.status);
+                    }
+                    return response.text();
+                })
+                .then(function (html) {
+                    var wrapper = document.createElement("div");
+                    wrapper.innerHTML = html;
+                    var nextResults = wrapper.querySelector("[data-court-results]");
+                    if (!nextResults) {
+                        form.submit();
+                        return;
+                    }
+                    var currentResults = document.querySelector("[data-court-results]");
+                    if (currentResults && currentResults.parentNode) {
+                        currentResults.parentNode.replaceChild(nextResults, currentResults);
+                    }
+                    var countLabel = nextResults.getAttribute("data-courts-count-label");
+                    var countEl = document.querySelector("[data-courts-count]");
+                    if (countEl && countLabel !== null) {
+                        countEl.textContent = countLabel;
+                    }
+                    var fieldWrap = input.closest(".courts-filters__field");
+                    if (fieldWrap) {
+                        fieldWrap.classList.toggle("is-active", Boolean(input.value.trim()));
+                    }
+                    if (window.history && typeof window.history.replaceState === "function") {
+                        window.history.replaceState(null, "", publicUrl);
+                    }
+                })
+                .catch(function (err) {
+                    if (err && err.name === "AbortError") {
+                        return;
+                    }
+                    var currentResults = document.querySelector("[data-court-results]");
+                    if (currentResults) {
+                        currentResults.removeAttribute("aria-busy");
+                        currentResults.style.opacity = "";
+                    }
+                    form.submit();
+                });
+        }
 
         input.addEventListener("input", function () {
             if (timer) {
@@ -136,8 +227,8 @@
                     return;
                 }
                 lastSubmitted = input.value;
-                form.submit();
-            }, 400);
+                fetchResults();
+            }, 350);
         });
     }
 

@@ -1,0 +1,114 @@
+{% load media_tags %}
+<div data-court-results data-courts-count-label="{{ courts_count_label }}">
+    {% if courts %}
+    <div class="courts-grid">
+        {% for court in courts %}
+        <a href="{% url 'court_detail' slug=court.slug %}{% if court.schedule_summary and current_schedule_date != 'any' %}?date={{ current_schedule_date }}#court-schedule{% elif court.schedule_summary and schedule_filter_active %}#court-schedule{% endif %}" class="card court-card">
+            <div class="court-card__media">
+                {% if court.image %}
+                {% if forloop.counter <= 3 %}
+                {% media_img court.image "thumb" alt="" loading="eager" fetchpriority="high" width="400" height="250" %}
+                {% else %}
+                {% media_img court.image "thumb" alt="" width="400" height="250" %}
+                {% endif %}
+                {% else %}
+                <div class="court-card__placeholder" aria-hidden="true"></div>
+                {% endif %}
+            </div>
+            <div class="card-body court-card__body">
+                <h3 class="card-title">{{ court.name }}</h3>
+                {% if court.city %}
+                <p class="court-card__city">{{ court.city }}</p>
+                {% endif %}
+                {% if court.display_address %}
+                <p class="card-text">{{ court.display_address }}</p>
+                {% endif %}
+                <div class="court-card__chips">
+                    {% if court.surface %}
+                    <span class="court-card__chip">{{ court.surface }}</span>
+                    {% endif %}
+                    {% if court.is_indoor %}
+                    <span class="court-card__chip">Крытый</span>
+                    {% endif %}
+                    {% if court.is_outdoor %}
+                    <span class="court-card__chip">Открытый</span>
+                    {% endif %}
+                </div>
+                {% if court.schedule_summary %}
+                <div class="court-card__schedule">
+                    <div class="court-card__schedule-head">
+                        <span class="court-card__schedule-day">
+                            <span class="courts-schedule-dot" aria-hidden="true"></span>
+                            {{ court.schedule_summary.display_date_label }}
+                        </span>
+                        {% if court.schedule_summary.synced_ago %}
+                        <span class="court-card__schedule-fresh">{{ court.schedule_summary.synced_ago }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="court-card__slots">
+                        {% for slot in court.schedule_summary.slots %}
+                        <span class="court-card__slot-chip"{% if slot.price_display %} title="{{ slot.price_display }}"{% endif %}>{{ slot.start_time }}</span>
+                        {% endfor %}
+                        {% if court.schedule_summary.extra_count %}
+                        <span class="court-card__slot-chip court-card__slot-chip--more">+{{ court.schedule_summary.extra_count }}</span>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endif %}
+                <div class="court-card__footer">
+                    {% if court.rental_price_min or court.rental_price_max or court.price_per_hour %}
+                    <span class="court-card__price">
+                        {% if court.rental_price_min and court.rental_price_max %}от {{ court.rental_price_min }} до {{ court.rental_price_max }} ₽/час
+                        {% elif court.rental_price_min %}от {{ court.rental_price_min }} ₽/час
+                        {% elif court.rental_price_max %}до {{ court.rental_price_max }} ₽/час
+                        {% else %}{{ court.price_per_hour }} ₽/час{% endif %}
+                    </span>
+                    {% else %}
+                    <span></span>
+                    {% endif %}
+                    {% if court.average_rating %}
+                    <div class="court-card__rating">
+                        {% widthratio court.average_rating 5 100 as rating_percent %}
+                        {% include "courts/_star_rating.html" with rating_percent=rating_percent rating_count=court.rating_count average_rating=court.average_rating size="sm" show_count=True %}
+                    </div>
+                    {% else %}
+                    <span class="court-card__rating-empty">Нет оценок</span>
+                    {% endif %}
+                </div>
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+    {% if courts_page and courts_page.paginator.num_pages > 1 %}
+    <nav class="pagination pagination--center" aria-label="Страницы каталога кортов">
+        <ul class="pagination__list">
+            {% if courts_page.has_previous %}
+            <li class="pagination__item"><a href="?{% if pagination_query %}{{ pagination_query }}&amp;{% endif %}page={{ courts_page.previous_page_number }}">Назад</a></li>
+            {% endif %}
+            {% for page_num in courts_page.paginator.page_range %}
+                {% if page_num == courts_page.number %}
+                <li class="pagination__item pagination__item--active"><span>{{ page_num }}</span></li>
+                {% else %}
+                <li class="pagination__item"><a href="?{% if pagination_query %}{{ pagination_query }}&amp;{% endif %}page={{ page_num }}">{{ page_num }}</a></li>
+                {% endif %}
+            {% endfor %}
+            {% if courts_page.has_next %}
+            <li class="pagination__item"><a href="?{% if pagination_query %}{{ pagination_query }}&amp;{% endif %}page={{ courts_page.next_page_number }}">Дальше</a></li>
+            {% endif %}
+        </ul>
+    </nav>
+    {% endif %}
+    {% else %}
+    <div class="courts-empty">
+        <h2 class="courts-empty__title">Корты не найдены.</h2>
+        {% if schedule_filter_active %}
+        <p class="courts-empty__text">По выбранным параметрам свободных окон не найдено. Попробуйте другую дату, время или посмотрите все корты.</p>
+        {% else %}
+        <p class="courts-empty__text">Попробуйте другое название, город или покрытие.</p>
+        {% endif %}
+        {% if has_court_filters %}
+        <a class="btn btn-outline courts-empty__reset" href="{% url 'court_list' %}">Сбросить фильтры</a>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>

@@ -575,7 +575,7 @@ class CourtScheduleConfigAndAdminTestCase(TestCase):
     def test_cronjob_and_freshness_setting_registered(self) -> None:
         self.assertIn(
             (
-                "*/15 * * * *",
+                "9-59/15 * * * *",
                 "django.core.management.call_command",
                 ["sync_court_schedules"],
             ),

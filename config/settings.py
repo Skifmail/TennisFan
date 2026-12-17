@@ -623,28 +623,33 @@ CRONTAB_COMMAND_PREFIX = f"{sys.executable} {BASE_DIR / 'cron-run-wrapper.py'}"
 CRONTAB_COMMAND_SUFFIX = ">> /proc/1/fd/1 2>> /proc/1/fd/2"
 
 CRONJOBS = [
-    ("* * * * *", "django.core.management.call_command", ["process_camp_reservations"]),
+    # Все ежеминутные задачи выполняются в одном процессе Django, чтобы не
+    # поднимать 3 копии интерпретатора одновременно каждую минуту.
+    ("* * * * *", "django.core.management.call_command", ["run_minute_cron_tasks"]),
     ("15 * * * *", "django.core.management.call_command", ["send_camp_reminders"]),
     (
         "20 * * * *",
         "django.core.management.call_command",
         ["send_tournament_callback_reminders"],
     ),
-    ("*/5 * * * *", "django.core.management.call_command", ["process_junior_league"]),
-    ("* * * * *", "django.core.management.call_command", ["process_notifications"]),
+    # Частые задачи разнесены по разным минутам, чтобы не совпадать в :00/:15/:30/:45.
     (
-        "*/5 * * * *",
+        "1-59/5 * * * *",
+        "django.core.management.call_command",
+        ["process_junior_league"],
+    ),
+    (
+        "2-59/5 * * * *",
         "django.core.management.call_command",
         ["notification_queue_status"],
     ),
-    ("* * * * *", "django.core.management.call_command", ["process_chat_invitations"]),
     (
-        "*/10 * * * *",
+        "3-59/10 * * * *",
         "django.core.management.call_command",
         ["generate_brackets_past_deadlines"],
     ),
     (
-        "*/10 * * * *",
+        "4-59/10 * * * *",
         "django.core.management.call_command",
         ["process_tournament_postpayment_window"],
     ),
@@ -664,7 +669,7 @@ CRONJOBS = [
         ["round_robin_process_overdue_matches"],
     ),
     (
-        "*/15 * * * *",
+        "7-59/15 * * * *",
         "django.core.management.call_command",
         ["auto_accept_stale_proposals"],
     ),
@@ -676,7 +681,7 @@ CRONJOBS = [
         ["send_sparring_result_reminders"],
     ),
     (
-        "*/15 * * * *",
+        "8-59/15 * * * *",
         "django.core.management.call_command",
         ["process_sparring_responses"],
     ),
@@ -691,7 +696,7 @@ CRONJOBS = [
         ["send_tournament_start_reminders"],
     ),
     (
-        "*/30 * * * *",
+        "12,42 * * * *",
         "django.core.management.call_command",
         ["sync_private_chat_access"],
     ),
@@ -753,7 +758,7 @@ CRONJOBS = [
         ["cleanup_notification_history"],
     ),
     (
-        "*/15 * * * *",
+        "9-59/15 * * * *",
         "django.core.management.call_command",
         ["sync_court_schedules"],
     ),

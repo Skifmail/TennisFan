@@ -623,9 +623,10 @@ CRONTAB_COMMAND_PREFIX = f"{sys.executable} {BASE_DIR / 'cron-run-wrapper.py'}"
 CRONTAB_COMMAND_SUFFIX = ">> /proc/1/fd/1 2>> /proc/1/fd/2"
 
 CRONJOBS = [
-    # Все ежеминутные задачи выполняются в одном процессе Django, чтобы не
-    # поднимать 3 копии интерпретатора одновременно каждую минуту.
-    ("* * * * *", "django.core.management.call_command", ["run_minute_cron_tasks"]),
+    # Ежеминутные задачи (process_camp_reservations, process_notifications,
+    # process_chat_invitations) работают в постоянном процессе
+    # ``run_minute_cron_tasks --loop`` из cron-entrypoint.sh без ежеминутного
+    # холодного старта Django.
     ("15 * * * *", "django.core.management.call_command", ["send_camp_reminders"]),
     (
         "20 * * * *",

@@ -2124,6 +2124,26 @@ def _build_live_results_fallback_cards() -> list[dict[str, str]]:
     return cards[:4]
 
 
+def _home_public_cache(key: str, builder, timeout: int):
+    """Кэширует общий публичный блок главной страницы в Redis вне тестов.
+
+    В тестовом окружении (``settings.TESTING=True``) всегда вызывает ``builder``
+    напрямую, чтобы интеграционные тесты видели свежие фикстуры без ручного
+    ``cache.clear()``.
+
+    Args:
+        key: Ключ кэша.
+        builder: Функция без аргументов, возвращающая данные блока.
+        timeout: Время жизни кэша в секундах.
+
+    Returns:
+        Результат ``builder()`` из кэша либо свежевычисленный.
+    """
+    if getattr(settings, "TESTING", False):
+        return builder()
+    return cache.get_or_set(key, builder, timeout=timeout)
+
+
 def home(request):
     """Home page view. Формирование сеток по дедлайну выполняется по cron (generate_brackets_past_deadlines)."""
     tournaments = (
@@ -2204,80 +2224,96 @@ def home(request):
     )
 
     # Получаем топ игроков по рейтинговому баллу (победы → матчи → стаж)
-    from apps.tournaments.season_utils import annotate_season_pts
-    from apps.users.ranking import order_by_ranking
+    def _build_top_players() -> list[Player]:
+        from apps.tournaments.season_utils import annotate_season_pts
+        from apps.tournaments.utils import get_players_trophies_map
+        from apps.users.ranking import order_by_ranking
 
-    rating_visibility_filter = Q(is_verified=True) | ~Q(avatar="")
-    if home_sport != Sport.PADEL:
-        rating_visibility_filter &= Q(tennis_entry_level_set=True) | Q(
-            matches_played__gt=0
-        )
-    rating_players = (
-        Player.objects.filter(
-            is_bye=False,
-            is_hidden_on_home=False,
-        )
-        .filter(rating_visibility_filter)
-        .select_related(
-            "user",
-            "user__subscription",
-            "user__subscription__tier",
-            "season_points",
-        )
-    )
-
-    if home_sport == Sport.PADEL:
-        from apps.tournaments.models import SportSeasonPoints
-        from apps.users.models import PlayerSportProfile
-        from apps.users.sport_rating import apply_profile_to_player
-
-        padel_season_pts = SportSeasonPoints.objects.filter(
-            player_id=OuterRef("pk"),
-            sport=Sport.PADEL,
-        ).values("current_season_points")[:1]
-        rating_players = rating_players.filter(
-            sport_profiles__sport=Sport.PADEL,
-        ).annotate(
-            season_pts=Coalesce(
-                Subquery(padel_season_pts, output_field=IntegerField()),
-                Value(0),
+        rating_visibility_filter = Q(is_verified=True) | ~Q(avatar="")
+        if home_sport != Sport.PADEL:
+            rating_visibility_filter &= Q(tennis_entry_level_set=True) | Q(
+                matches_played__gt=0
+            )
+        rating_players = (
+            Player.objects.filter(
+                is_bye=False,
+                is_hidden_on_home=False,
+            )
+            .filter(rating_visibility_filter)
+            .select_related(
+                "user",
+                "user__subscription",
+                "user__subscription__tier",
+                "season_points",
             )
         )
-        top_players = list(order_by_ranking(rating_players, Sport.PADEL)[:10])
-        padel_profiles = {
-            profile.player_id: profile
-            for profile in PlayerSportProfile.objects.filter(
+
+        if home_sport == Sport.PADEL:
+            from apps.tournaments.models import SportSeasonPoints
+            from apps.users.models import PlayerSportProfile
+            from apps.users.sport_rating import apply_profile_to_player
+
+            padel_season_pts = SportSeasonPoints.objects.filter(
+                player_id=OuterRef("pk"),
                 sport=Sport.PADEL,
-                player_id__in=[player.pk for player in top_players],
+            ).values("current_season_points")[:1]
+            rating_players = rating_players.filter(
+                sport_profiles__sport=Sport.PADEL,
+            ).annotate(
+                season_pts=Coalesce(
+                    Subquery(padel_season_pts, output_field=IntegerField()),
+                    Value(0),
+                )
             )
-        }
-        for player in top_players:
-            profile = padel_profiles.get(player.pk)
-            if profile is not None:
-                apply_profile_to_player(player, profile)
-    else:
-        top_players = list(
-            order_by_ranking(
-                annotate_season_pts(rating_players),
-                Sport.TENNIS,
-            )[:10]
-        )
+            players = list(order_by_ranking(rating_players, Sport.PADEL)[:10])
+            padel_profiles = {
+                profile.player_id: profile
+                for profile in PlayerSportProfile.objects.filter(
+                    sport=Sport.PADEL,
+                    player_id__in=[player.pk for player in players],
+                )
+            }
+            for player in players:
+                profile = padel_profiles.get(player.pk)
+                if profile is not None:
+                    apply_profile_to_player(player, profile)
+        else:
+            players = list(
+                order_by_ranking(
+                    annotate_season_pts(rating_players),
+                    Sport.TENNIS,
+                )[:10]
+            )
 
-    from apps.tournaments.utils import get_players_trophies_map
+        trophies_map = get_players_trophies_map(p.pk for p in players)
+        for p in players:
+            p.trophies = trophies_map.get(p.pk, [])
+        return players
 
-    trophies_map = get_players_trophies_map(p.pk for p in top_players)
-    for p in top_players:
-        p.trophies = trophies_map.get(p.pk, [])
+    top_players = _home_public_cache(
+        f"home_top_players:v1:{home_sport}",
+        _build_top_players,
+        timeout=60,
+    )
 
     _, recent_days, recent_limit = _match_widget_query_params(request)
     upcoming_days = recent_days
     upcoming_limit = recent_limit
-    recent_matches = _build_recent_matches(limit=recent_limit, days=recent_days)
-    upcoming_matches = _build_upcoming_matches(
-        limit=upcoming_limit,
-        days=upcoming_days,
+    recent_matches = _home_public_cache(
+        f"home_recent_matches:v1:{recent_days}:{recent_limit}",
+        lambda: _build_recent_matches(limit=recent_limit, days=recent_days),
+        timeout=45,
     )
-    live_results_fallback_cards = _build_live_results_fallback_cards()
+    upcoming_matches = _home_public_cache(
+        f"home_upcoming_matches:v1:{upcoming_days}:{upcoming_limit}",
+        lambda: _build_upcoming_matches(limit=upcoming_limit, days=upcoming_days),
+        timeout=45,
+    )
+    live_results_fallback_cards = _home_public_cache(
+        "home_live_fallback_cards:v1",
+        _build_live_results_fallback_cards,
+        timeout=300,
+    )
 
     # Метрики для Hero-блока
     def format_number(num):
@@ -2321,7 +2357,11 @@ def home(request):
         seen_id=home_activity_seen_id,
     )
     home_activity_latest_id = latest_home_activity_event_id(home_activity_events)
-    club_choices = list(club_filter_choices_for_tournament_lists())
+    club_choices = _home_public_cache(
+        "home_club_choices:v1",
+        lambda: list(club_filter_choices_for_tournament_lists()),
+        timeout=120,
+    )
 
     context = {
         "filtered_tournaments": tournaments_page.object_list,

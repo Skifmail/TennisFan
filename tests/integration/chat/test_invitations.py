@@ -544,16 +544,17 @@ def test_invitation_when_worker_command_registered_should_process_only_local_que
     )
     call_command("process_chat_invitations")
     worker.assert_called_once_with()
+    from pathlib import Path
+
     from apps.core.management.commands.run_minute_cron_tasks import (
         MINUTE_CRON_COMMANDS,
     )
 
     assert "process_chat_invitations" in MINUTE_CRON_COMMANDS
-    assert (
-        "* * * * *",
-        "django.core.management.call_command",
-        ["run_minute_cron_tasks"],
-    ) in django_settings.CRONJOBS
+    cron_entrypoint = (Path(django_settings.BASE_DIR) / "cron-entrypoint.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "run_minute_cron_tasks --loop" in cron_entrypoint
 
 
 def test_invitation_when_staff_opens_journal_should_show_paginated_delivery_states(

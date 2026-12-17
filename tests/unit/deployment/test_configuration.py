@@ -113,3 +113,22 @@ def test_compose_when_social_login_enabled_should_pass_provider_environment() ->
             assert str(app_env[name]).startswith(
                 "${" + name
             ), f"{name} должен читаться из окружения Dokploy"
+
+
+def test_compose_when_court_discovery_configured_should_pass_gigachat_and_yandex_env() -> (
+    None
+):
+    """Переменные GigaChat и Яндекс Поиска из Dokploy пробрасываются в оба compose-файла."""
+    settings_source = (ROOT / "config/settings.py").read_text()
+    required_vars = {"YANDEX_SEARCH_API_KEY"} | set(
+        re.findall(r'os\.environ\.get\("(GIGACHAT_[A-Z_]+)"', settings_source)
+    )
+    assert "GIGACHAT_API_KEY" in required_vars
+    for compose_file in ("docker-compose.dokploy.yml", "docker-compose.yml"):
+        compose_data = yaml.safe_load((ROOT / compose_file).read_text())
+        app_env = dict(compose_data["x-app-env"])
+        for name in sorted(required_vars):
+            assert name in app_env, f"{name} отсутствует в x-app-env ({compose_file})"
+            assert str(app_env[name]).startswith(
+                "${" + name
+            ), f"{name} должен читаться из окружения ({compose_file})"

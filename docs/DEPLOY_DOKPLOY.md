@@ -142,7 +142,8 @@ ss -tulnp | grep -E ':80 |:443 |:3000 '
 
 ### 4.2 Остальные (по необходимости)
 
-- **Яндекс:** `YANDEX_MAPS_API_KEY`, `YANDEX_GEOCODER_API_KEY`, `YANDEX_GEOCODER_REFERER`
+- **Яндекс:** `YANDEX_MAPS_API_KEY`, `YANDEX_GEOCODER_API_KEY`, `YANDEX_GEOCODER_REFERER`, опционально `YANDEX_SEARCH_API_KEY` (если пусто — используется `YANDEX_GEOCODER_API_KEY`)
+- **GigaChat (AI Studio):** `GIGACHAT_API_KEY` (ключ вида `aisk_...` из `aistudio.giga.chat`; URL и модель `GigaChat-4-37B-A4B` подставляются автоматически), опционально `GIGACHAT_MODEL`
 - **Верификация поисковиков:** `GOOGLE_SITE_VERIFICATION`, `YANDEX_VERIFICATION`. Если для `tennisfan.ru` и `tennistop.ru` будут разные meta-токены, укажите оба через запятую.
 - **Почта:** `EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_USE_SSL`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL`
 - **Redis cache:** `USE_REDIS=True`, `REDIS_URL=redis://redis:6379/1`, `CACHE_KEY_PREFIX=tennison`, `CACHE_DEFAULT_TIMEOUT=300`, `CACHE_SOCKET_CONNECT_TIMEOUT=2.0`, `CACHE_SOCKET_TIMEOUT=2.0`

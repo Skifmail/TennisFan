@@ -16,6 +16,20 @@ from loguru import logger
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 
 
+def _normalize_chat_completions_url(raw_url: str) -> str:
+    """Нормализовать базовый URL OpenAI-совместимого API к ``.../chat/completions``."""
+    cleaned = raw_url.strip().rstrip("/")
+    if not cleaned:
+        return "https://api.giga.chat/v1/chat/completions"
+    if cleaned.endswith("/chat/completions"):
+        return cleaned
+    if cleaned.endswith("/v1"):
+        return f"{cleaned}/chat/completions"
+    if cleaned in ("https://api.aistudio.giga.chat", "https://api.giga.chat"):
+        return f"{cleaned}/v1/chat/completions"
+    return cleaned
+
+
 class GigaChatError(RuntimeError):
     """Ошибка взаимодействия с GigaChat API."""
 
@@ -53,11 +67,16 @@ class GigaChatClient:
             if scope is not None
             else str(getattr(settings, "GIGACHAT_SCOPE", "GIGACHAT_API_PERS") or "")
         ).strip() or "GIGACHAT_API_PERS"
-        self.model = (
-            model
-            if model is not None
-            else str(getattr(settings, "GIGACHAT_MODEL", "GigaChat") or "")
-        ).strip() or "GigaChat"
+        use_aistudio_defaults = bool(self.api_key and not self.auth_key)
+        configured_model = str(getattr(settings, "GIGACHAT_MODEL", "") or "").strip()
+        if model is not None:
+            self.model = model.strip()
+        elif use_aistudio_defaults and (
+            not configured_model or configured_model == "GigaChat"
+        ):
+            self.model = "GigaChat-4-37B-A4B"
+        else:
+            self.model = configured_model or "GigaChat"
         self.oauth_url = (
             oauth_url
             if oauth_url is not None
@@ -69,19 +88,25 @@ class GigaChatClient:
                 )
             )
         ).strip()
-        self.api_url = (
-            api_url
-            if api_url is not None
-            else str(
-                getattr(
-                    settings,
-                    "GIGACHAT_API_URL",
-                    "https://api.giga.chat/v1/chat/completions",
-                )
-            )
-        ).strip()
+        configured_url = str(getattr(settings, "GIGACHAT_API_URL", "") or "").strip()
+        if api_url is not None:
+            raw_api_url = api_url.strip()
+        elif use_aistudio_defaults and (
+            not configured_url
+            or configured_url == "https://api.giga.chat/v1/chat/completions"
+        ):
+            raw_api_url = "https://api.aistudio.giga.chat/v1/chat/completions"
+        else:
+            raw_api_url = configured_url or "https://api.giga.chat/v1/chat/completions"
+        self.api_url = _normalize_chat_completions_url(raw_api_url)
         if verify is not None:
             self.verify: bool | str = verify
+        elif (
+            "aistudio.giga.chat" in self.api_url
+            and "aistudio.giga.chat" not in configured_url
+        ):
+            ca_bundle = str(getattr(settings, "GIGACHAT_CA_BUNDLE", "") or "").strip()
+            self.verify = ca_bundle or True
         else:
             self.verify = getattr(settings, "GIGACHAT_VERIFY_SSL", False)
         self.timeout = timeout
@@ -158,6 +183,46 @@ class GigaChatClient:
             return self.api_key
         return self._get_access_token(force_refresh=force_refresh)
 
+    def _post_chat_with_retries(
+        self,
+        *,
+        headers: dict[str, str],
+        body: dict[str, Any],
+        max_retries: int = 2,
+    ) -> requests.Response:
+        """Отправить запрос к chat/completions с повтором при 429 (лимит 25 req/мин в AI Studio)."""
+        resp = requests.post(
+            self.api_url,
+            headers=headers,
+            json=body,
+            timeout=self.timeout,
+            verify=self.verify,
+        )
+        attempt = 0
+        while resp.status_code in (429, 503) and attempt < max_retries:
+            attempt += 1
+            retry_after_raw = (resp.headers.get("Retry-After") or "").strip()
+            try:
+                delay = max(1.0, min(65.0, float(retry_after_raw)))
+            except ValueError:
+                delay = 15.0 * attempt
+            logger.info(
+                "GigaChat HTTP {}, ожидание {:.1f}с перед повтором {}/{}",
+                resp.status_code,
+                delay,
+                attempt,
+                max_retries,
+            )
+            time.sleep(delay)
+            resp = requests.post(
+                self.api_url,
+                headers=headers,
+                json=body,
+                timeout=self.timeout,
+                verify=self.verify,
+            )
+        return resp
+
     def chat_completion(
         self,
         messages: list[dict[str, str]],
@@ -182,23 +247,11 @@ class GigaChatClient:
         }
 
         try:
-            resp = requests.post(
-                self.api_url,
-                headers=headers,
-                json=body,
-                timeout=self.timeout,
-                verify=self.verify,
-            )
+            resp = self._post_chat_with_retries(headers=headers, body=body)
             if resp.status_code == 401 and self.auth_key:
                 token = self._get_access_token(force_refresh=True)
                 headers["Authorization"] = f"Bearer {token}"
-                resp = requests.post(
-                    self.api_url,
-                    headers=headers,
-                    json=body,
-                    timeout=self.timeout,
-                    verify=self.verify,
-                )
+                resp = self._post_chat_with_retries(headers=headers, body=body)
         except requests.RequestException as exc:
             raise GigaChatError(f"Сбой запроса GigaChat API: {exc}") from exc
 

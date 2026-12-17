@@ -100,6 +100,43 @@ class GigaChatClientTestCase(TestCase):
         headers = mock_post.call_args.kwargs["headers"]
         self.assertEqual(headers["Authorization"], "Bearer direct-bearer-key")
 
+    def test_aistudio_defaults_url_normalization_and_rate_limit_retry(self) -> None:
+        rate_limited = MagicMock(status_code=429, headers={"Retry-After": "1"})
+        ok_resp = MagicMock(status_code=200, headers={})
+        ok_resp.json.return_value = {
+            "choices": [{"message": {"content": '{"description": "AI Studio"}'}}]
+        }
+
+        client = GigaChatClient(auth_key="", api_key="aisk_test_key")
+        self.assertEqual(
+            client.api_url, "https://api.aistudio.giga.chat/v1/chat/completions"
+        )
+        self.assertEqual(client.model, "GigaChat-4-37B-A4B")
+        self.assertTrue(client.verify)
+
+        short_url_client = GigaChatClient(
+            auth_key="",
+            api_key="aisk_test_key",
+            api_url="https://api.aistudio.giga.chat/v1",
+        )
+        self.assertEqual(
+            short_url_client.api_url,
+            "https://api.aistudio.giga.chat/v1/chat/completions",
+        )
+
+        with (
+            patch(
+                "apps.core.gigachat.requests.post",
+                side_effect=[rate_limited, ok_resp],
+            ) as mock_post,
+            patch("apps.core.gigachat.time.sleep") as mock_sleep,
+        ):
+            res = client.chat_json(system_prompt="sys", user_prompt="u1")
+
+        self.assertEqual(res["description"], "AI Studio")
+        self.assertEqual(mock_post.call_count, 2)
+        mock_sleep.assert_called_once_with(1.0)
+
 
 class CourtDiscoveryPipelineTestCase(TestCase):
     """Тесты парсинга Яндекса, обогащения GigaChat, дедупликации и импорта."""
@@ -296,11 +333,13 @@ class CourtDiscoveryPipelineTestCase(TestCase):
         dup_cand = CourtDiscoveryCandidate.objects.get(external_id="org-dup")
         self.assertEqual(dup_cand.status, CourtDiscoveryCandidateStatus.DUPLICATE)
         self.assertEqual(dup_cand.duplicate_of, existing)
+        self.assertFalse(dup_cand.llm_used)
 
         new_cand = CourtDiscoveryCandidate.objects.get(external_id="org-new")
         self.assertEqual(new_cand.status, CourtDiscoveryCandidateStatus.READY)
         self.assertTrue(new_cand.llm_used)
         self.assertEqual(new_cand.courts_count, 4)
+        self.assertEqual(fake_llm.chat_json.call_count, 1)
 
         jpeg_bytes = _make_jpeg_bytes()
         fake_sync_res = MagicMock(ok=True, slots_count=9)

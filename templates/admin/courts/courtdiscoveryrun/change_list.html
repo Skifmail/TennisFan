@@ -30,9 +30,9 @@
         {% endif %}
         &nbsp;|&nbsp;
         {% if gigachat_configured %}
-            <span style="color: #2e7d32; font-weight: 600;">GigaChat ✓</span>
+            <span style="color: #2e7d32; font-weight: 600;">GigaChat ✓ ({{ gigachat_model }})</span>
         {% else %}
-            <span style="color: #b7791f; font-weight: 600;">GigaChat не настроен (GIGACHAT_AUTH_KEY / GIGACHAT_API_KEY) — поиск сработает без ИИ-описаний</span>
+            <span style="color: #b7791f; font-weight: 600;">GigaChat не настроен (добавьте GIGACHAT_API_KEY из AI Studio) — поиск сработает без ИИ-описаний</span>
         {% endif %}
     </div>
 

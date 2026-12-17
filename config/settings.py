@@ -567,32 +567,43 @@ YANDEX_GEOCODER_REFERER = os.environ.get("YANDEX_GEOCODER_REFERER", "")
 YANDEX_SEARCH_API_KEY = os.environ.get("YANDEX_SEARCH_API_KEY", "")
 
 # ------------------------------------------------------------------------------
-# GIGACHAT (Сбер / Cloud.ru — для автозаполнения кортов и будущего ИИ-помощника)
+# GIGACHAT (AI Studio aistudio.giga.chat / Сбер OAuth / Cloud.ru)
 # ------------------------------------------------------------------------------
-# Поддерживаются два режима:
-#   1. Прямой GigaChat API (developers.sber.ru): GIGACHAT_AUTH_KEY + GIGACHAT_SCOPE
-#   2. Прямой Bearer-ключ (Cloud.ru Evolution Foundation Models и т.п.):
-#      GIGACHAT_API_KEY + GIGACHAT_API_URL + GIGACHAT_MODEL
-GIGACHAT_AUTH_KEY = os.environ.get("GIGACHAT_AUTH_KEY", "").strip()
+# Режим 1 (рекомендуемый — AI Studio, ключ вида aisk_...):
+#   Достаточно задать один GIGACHAT_API_KEY; URL и модель подставятся автоматически
+#   (https://api.aistudio.giga.chat/v1/chat/completions и GigaChat-4-37B-A4B).
+# Режим 2 (старый GigaChat API с OAuth2):
+#   GIGACHAT_AUTH_KEY (+ опционально GIGACHAT_SCOPE=GIGACHAT_API_PERS).
 GIGACHAT_API_KEY = os.environ.get("GIGACHAT_API_KEY", "").strip()
+GIGACHAT_AUTH_KEY = os.environ.get("GIGACHAT_AUTH_KEY", "").strip()
 GIGACHAT_SCOPE = os.environ.get("GIGACHAT_SCOPE", "GIGACHAT_API_PERS").strip()
-GIGACHAT_MODEL = os.environ.get("GIGACHAT_MODEL", "GigaChat").strip()
-GIGACHAT_OAUTH_URL = os.environ.get(
-    "GIGACHAT_OAUTH_URL",
-    "https://ngw.devices.sberbank.ru:9443/api/v2/oauth",
-).strip()
-GIGACHAT_API_URL = os.environ.get(
-    "GIGACHAT_API_URL",
-    "https://api.giga.chat/v1/chat/completions",
-).strip()
+_gigachat_default_url = (
+    "https://api.aistudio.giga.chat/v1/chat/completions"
+    if GIGACHAT_API_KEY and not GIGACHAT_AUTH_KEY
+    else "https://api.giga.chat/v1/chat/completions"
+)
+_gigachat_default_model = (
+    "GigaChat-4-37B-A4B" if GIGACHAT_API_KEY and not GIGACHAT_AUTH_KEY else "GigaChat"
+)
+GIGACHAT_API_URL = (
+    os.environ.get("GIGACHAT_API_URL", "").strip() or _gigachat_default_url
+)
+GIGACHAT_MODEL = os.environ.get("GIGACHAT_MODEL", "").strip() or _gigachat_default_model
+GIGACHAT_OAUTH_URL = (
+    os.environ.get("GIGACHAT_OAUTH_URL", "").strip()
+    or "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
+)
 GIGACHAT_CA_BUNDLE = os.environ.get("GIGACHAT_CA_BUNDLE", "").strip()
 _gigachat_verify_raw = os.environ.get("GIGACHAT_VERIFY_SSL", "").strip().lower()
 if _gigachat_verify_raw in ("1", "true", "yes"):
     GIGACHAT_VERIFY_SSL: bool | str = GIGACHAT_CA_BUNDLE or True
 elif _gigachat_verify_raw in ("0", "false", "no"):
     GIGACHAT_VERIFY_SSL = False
+elif GIGACHAT_CA_BUNDLE:
+    GIGACHAT_VERIFY_SSL = GIGACHAT_CA_BUNDLE
 else:
-    GIGACHAT_VERIFY_SSL = GIGACHAT_CA_BUNDLE or False
+    # У api.aistudio.giga.chat обычный доверенный SSL-сертификат; у старого ngw.devices.sberbank.ru — Минцифры.
+    GIGACHAT_VERIFY_SSL = "aistudio.giga.chat" in GIGACHAT_API_URL
 
 # ------------------------------------------------------------------------------
 # CRON

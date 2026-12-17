@@ -164,9 +164,19 @@ def execute_discovery_run(run_id: int) -> CourtDiscoveryRun:
             if duplicate is not None:
                 duplicate_count += 1
 
-            scrape = scrape_club_website(org.website) if org.website else None
+            # Для уже существующих в базе дублей не тратим квоту сайта и GigaChat.
+            scrape = (
+                scrape_club_website(org.website)
+                if (duplicate is None and org.website)
+                else None
+            )
             enriched = None
-            if run.use_llm and llm_client is not None and llm_client.is_configured:
+            if (
+                duplicate is None
+                and run.use_llm
+                and llm_client is not None
+                and llm_client.is_configured
+            ):
                 enriched = enrich_court_with_gigachat(
                     name=org.name,
                     city=org.city,

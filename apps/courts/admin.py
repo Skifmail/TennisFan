@@ -856,8 +856,10 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
         from apps.courts.discovery.yandex_search import get_yandex_search_api_key
 
         ctx = dict(extra_context or {})
+        gigachat_client = GigaChatClient()
         ctx["yandex_configured"] = bool(get_yandex_search_api_key())
-        ctx["gigachat_configured"] = GigaChatClient().is_configured
+        ctx["gigachat_configured"] = gigachat_client.is_configured
+        ctx["gigachat_model"] = gigachat_client.model
         ctx["sport_choices"] = VenueSport.choices
         ctx["has_running_runs"] = CourtDiscoveryRun.objects.filter(
             status__in=[

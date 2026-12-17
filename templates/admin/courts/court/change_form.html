@@ -14,3 +14,18 @@
     </p>
 </div>
 {% endblock %}
+
+{% block submit_buttons_bottom %}
+{{ block.super }}
+{% if has_change_permission or has_add_permission %}
+<div class="submit-row" style="margin-top: 8px;">
+    <input
+        type="submit"
+        value="Сохранить и найти расписание"
+        name="_save_and_detect_schedule"
+        class="default"
+        style="background: #2e7d32;"
+    >
+</div>
+{% endif %}
+{% endblock %}

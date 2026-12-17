@@ -16,18 +16,21 @@ from apps.courts.surfaces import (
     normalize_surface_codes,
 )
 
+from .base import detect_sport_evidence
+
 _SYSTEM_PROMPT = """Ты помощник редактора каталога теннисных и падел-кортов TennisFan.
-Тебе даны официальные данные организации из картографического справочника (2ГИС / Яндекс Карты) и текст с сайта клуба.
+Тебе даны данные организации из картографического справочника (2ГИС / Яндекс Карты) и текст с официального сайта клуба.
 Твоя задача — аккуратно заполнить карточку корта строго в формате JSON (без пояснений вокруг).
 
 ПРАВИЛА:
-1. Ничего не выдумывай. Если на сайте нет информации о цене, количестве кортов или услуге — ставь null (для чисел/строк) или false (для булевых флагов) и добавь короткую заметку в review_notes.
-2. Поле description: напиши живое, грамотное, полезное описание клуба для игроков (2–4 предложения на русском, без рекламных штампов вроде «уникальный» и без контактов/телефонов в тексте).
-3. venue_sport: строго одно из "tennis", "padel", "both".
+1. Ничего не выдумывай. Используй только факты из переданных данных. Если в данных нет информации о цене, количестве кортов, покрытии, парковке, прокате или услуге — ставь null (для чисел/строк) или false (для булевых флагов) и при необходимости добавь короткую заметку в review_notes.
+2. Поле description: напиши живое, грамотное, полезное описание клуба для игроков (2–4 предложения на русском) строго по переданным фактам. Не добавляй рекламных штампов вроде «уникальный», не упоминай сайт, отсутствие данных или контакты/телефоны в тексте. Не приписывай клубу удобства, покрытия, корты, услуги и цены, которых нет в данных. Если фактов мало, напиши 1–2 нейтральных фактических предложения по данным справочника (название, город, адрес, категории, часы), без недоказанных характеристик.
+3. venue_sport: строго одно из "tennis", "padel", "both" и только на основе переданных данных. Не противоречь названию, категориям и тексту: если данных только о теннисе — "tennis", только о паделе — "padel", явно есть и теннис, и падел — "both".
 4. Покрытия теннисных кортов (indoor_surfaces и outdoor_surfaces): массивы строго из кодов "hard", "clay", "teraflex", "other".
 5. Покрытия падел-кортов (padel_surfaces): массив строго из кодов "artificial_grass", "mondo", "other".
 6. Цены (rental_price_min, rental_price_max): целые числа в рублях за час аренды корта (не тренировки!), либо null если цен нет.
-7. Верни ровно один JSON-объект со следующими ключами:
+7. В review_notes перечисляй только то, что действительно не удалось подтвердить по переданным данным. Не пиши «на сайте нет…» или «цена не найдена на сайте», если это не следует из переданного текста сайта.
+8. Верни ровно один JSON-объект со следующими ключами:
 {
   "description": "строка",
   "venue_sport": "tennis" | "padel" | "both",
@@ -119,6 +122,96 @@ def _to_bool(val: Any, default: bool = False) -> bool:
     return default
 
 
+def build_directory_description(
+    *,
+    name: str,
+    city: str,
+    address: str = "",
+    district: str = "",
+    categories: list[str] | None = None,
+    working_hours: str = "",
+    venue_sport: str = "tennis",
+) -> str:
+    """Собрать фактическое описание клуба только из данных справочника.
+
+    Используется, когда текст сайта недоступен или GigaChat не смог обработать
+    карточку: описание не выдумывает удобства, цены и покрытия и не упоминает сайт.
+
+    Args:
+        name: Название организации.
+        city: Город.
+        address: Адрес.
+        district: Район города.
+        categories: Категории/рубрики справочника.
+        working_hours: Часы работы.
+        venue_sport: Вид спорта: ``tennis``, ``padel`` или ``both``.
+
+    Returns:
+        str: Фактическое описание для карточки кандидата.
+    """
+    clean_name = (name or "").strip() or "Клуб"
+    clean_city = (city or "").strip()
+    if venue_sport == "padel":
+        sport_label = "падел"
+    elif venue_sport == "both":
+        sport_label = "теннис и падел"
+    else:
+        sport_label = "теннис"
+    city_part = f" в городе {clean_city}" if clean_city else ""
+    parts = [f"{clean_name} — площадка для игры в {sport_label}{city_part}."]
+
+    location = (address or "").strip()
+    district_clean = (district or "").strip()
+    if district_clean and district_clean.lower() not in location.lower():
+        location = f"{location}, {district_clean}" if location else district_clean
+    if location:
+        parts.append(f"Адрес: {location}.")
+
+    hours = (working_hours or "").strip()
+    if hours:
+        parts.append(f"Часы работы: {hours}.")
+
+    sport_categories: list[str] = []
+    for category in categories or []:
+        clean_category = str(category or "").strip()
+        low = clean_category.lower()
+        if not clean_category:
+            continue
+        if any(
+            keyword in low for keyword in ("теннис", "падел", "padel", "tennis", "корт")
+        ):
+            sport_categories.append(clean_category)
+    if sport_categories:
+        parts.append(
+            "В карточке справочника указано: " + ", ".join(sport_categories[:3]) + "."
+        )
+    parts.append("Условия аренды кортов и услуги уточняйте у администрации клуба.")
+    return " ".join(parts)[:3000]
+
+
+def _resolve_venue_sport(
+    *,
+    default_sport: str,
+    llm_sport: str,
+    name: str,
+    categories: list[str],
+) -> str:
+    """Согласовать вид спорта от модели с названием и категориями организации."""
+    base = default_sport if default_sport in VenueSport.values else "tennis"
+    evidence = detect_sport_evidence(name, categories)
+    if evidence == {"tennis"}:
+        return "tennis"
+    if evidence == {"padel"}:
+        return "padel"
+    if evidence == {"tennis", "padel"}:
+        if llm_sport in VenueSport.values:
+            return llm_sport
+        return "both" if base == "both" else base
+    if llm_sport in VenueSport.values:
+        return llm_sport
+    return base
+
+
 def enrich_court_with_gigachat(
     *,
     name: str,
@@ -130,26 +223,69 @@ def enrich_court_with_gigachat(
     website_meta: str,
     website_text: str,
     default_sport: str = "tennis",
+    district: str = "",
     client: GigaChatClient | None = None,
 ) -> EnrichedCourtData:
     """Заполнить описание и характеристики клуба через GigaChat.
 
-    Если GigaChat не настроен или вернул ошибку — возвращает пустой EnrichedCourtData
-    с ``llm_used=False``, не прерывая общий конвейер.
+    Если текст с сайта отсутствует, модель не вызывается: возвращается фактическое
+    описание из данных справочника без выдуманных характеристик. Если GigaChat не
+    настроен или вернул ошибку — возвращается такое же безопасное описание.
+
+    Args:
+        name: Название организации.
+        city: Город.
+        address: Адрес.
+        categories: Категории/рубрики справочника.
+        working_hours: Часы работы из справочника.
+        website_title: Заголовок страницы сайта.
+        website_meta: Meta description сайта.
+        website_text: Видимый текст сайта.
+        default_sport: Вид спорта запуска автопоиска.
+        district: Район города из справочника.
+        client: Опциональный клиент GigaChat (для тестов).
+
+    Returns:
+        EnrichedCourtData: Заполненные поля и признаки использования модели.
     """
+    fallback_description = build_directory_description(
+        name=name,
+        city=city,
+        address=address,
+        district=district,
+        categories=categories,
+        working_hours=working_hours,
+        venue_sport=default_sport,
+    )
     llm = client or GigaChatClient()
     if not llm.is_configured:
-        return EnrichedCourtData(venue_sport=default_sport, llm_used=False)
+        return EnrichedCourtData(
+            description=fallback_description,
+            venue_sport=default_sport,
+            llm_used=False,
+        )
+
+    has_website_text = bool((website_text or "").strip())
+    if not has_website_text:
+        return EnrichedCourtData(
+            description=fallback_description,
+            venue_sport=default_sport,
+            llm_used=False,
+            review_notes=[
+                "Текст сайта не получен — описание собрано из данных справочника, проверьте вручную."
+            ],
+        )
 
     context = {
         "name": name,
         "city": city,
         "address": address,
+        "district": district,
         "categories": categories,
         "working_hours_from_maps": working_hours,
         "website_title": website_title,
         "website_meta_description": website_meta,
-        "website_text_excerpt": (website_text or "")[:6500],
+        "website_text_excerpt": website_text[:6500],
     }
     user_prompt = (
         "Данные о теннисном/падел-клубе (JSON):\n"
@@ -167,14 +303,19 @@ def enrich_court_with_gigachat(
     except GigaChatError as exc:
         logger.warning("GigaChat обогащение не удалось для «{}»: {}", name, exc)
         return EnrichedCourtData(
+            description=fallback_description,
             venue_sport=default_sport,
             llm_used=False,
             review_notes=[f"GigaChat ошибка: {exc}"],
         )
 
-    sport = str(raw.get("venue_sport") or default_sport).strip().lower()
-    if sport not in VenueSport.values:
-        sport = default_sport
+    llm_sport = str(raw.get("venue_sport") or default_sport).strip().lower()
+    sport = _resolve_venue_sport(
+        default_sport=default_sport,
+        llm_sport=llm_sport,
+        name=name,
+        categories=categories,
+    )
 
     p_min = _to_decimal_price(raw.get("rental_price_min"))
     p_max = _to_decimal_price(raw.get("rental_price_max"))
@@ -186,16 +327,36 @@ def enrich_court_with_gigachat(
     if isinstance(raw_notes, list):
         notes = [str(n).strip() for n in raw_notes if str(n).strip()][:10]
 
+    indoor_surfaces = normalize_surface_codes(raw.get("indoor_surfaces") or [])
+    outdoor_surfaces = normalize_surface_codes(raw.get("outdoor_surfaces") or [])
+    padel_surfaces = normalize_padel_surface_codes(raw.get("padel_surfaces") or [])
+    if sport == "tennis":
+        padel_surfaces = []
+    elif sport == "padel":
+        indoor_surfaces = []
+        outdoor_surfaces = []
+
+    is_indoor = _to_bool(raw.get("is_indoor"), False)
+    is_outdoor = _to_bool(raw.get("is_outdoor"), False)
+    if indoor_surfaces:
+        is_indoor = True
+    if outdoor_surfaces:
+        is_outdoor = True
+
+    description = str(raw.get("description") or "").strip()[:3000]
+    if len(description) < 30:
+        description = fallback_description
+
     return EnrichedCourtData(
-        description=str(raw.get("description") or "").strip()[:3000],
+        description=description,
         venue_sport=sport,
         courts_count=_to_int_courts(raw.get("courts_count")),
-        is_indoor=_to_bool(raw.get("is_indoor"), False),
-        is_outdoor=_to_bool(raw.get("is_outdoor"), False),
-        indoor_surfaces=normalize_surface_codes(raw.get("indoor_surfaces") or []),
-        outdoor_surfaces=normalize_surface_codes(raw.get("outdoor_surfaces") or []),
+        is_indoor=is_indoor,
+        is_outdoor=is_outdoor,
+        indoor_surfaces=indoor_surfaces,
+        outdoor_surfaces=outdoor_surfaces,
         has_glass_walls=_to_bool(raw.get("has_glass_walls"), False),
-        padel_surfaces=normalize_padel_surface_codes(raw.get("padel_surfaces") or []),
+        padel_surfaces=padel_surfaces,
         has_lighting=_to_bool(raw.get("has_lighting"), True),
         racket_rental=_to_bool(raw.get("racket_rental"), False),
         has_parking=_to_bool(raw.get("has_parking"), False),

@@ -143,7 +143,7 @@ ss -tulnp | grep -E ':80 |:443 |:3000 '
 ### 4.2 Остальные (по необходимости)
 
 - **Яндекс:** `YANDEX_MAPS_API_KEY`, `YANDEX_GEOCODER_API_KEY`, `YANDEX_GEOCODER_REFERER`; опционально `YANDEX_SEARCH_API_KEY` (отдельный ключ для «API Поиска по организациям», ключи Геокодера и JS API Карт к нему не подходят)
-- **2ГИС (автопоиск кортов):** `TWOGIS_API_KEY` (ключ Places API из `platform.2gis.ru`, доступен бесплатный демо-ключ на 30 дней)
+- **2ГИС (автопоиск кортов):** `TWOGIS_API_KEY` (ключ Places API из `platform.2gis.ru`, доступен бесплатный демо-ключ на 30 дней). Поиск идёт по рубрикам теннисных/падел-кортов и отсеивает непрофильные организации; если ключ не отдаёт `contact_groups` (сайт/телефон), контакты, часы и фото резервно подтягиваются с публичных Яндекс Карт, а затем с сайта клуба.
 - **GigaChat (AI Studio):** `GIGACHAT_API_KEY` (ключ вида `aisk_...` из `aistudio.giga.chat`; URL и модель `GigaChat-4-37B-A4B` подставляются автоматически), опционально `GIGACHAT_MODEL`
 - **Верификация поисковиков:** `GOOGLE_SITE_VERIFICATION`, `YANDEX_VERIFICATION`. Если для `tennisfan.ru` и `tennistop.ru` будут разные meta-токены, укажите оба через запятую.
 - **Почта:** `EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_USE_SSL`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL`

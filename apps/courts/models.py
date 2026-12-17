@@ -1021,7 +1021,7 @@ class CourtDiscoveryCandidate(models.Model):
                 self.rental_price_max,
             )
         ):
-            notes.append("Цена аренды не найдена на сайте.")
+            notes.append("Цена аренды не указана — проверьте вручную.")
         if not self.llm_used and (self.website or "").strip():
             notes.append(
                 "GigaChat не применялся — проверьте описание и характеристики вручную."

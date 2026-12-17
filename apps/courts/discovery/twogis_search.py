@@ -26,6 +26,15 @@ from .base import (
 TWOGIS_ITEMS_URL = "https://catalog.api.2gis.com/3.0/items"
 DEFAULT_TIMEOUT = 15
 
+# Рубрики 2ГИС для точного поиска по виду спорта (теннисные и падел-корты).
+# Поиск по рубрике в городе даёт только профильные организации, без фитнес-клубов
+# и бассейнов, которые 2ГИС возвращает на свободный текстовый запрос.
+TWOGIS_SPORT_RUBRICS: dict[str, tuple[str, ...]] = {
+    "tennis": ("51241",),
+    "padel": ("113419",),
+    "both": ("51241", "113419"),
+}
+
 # Для демо-ключа 2ГИС максимальный page_size = 10 и максимальный page = 5;
 # значение 10 корректно работает и для демо-ключей, и для коммерческих подписок.
 TWOGIS_PAGE_SIZE = 10
@@ -397,7 +406,10 @@ def _extract_clean_name(item: dict[str, Any], categories: list[str]) -> str:
 
 
 def _parse_twogis_item(
-    item: dict[str, Any], *, default_city: str
+    item: dict[str, Any],
+    *,
+    default_city: str,
+    venue_sport: str = "tennis",
 ) -> DiscoveredOrg | None:
     """Разобрать один элемент ``result.items[]`` ответа 2ГИС Places API 3.0."""
     item_type = str(item.get("type") or "branch").strip().lower()
@@ -417,7 +429,7 @@ def _parse_twogis_item(
     if not name:
         return None
 
-    if not is_relevant_org(name, categories):
+    if not is_relevant_org(name, categories, venue_sport=venue_sport):
         return None
 
     full_address = str(
@@ -488,45 +500,55 @@ def search_organizations_twogis(
         raise TwoGisSearchError("Укажите город для поиска.")
 
     city_id = _resolve_city_id(clean_city, api_key=resolved_key)
-    queries = SPORT_QUERIES.get(venue_sport, SPORT_QUERIES["tennis"])
+    sport_key = venue_sport if venue_sport in TWOGIS_SPORT_RUBRICS else "tennis"
+    queries = SPORT_QUERIES.get(sport_key, SPORT_QUERIES["tennis"])
     limit = max(1, min(int(max_results), 100))
     max_pages = min(10, max(1, math.ceil(limit / TWOGIS_PAGE_SIZE) + 1))
 
     seen_ids: set[str] = set()
     found: list[DiscoveredOrg] = []
 
-    for query in queries:
-        if len(found) >= limit:
-            break
-
+    def collect_pages(
+        base_params: dict[str, str | int],
+        *,
+        query_label: str,
+        tolerate_bad_rubric: bool = False,
+    ) -> None:
+        """Запросить страницы 2ГИС по заданным параметрам и добавить подходящие клубы."""
         for page in range(1, max_pages + 1):
             if len(found) >= limit:
                 break
 
             params: dict[str, str | int] = {
                 "key": resolved_key,
-                "q": query if city_id else f"{query} {clean_city}",
                 "type": "branch",
                 "locale": "ru_RU",
                 "fields": _TWOGIS_FIELDS,
                 "page": page,
                 "page_size": TWOGIS_PAGE_SIZE,
+                **base_params,
             }
-            if city_id:
-                params["city_id"] = city_id
-
             code, detail, items, total = _request_twogis_items(params)
             if code == 404:
                 # В 2ГИС meta.code=404 (itemNotFound) означает «ничего не найдено».
                 break
             if code != 200:
+                if tolerate_bad_rubric and page == 1 and code == 400:
+                    # Неподдерживаемая рубрика в регионе/тарифе — перейдём к текстовому поиску.
+                    logger.info(
+                        "2ГИС Places API: рубрика '{}' отклонена ({}), "
+                        "используем текстовый поиск",
+                        query_label,
+                        detail,
+                    )
+                    return
                 # Демо-ключ 2ГИС ограничивает пагинацию 5 страницами (page <= 5).
                 # Если первые страницы уже получены, мягко завершаем текущий запрос.
                 if page > TWOGIS_DEMO_MAX_PAGE and code in (400, 403):
                     logger.info(
                         "2ГИС Places API: достигнут лимит страниц ({}) для запроса '{}': {}",
                         page,
-                        query,
+                        query_label,
                         detail,
                     )
                     break
@@ -546,7 +568,11 @@ def search_organizations_twogis(
             for item in items:
                 if len(found) >= limit:
                     break
-                org = _parse_twogis_item(item, default_city=clean_city)
+                org = _parse_twogis_item(
+                    item,
+                    default_city=clean_city,
+                    venue_sport=sport_key,
+                )
                 if org is None:
                     continue
                 if org.external_id in seen_ids:
@@ -559,11 +585,45 @@ def search_organizations_twogis(
             ):
                 break
 
+    if city_id:
+        # Основной путь: точный поиск по рубрикам теннисных/падел-кортов в городе.
+        for rubric_id in TWOGIS_SPORT_RUBRICS[sport_key]:
+            if len(found) >= limit:
+                break
+            collect_pages(
+                {"city_id": city_id, "rubric_id": rubric_id},
+                query_label=f"rubric_id={rubric_id}",
+                tolerate_bad_rubric=True,
+            )
+        if not found:
+            # Рубрики не дали результатов или не поддерживаются — пробуем текстовые запросы.
+            logger.info(
+                "2ГИС Places API: рубрики не дали результатов для '{}', "
+                "пробуем текстовые запросы",
+                clean_city,
+            )
+            for query in queries:
+                if len(found) >= limit:
+                    break
+                collect_pages(
+                    {"city_id": city_id, "q": query},
+                    query_label=query,
+                )
+    else:
+        # Если город не найден в adm_div 2ГИС, используем текстовые запросы.
+        for query in queries:
+            if len(found) >= limit:
+                break
+            collect_pages(
+                {"q": f"{query} {clean_city}"},
+                query_label=query,
+            )
+
     logger.info(
         "2ГИС Places API: город={} city_id={} спорт={} найдено={}",
         clean_city,
         city_id or "-",
-        venue_sport,
+        sport_key,
         len(found),
     )
     return found

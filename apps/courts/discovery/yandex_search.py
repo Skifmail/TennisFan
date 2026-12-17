@@ -104,7 +104,10 @@ def _get_city_bbox(
 
 
 def _parse_feature(
-    feature: dict[str, Any], *, default_city: str
+    feature: dict[str, Any],
+    *,
+    default_city: str,
+    venue_sport: str = "tennis",
 ) -> DiscoveredOrg | None:
     """Разобрать один GeoJSON Feature из ответа search-maps.yandex.ru/v1/."""
     props = feature.get("properties") or {}
@@ -118,7 +121,7 @@ def _parse_feature(
         for cat in (meta.get("Categories") or [])
         if isinstance(cat, dict) and cat.get("name")
     ]
-    if not _is_relevant_org(name, categories):
+    if not _is_relevant_org(name, categories, venue_sport=venue_sport):
         return None
 
     full_address = str(meta.get("address") or props.get("description") or "").strip()
@@ -288,7 +291,11 @@ def search_organizations_yandex(
             for feature in features:
                 if len(found) >= limit:
                     break
-                org = _parse_feature(feature, default_city=clean_city)
+                org = _parse_feature(
+                    feature,
+                    default_city=clean_city,
+                    venue_sport=venue_sport,
+                )
                 if org is None:
                     continue
                 if org.external_id in seen_ids:

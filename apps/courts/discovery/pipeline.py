@@ -35,13 +35,18 @@ from apps.courts.schedule.providers.base import BROWSER_USER_AGENT
 from apps.courts.schedule.sync import sync_all_sources
 from config.validators import MAX_IMAGE_UPLOAD_BYTES
 
-from .base import DiscoveredOrg, OrgSearchError
-from .llm_enricher import enrich_court_with_gigachat
+from .base import (
+    DiscoveredOrg,
+    OrgSearchError,
+    merge_photo_candidates,
+)
+from .llm_enricher import build_directory_description, enrich_court_with_gigachat
 from .scraper import scrape_club_website
 from .twogis_search import (
     get_twogis_api_key,
     search_organizations_twogis,
 )
+from .yandex_maps import YandexMapsPlace, lookup_yandex_maps_place
 from .yandex_search import (
     get_yandex_search_api_key,
     search_organizations_yandex,
@@ -157,6 +162,61 @@ def _search_organizations_for_run(run: CourtDiscoveryRun) -> list[DiscoveredOrg]
     )
 
 
+def _apply_yandex_maps_fallback(
+    org: DiscoveredOrg,
+    *,
+    venue_sport: str,
+) -> YandexMapsPlace | None:
+    """Дозаполнить контакты, часы и фото из публичных Яндекс Карт.
+
+    Вызывается только для организаций из 2ГИС, у которых API не вернул ни одного
+    контакта (сайт/телефон/WhatsApp отсутствуют — типичная ситуация без права
+    ``contact_groups``). Найденные поля записываются в ``DiscoveredOrg`` и
+    сохраняются в ``raw_source_data`` кандидата.
+
+    Args:
+        org: Организация из 2ГИС (изменяется на месте).
+        venue_sport: Ожидаемый вид спорта для выбора ветки организации.
+
+    Returns:
+        YandexMapsPlace | None: Найденные данные Яндекс Карт либо None.
+    """
+    if org.external_source != "2gis":
+        return None
+    if org.website or org.phone or org.whatsapp:
+        return None
+    place = lookup_yandex_maps_place(
+        name=org.name,
+        city=org.city,
+        address=org.address or org.full_address,
+        latitude=org.latitude,
+        longitude=org.longitude,
+        venue_sport=venue_sport,
+    )
+    if place is None:
+        return None
+    if place.website:
+        org.website = place.website
+    if place.phone:
+        org.phone = place.phone
+    if place.whatsapp:
+        org.whatsapp = place.whatsapp
+    if place.working_hours and not org.working_hours:
+        org.working_hours = place.working_hours
+    summary: dict[str, object] = {
+        "matched_name": place.matched_name,
+        "matched_address": place.matched_address,
+        "website": place.website or "",
+        "phone": place.phone or "",
+        "whatsapp": place.whatsapp or "",
+        "working_hours": place.working_hours or "",
+        "categories": place.categories,
+        "photos_count": len(place.photo_candidates),
+    }
+    org.raw["yandex_maps_fallback"] = summary
+    return place
+
+
 def execute_discovery_run(run_id: int) -> CourtDiscoveryRun:
     """Выполнить полный цикл автопоиска кортов для ``CourtDiscoveryRun``."""
     run: CourtDiscoveryRun = CourtDiscoveryRun.objects.get(pk=run_id)
@@ -188,6 +248,14 @@ def execute_discovery_run(run_id: int) -> CourtDiscoveryRun:
             if duplicate is not None:
                 duplicate_count += 1
 
+            # Если 2ГИС не отдал контакты, пробуем найти их на публичных Яндекс Картах.
+            yandex_place: YandexMapsPlace | None = None
+            if duplicate is None:
+                yandex_place = _apply_yandex_maps_fallback(
+                    org,
+                    venue_sport=run.venue_sport,
+                )
+
             # Для уже существующих в базе дублей не тратим квоту сайта и GigaChat.
             scrape = (
                 scrape_club_website(org.website)
@@ -211,6 +279,7 @@ def execute_discovery_run(run_id: int) -> CourtDiscoveryRun:
                     website_meta=scrape.meta_description if scrape else "",
                     website_text=scrape.combined_text if scrape else "",
                     default_sport=run.venue_sport,
+                    district=org.district,
                     client=llm_client,
                 )
 
@@ -219,6 +288,28 @@ def execute_discovery_run(run_id: int) -> CourtDiscoveryRun:
                 extra_notes.append(scrape.error)
             if enriched and enriched.review_notes:
                 extra_notes.extend(enriched.review_notes)
+
+            description = (
+                enriched.description
+                if enriched and enriched.description
+                else build_directory_description(
+                    name=org.name,
+                    city=org.city,
+                    address=org.address,
+                    district=org.district,
+                    categories=org.categories,
+                    working_hours=org.working_hours,
+                    venue_sport=run.venue_sport,
+                )
+            )
+            website_photos = scrape.photo_candidates if scrape else []
+            fallback_photos = yandex_place.photo_candidates if yandex_place else []
+            if fallback_photos:
+                photo_candidates = merge_photo_candidates(
+                    website_photos, fallback_photos
+                )
+            else:
+                photo_candidates = website_photos
 
             candidate = CourtDiscoveryCandidate(
                 run=run,
@@ -238,7 +329,7 @@ def execute_discovery_run(run_id: int) -> CourtDiscoveryRun:
                 )[:100],
                 region=region,
                 geo_area_id=geo_area_id,
-                description=enriched.description if enriched else "",
+                description=description,
                 indoor_surfaces=enriched.indoor_surfaces if enriched else [],
                 outdoor_surfaces=enriched.outdoor_surfaces if enriched else [],
                 padel_surfaces=enriched.padel_surfaces if enriched else [],
@@ -273,7 +364,7 @@ def execute_discovery_run(run_id: int) -> CourtDiscoveryRun:
                 ),
                 rental_price_min=enriched.rental_price_min if enriched else None,
                 rental_price_max=enriched.rental_price_max if enriched else None,
-                photo_candidates=scrape.photo_candidates if scrape else [],
+                photo_candidates=photo_candidates,
                 detected_schedule_sources=(
                     scrape.detected_schedule_sources if scrape else []
                 ),

@@ -24,6 +24,17 @@ EXCLUDE_KEYWORDS: tuple[str, ...] = (
     "стрингер",
 )
 
+# Ключевые слова, подтверждающие профиль организации по виду спорта.
+TENNIS_KEYWORDS: tuple[str, ...] = ("теннис", "tennis")
+PADEL_KEYWORDS: tuple[str, ...] = ("падел", "padel")
+
+# Какие виды спорта принимаются для каждого значения venue_sport.
+_VENUE_SUPPORTED_SPORTS: dict[str, frozenset[str]] = {
+    "tennis": frozenset({"tennis"}),
+    "padel": frozenset({"padel"}),
+    "both": frozenset({"tennis", "padel"}),
+}
+
 _WA_DIGITS_RE = re.compile(r"\d+")
 
 
@@ -80,10 +91,116 @@ def strip_city_prefix_from_address(full_address: str, city: str) -> str:
     return ", ".join(filtered) if filtered else raw
 
 
-def is_relevant_org(name: str, categories: list[str]) -> bool:
-    """Отсечь настольный теннис, магазины инвентаря и прочий нерелевантный шум."""
+def detect_sport_evidence(name: str, categories: list[str]) -> set[str]:
+    """Определить, какие виды спорта подтверждаются названием и рубриками организации.
+
+    Args:
+        name: Название организации.
+        categories: Список рубрик/категорий из справочника.
+
+    Returns:
+        set[str]: Подмножество ``{"tennis", "padel"}``.
+    """
     haystack = f"{name} {' '.join(categories)}".lower()
-    return not any(bad in haystack for bad in EXCLUDE_KEYWORDS)
+    evidence: set[str] = set()
+    if any(keyword in haystack for keyword in TENNIS_KEYWORDS):
+        evidence.add("tennis")
+    if any(keyword in haystack for keyword in PADEL_KEYWORDS):
+        evidence.add("padel")
+    return evidence
+
+
+def is_relevant_org(
+    name: str,
+    categories: list[str],
+    *,
+    venue_sport: str | None = None,
+) -> bool:
+    """Отсечь настольный теннис, магазины инвентаря и нерелевантный шум.
+
+    Если передан ``venue_sport``, дополнительно требуется подтверждение профиля
+    организации (теннис/падел) в названии или категориях. Это не даёт фитнес-клубам
+    и бассейнам без теннисных кортов попадать в выдачу по запросу «теннисный корт».
+
+    Args:
+        name: Название организации.
+        categories: Рубрики/категории организации.
+        venue_sport: Ожидаемый вид спорта: ``tennis``, ``padel`` или ``both``.
+
+    Returns:
+        bool: True, если организация подходит под фильтр.
+    """
+    haystack = f"{name} {' '.join(categories)}".lower()
+    if any(bad in haystack for bad in EXCLUDE_KEYWORDS):
+        return False
+    if venue_sport is None:
+        return True
+    allowed = _VENUE_SUPPORTED_SPORTS.get(venue_sport)
+    if allowed is None:
+        return True
+    return bool(detect_sport_evidence(name, categories) & set(allowed))
+
+
+def merge_photo_candidates(
+    primary: list[dict[str, object]] | None,
+    fallback: list[dict[str, object]] | None,
+    *,
+    max_selected: int = 5,
+    max_total: int = 8,
+) -> list[dict[str, object]]:
+    """Объединить фото с сайта и резервного источника, сохранив не более 5 выбранных.
+
+    Args:
+        primary: Фото, извлечённые с сайта клуба.
+        fallback: Резервные фото из карт/справочника.
+        max_selected: Сколько фото будет загружено при импорте.
+        max_total: Максимальное число кандидатов в списке.
+
+    Returns:
+        list[dict[str, object]]: Нормализованный список кандидатов на фото.
+    """
+    result: list[dict[str, object]] = []
+    seen: set[str] = set()
+    for item in list(primary or []) + list(fallback or []):
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "").strip()
+        if not url or url in seen:
+            continue
+        if len(result) >= max_total:
+            break
+        seen.add(url)
+        result.append(
+            {
+                "url": url,
+                "alt": str(item.get("alt") or "").strip()[:120],
+                "selected": bool(item.get("selected", True)),
+                "is_main": bool(item.get("is_main", False)),
+            }
+        )
+
+    selected_count = 0
+    main_chosen = False
+    for item in result:
+        if item.get("is_main") and not main_chosen and selected_count < max_selected:
+            item["selected"] = True
+            item["is_main"] = True
+            main_chosen = True
+            selected_count += 1
+            continue
+        item["is_main"] = False
+        if item.get("selected") and selected_count < max_selected:
+            selected_count += 1
+        else:
+            item["selected"] = False
+
+    if not main_chosen and result:
+        chosen = next((item for item in result if item.get("selected")), None)
+        if chosen is None:
+            chosen = result[0]
+            chosen["selected"] = True
+        chosen["is_main"] = True
+    return result
 
 
 def normalize_website_url(raw: str) -> str:

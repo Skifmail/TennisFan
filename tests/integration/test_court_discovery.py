@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
@@ -15,11 +16,16 @@ from apps.core.gigachat import GigaChatClient, extract_json_object
 from apps.core.sports import VenueSport
 from apps.courts.discovery.base import (
     DiscoveredOrg,
+    is_relevant_org,
+    merge_photo_candidates,
 )
 from apps.courts.discovery.base import (
     strip_city_prefix_from_address as _strip_city_prefix_from_address,
 )
-from apps.courts.discovery.llm_enricher import enrich_court_with_gigachat
+from apps.courts.discovery.llm_enricher import (
+    build_directory_description,
+    enrich_court_with_gigachat,
+)
 from apps.courts.discovery.pipeline import (
     execute_discovery_run,
     find_duplicate_court,
@@ -34,6 +40,10 @@ from apps.courts.discovery.twogis_search import (
     clear_city_id_cache,
     get_twogis_api_key,
     search_organizations_twogis,
+)
+from apps.courts.discovery.yandex_maps import (
+    YandexMapsPlace,
+    lookup_yandex_maps_place,
 )
 from apps.courts.discovery.yandex_search import (
     YandexOrgSearchError,
@@ -602,11 +612,13 @@ class CourtDiscoveryPipelineTestCase(TestCase):
         self.assertEqual(orgs[0].name, "Адлер Арена")
         self.assertEqual(orgs[0].district, "Адлерский район")
         self.assertEqual(orgs[0].whatsapp, "+79185554433")
-        # Проверяем, что во втором запросе передался city_id и page_size=10 (совместимо с демо-ключом)
+        # Проверяем, что во втором запросе передан точный поиск по рубрике теннисных кортов
+        # с city_id и page_size=10 (совместимо с демо-ключом).
         second_call_params = mock_get.call_args_list[1].kwargs["params"]
         self.assertEqual(second_call_params["city_id"], "4504222397630999")
+        self.assertEqual(second_call_params["rubric_id"], "51241")
         self.assertEqual(second_call_params["page_size"], 10)
-        self.assertEqual(second_call_params["q"], "теннисный корт")
+        self.assertNotIn("q", second_call_params)
 
         # Проверим полный запуск pipeline через провайдер 2ГИС
         run = CourtDiscoveryRun.objects.create(
@@ -703,6 +715,68 @@ class CourtDiscoveryPipelineTestCase(TestCase):
             "4504222397630111",
         )
 
+    @override_settings(TWOGIS_API_KEY="demo-2gis-key")
+    def test_search_organizations_twogis_falls_back_to_text_queries_on_rubric_error(
+        self,
+    ) -> None:
+        clear_city_id_cache()
+        city_resp = MagicMock(status_code=200)
+        city_resp.json.return_value = {
+            "meta": {"code": 200},
+            "result": {
+                "total": 1,
+                "items": [
+                    {
+                        "id": "4504222397630222",
+                        "name": "Сочи",
+                        "type": "adm_div",
+                        "subtype": "city",
+                    }
+                ],
+            },
+        }
+        rubric_error_resp = MagicMock(status_code=200)
+        rubric_error_resp.json.return_value = {
+            "meta": {
+                "code": 400,
+                "error": {"type": "badRequest", "message": "Unsupported rubric"},
+            }
+        }
+        text_resp = MagicMock(status_code=200)
+        text_resp.json.return_value = {
+            "meta": {"code": 200},
+            "result": {
+                "total": 1,
+                "items": [
+                    {
+                        "id": "70000001066666666",
+                        "type": "branch",
+                        "name": "Клуб Ривьера",
+                        "address_name": "улица Егорова, 1",
+                        "rubrics": [{"name": "Теннисные корты"}],
+                    }
+                ],
+            },
+        }
+        with patch(
+            "apps.courts.discovery.twogis_search.requests.get",
+            side_effect=[city_resp, rubric_error_resp, text_resp],
+        ) as mock_get:
+            orgs = search_organizations_twogis(
+                city="Сочи",
+                venue_sport=VenueSport.TENNIS,
+                max_results=1,
+            )
+
+        self.assertEqual(len(orgs), 1)
+        self.assertEqual(orgs[0].name, "Клуб Ривьера")
+        rubric_params = mock_get.call_args_list[1].kwargs["params"]
+        self.assertEqual(rubric_params["rubric_id"], "51241")
+        text_params = mock_get.call_args_list[2].kwargs["params"]
+        self.assertEqual(text_params["city_id"], "4504222397630222")
+        self.assertEqual(text_params["q"], "теннисный корт")
+        self.assertNotIn("rubric_id", text_params)
+
     @override_settings(TWOGIS_API_KEY="bad-key")
     def test_search_organizations_twogis_raises_on_meta_403(self) -> None:
         clear_city_id_cache()
@@ -721,6 +795,403 @@ class CourtDiscoveryPipelineTestCase(TestCase):
                 search_organizations_twogis(city="Сочи")
         self.assertIn("403", str(ctx.exception))
         self.assertIn("TWOGIS_API_KEY", str(ctx.exception))
+
+    def test_relevance_filter_requires_sport_profile_and_blocks_fitness_noise(
+        self,
+    ) -> None:
+        self.assertFalse(
+            is_relevant_org(
+                "Zfit",
+                ["Фитнес-клубы", "Тренажёрные залы", "Бассейны"],
+                venue_sport="tennis",
+            )
+        )
+        self.assertTrue(
+            is_relevant_org(
+                "Витамин",
+                ["Теннисные корты", "Тренажёрные залы", "Бани и сауны"],
+                venue_sport="tennis",
+            )
+        )
+        self.assertFalse(
+            is_relevant_org(
+                "Прайм",
+                ["Падел-корты", "Спортивные секции"],
+                venue_sport="tennis",
+            )
+        )
+        self.assertTrue(
+            is_relevant_org(
+                "Прайм",
+                ["Падел-корты", "Спортивные секции"],
+                venue_sport="padel",
+            )
+        )
+        self.assertTrue(
+            is_relevant_org(
+                "Прайм",
+                ["Падел-корты", "Спортивные секции"],
+                venue_sport="both",
+            )
+        )
+
+        fitness_item = {
+            "id": "70000001025132361",
+            "type": "branch",
+            "name": "Zfit, фитнес-клуб",
+            "rubrics": [
+                {"name": "Фитнес-клубы"},
+                {"name": "Тренажёрные залы"},
+                {"name": "Бассейны"},
+            ],
+        }
+        self.assertIsNone(
+            _parse_twogis_item(
+                fitness_item,
+                default_city="Сочи",
+                venue_sport="tennis",
+            )
+        )
+        padel_item = {
+            "id": "70000001117691949",
+            "type": "branch",
+            "name": "Прайм",
+            "address_name": "Первомайская улица, 29",
+            "rubrics": [{"name": "Падел-корты"}, {"name": "Спортивные секции"}],
+        }
+        self.assertIsNone(
+            _parse_twogis_item(
+                padel_item,
+                default_city="Сочи",
+                venue_sport="tennis",
+            )
+        )
+        padel_org = _parse_twogis_item(
+            padel_item,
+            default_city="Сочи",
+            venue_sport="padel",
+        )
+        assert padel_org is not None
+        self.assertEqual(padel_org.name, "Прайм")
+
+    def test_merge_photo_candidates_prefers_site_and_fills_from_fallback(
+        self,
+    ) -> None:
+        primary = [
+            {
+                "url": "https://club.example/court1.jpg",
+                "alt": "Корт 1",
+                "selected": True,
+                "is_main": True,
+            }
+        ]
+        fallback = [
+            {
+                "url": f"https://avatars.mds.yandex.net/photo-{idx}/XL",
+                "alt": f"Фото {idx}",
+                "selected": True,
+                "is_main": idx == 0,
+            }
+            for idx in range(7)
+        ]
+        merged = merge_photo_candidates(primary, fallback)
+        self.assertEqual(merged[0]["url"], "https://club.example/court1.jpg")
+        self.assertTrue(merged[0]["is_main"])
+        selected = [item for item in merged if item["selected"]]
+        self.assertEqual(len(selected), 5)
+        self.assertEqual(
+            sum(1 for item in selected if item["is_main"]),
+            1,
+        )
+
+    def test_enrich_without_website_text_skips_llm_and_uses_directory_facts(
+        self,
+    ) -> None:
+        fake_client = MagicMock(spec=GigaChatClient)
+        fake_client.is_configured = True
+        enriched = enrich_court_with_gigachat(
+            name="Витамин",
+            city="Сочи",
+            address="улица Энергетиков, 7Б",
+            district="Адлерский район",
+            categories=["Теннисные корты", "Тренажёрные залы"],
+            working_hours="ежедневно, 08:00–22:00",
+            website_title="",
+            website_meta="",
+            website_text="",
+            default_sport="tennis",
+            client=fake_client,
+        )
+        fake_client.chat_json.assert_not_called()
+        self.assertFalse(enriched.llm_used)
+        self.assertIn("Витамин", enriched.description)
+        self.assertIn("Энергетиков", enriched.description)
+        self.assertIn("Теннисные корты", enriched.description)
+        self.assertNotIn("сайт", enriched.description.lower())
+        self.assertFalse(enriched.has_parking)
+        self.assertFalse(enriched.racket_rental)
+        self.assertEqual(enriched.padel_surfaces, [])
+        self.assertEqual(enriched.indoor_surfaces, [])
+        self.assertTrue(enriched.review_notes)
+
+    def test_enrich_llm_cannot_contradict_padel_categories(self) -> None:
+        fake_client = MagicMock(spec=GigaChatClient)
+        fake_client.is_configured = True
+        fake_client.chat_json.return_value = {
+            "description": "Падел-клуб с кортами под открытым небом и искусственной травой.",
+            "venue_sport": "tennis",
+            "indoor_surfaces": ["hard"],
+            "outdoor_surfaces": ["clay"],
+            "padel_surfaces": ["artificial_grass"],
+            "is_indoor": True,
+            "is_outdoor": False,
+        }
+        enriched = enrich_court_with_gigachat(
+            name="Прайм",
+            city="Сочи",
+            address="Первомайская улица, 29",
+            categories=["Падел-корты", "Спортивные секции"],
+            working_hours="",
+            website_title="Прайм Падел",
+            website_meta="",
+            website_text="Падел-корт с искусственной травой, открытый и крытый.",
+            default_sport="padel",
+            client=fake_client,
+        )
+        self.assertTrue(enriched.llm_used)
+        self.assertEqual(enriched.venue_sport, "padel")
+        self.assertEqual(enriched.padel_surfaces, ["artificial_grass"])
+        self.assertEqual(enriched.indoor_surfaces, [])
+        self.assertEqual(enriched.outdoor_surfaces, [])
+
+    def test_lookup_yandex_maps_place_extracts_contacts_and_photos(self) -> None:
+        state = {
+            "stack": [
+                {
+                    "results": {
+                        "items": [
+                            {
+                                "shortTitle": "Golden Tennis Club",
+                                "title": "Golden Tennis Club",
+                                "fullAddress": "Краснодарский край, Сочи, улица Просвещения, 17",
+                                "coordinates": [39.916282, 43.424563],
+                                "urls": [
+                                    "http://www.goldentennisclub.ru/?utm_source=yandex&yclid=123"
+                                ],
+                                "phones": [
+                                    {
+                                        "number": "8 (800) 707-24-48",
+                                        "type": "phone",
+                                        "value": "+78007072448",
+                                    }
+                                ],
+                                "socialLinks": [
+                                    {
+                                        "type": "whatsapp",
+                                        "href": "https://wa.me/79184192336?text=hello",
+                                    }
+                                ],
+                                "categories": [{"name": "Гостиница"}],
+                                "workingTimeText": "ежедневно, круглосуточно",
+                                "photos": {
+                                    "count": 2,
+                                    "items": [
+                                        {
+                                            "urlTemplate": "https://avatars.mds.yandex.net/get-altay/1/abc/%s",
+                                            "alt": "Golden Tennis Club, корт",
+                                        }
+                                    ],
+                                },
+                            },
+                            {
+                                "shortTitle": "Другой клуб",
+                                "title": "Другой клуб",
+                                "fullAddress": "Краснодарский край, Сочи, улица Ленина, 1",
+                                "coordinates": [39.80, 43.50],
+                                "urls": ["https://other.example/"],
+                            },
+                        ]
+                    }
+                }
+            ]
+        }
+        html = (
+            '<html><body><script type="application/json" class="state-view">'
+            + json.dumps(state, ensure_ascii=False)
+            + "</script></body></html>"
+        )
+        resp = MagicMock(status_code=200, text=html)
+        with patch(
+            "apps.courts.discovery.yandex_maps.requests.get",
+            return_value=resp,
+        ) as mock_get:
+            place = lookup_yandex_maps_place(
+                name="Golden Tennis Club",
+                city="Сочи",
+                address="улица Просвещения, 17",
+                latitude=43.424402,
+                longitude=39.916235,
+                venue_sport="tennis",
+            )
+        assert place is not None
+        mock_get.assert_called_once()
+        self.assertEqual(place.matched_name, "Golden Tennis Club")
+        self.assertEqual(place.website, "http://www.goldentennisclub.ru/")
+        self.assertEqual(place.phone, "8 (800) 707-24-48")
+        self.assertEqual(place.whatsapp, "+79184192336")
+        self.assertEqual(place.working_hours, "ежедневно, круглосуточно")
+        self.assertEqual(place.categories, ["Гостиница"])
+        self.assertEqual(len(place.photo_candidates), 1)
+        photo = place.photo_candidates[0]
+        self.assertEqual(
+            photo["url"],
+            "https://avatars.mds.yandex.net/get-altay/1/abc/XL",
+        )
+        self.assertTrue(photo["selected"])
+        self.assertTrue(photo["is_main"])
+
+    def test_lookup_yandex_maps_place_rejects_unrelated_org(self) -> None:
+        state = {
+            "stack": [
+                {
+                    "results": {
+                        "items": [
+                            {
+                                "shortTitle": "Zfit",
+                                "title": "Zfit",
+                                "fullAddress": "Краснодарский край, Сочи, улица Пирогова, 10",
+                                "coordinates": [39.710919, 43.605453],
+                                "urls": ["https://zfit-sochi.ru/"],
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+        resp = MagicMock(
+            status_code=200,
+            text=(
+                '<script class="state-view">'
+                + json.dumps(state, ensure_ascii=False)
+                + "</script>"
+            ),
+        )
+        with patch(
+            "apps.courts.discovery.yandex_maps.requests.get",
+            return_value=resp,
+        ):
+            place = lookup_yandex_maps_place(
+                name="Golden Tennis Club",
+                city="Сочи",
+                address="улица Просвещения, 17",
+                latitude=43.424402,
+                longitude=39.916235,
+            )
+        self.assertIsNone(place)
+
+    @override_settings(TWOGIS_API_KEY="test-2gis-key")
+    def test_2gis_missing_contacts_falls_back_to_yandex_maps_and_photos(
+        self,
+    ) -> None:
+        run = CourtDiscoveryRun.objects.create(
+            city="Сочи",
+            provider=CourtDiscoveryProvider.TWOGIS,
+            venue_sport=VenueSport.TENNIS,
+            max_results=5,
+            use_llm=False,
+        )
+        org = DiscoveredOrg(
+            external_id="70000001017551872",
+            name="Golden Tennis Club",
+            city="Сочи",
+            address="улица Просвещения, 17",
+            district="Адлерский район",
+            latitude=43.424402,
+            longitude=39.916235,
+            categories=["Теннисные корты", "Гостиницы"],
+            external_source="2gis",
+        )
+        yandex_place = YandexMapsPlace(
+            website="https://goldentennisclub.ru/",
+            phone="8 (800) 707-24-48",
+            whatsapp="+79184192336",
+            working_hours="ежедневно, круглосуточно",
+            categories=["Гостиница"],
+            photo_candidates=[
+                {
+                    "url": "https://avatars.mds.yandex.net/get-altay/1/abc/XL",
+                    "alt": "Golden Tennis Club",
+                    "selected": True,
+                    "is_main": True,
+                }
+            ],
+            matched_name="Golden Tennis Club",
+            matched_address="Краснодарский край, Сочи, улица Просвещения, 17",
+        )
+        scrape_res = WebsiteScrapeResult(
+            url="https://goldentennisclub.ru/",
+            title="Golden Tennis Club",
+            combined_text="Теннисные корты, бронирование.",
+        )
+        with (
+            patch(
+                "apps.courts.discovery.pipeline.search_organizations_twogis",
+                return_value=[org],
+            ),
+            patch(
+                "apps.courts.discovery.pipeline.lookup_yandex_maps_place",
+                return_value=yandex_place,
+            ) as mock_lookup,
+            patch(
+                "apps.courts.discovery.pipeline.scrape_club_website",
+                return_value=scrape_res,
+            ) as mock_scrape,
+        ):
+            execute_discovery_run(run.pk)
+
+        mock_lookup.assert_called_once()
+        mock_scrape.assert_called_once_with("https://goldentennisclub.ru/")
+        cand = CourtDiscoveryCandidate.objects.get(run=run)
+        self.assertEqual(cand.website, "https://goldentennisclub.ru/")
+        self.assertEqual(cand.phone, "8 (800) 707-24-48")
+        self.assertEqual(cand.whatsapp, "+79184192336")
+        self.assertEqual(cand.working_hours, "ежедневно, круглосуточно")
+        self.assertEqual(
+            cand.selected_photo_urls(),
+            ["https://avatars.mds.yandex.net/get-altay/1/abc/XL"],
+        )
+        self.assertEqual(
+            cand.raw_source_data["yandex_maps_fallback"]["website"],
+            "https://goldentennisclub.ru/",
+        )
+        self.assertIn("Golden Tennis Club", cand.description)
+        self.assertNotIn("на сайте", cand.description.lower())
+        self.assertNotIn("на сайте", " ".join(cand.review_notes).lower())
+
+    def test_candidate_without_website_has_no_false_site_notes(self) -> None:
+        run = CourtDiscoveryRun.objects.create(
+            city="Сочи",
+            venue_sport=VenueSport.TENNIS,
+        )
+        cand = CourtDiscoveryCandidate(
+            run=run,
+            name="Витамин",
+            city="Сочи",
+            address="улица Энергетиков, 7Б",
+            district="Адлерский район",
+            description=build_directory_description(
+                name="Витамин",
+                city="Сочи",
+                address="улица Энергетиков, 7Б",
+                district="Адлерский район",
+                categories=["Теннисные корты"],
+                venue_sport="tennis",
+            ),
+        )
+        cand.refresh_review_state()
+        self.assertIn("Витамин", cand.description)
+        self.assertNotIn("сайт", cand.description.lower())
+        self.assertNotIn("на сайте", " ".join(cand.review_notes).lower())
 
     @override_settings(TWOGIS_API_KEY="", YANDEX_SEARCH_API_KEY="ya-key")
     def test_default_provider_falls_back_to_yandex_when_only_yandex_configured(

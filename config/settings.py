@@ -104,19 +104,6 @@ SESSION_SAVE_EVERY_REQUEST = (
 DATA_UPLOAD_MAX_MEMORY_SIZE = 40 * 1024 * 1024  # 40 MB
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # 10 MB
 
-# ------------------------------------------------------------------------------
-# SUPPORT ANTISPAM
-# ------------------------------------------------------------------------------
-
-# Yandex SmartCaptcha для гостевой формы поддержки. Пока не заданы оба ключа,
-# капча выключена и работают только honeypot и ограничение частоты отправок.
-YANDEX_SMARTCAPTCHA_SITE_KEY = os.environ.get(
-    "YANDEX_SMARTCAPTCHA_SITE_KEY", ""
-).strip()
-YANDEX_SMARTCAPTCHA_SECRET_KEY = os.environ.get(
-    "YANDEX_SMARTCAPTCHA_SECRET_KEY", ""
-).strip()
-
 # Защита от перебора паролей (админка и вход на сайт)
 AXES_FAILURE_LIMIT = 5
 AXES_COOLOFF_TIME = timedelta(minutes=5)  # время блокировки после превышения попыток
@@ -243,7 +230,6 @@ TEMPLATES = [
                 "apps.users.context_processors.user_is_coach",
                 "apps.navigation.context_processors.nav_menu_items",
                 "apps.core.context_processors.telegram_community_url",
-                "apps.core.context_processors.support_captcha",
                 "apps.core.context_processors.footer_social_links",
                 "apps.core.context_processors.search_engine_verification",
                 "apps.core.context_processors.site_meta",

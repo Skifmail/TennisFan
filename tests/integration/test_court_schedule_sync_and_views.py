@@ -256,6 +256,64 @@ class CourtScheduleSyncTestCase(TestCase):
             CourtScheduleSource.objects.filter(provider="mobifitness").exists()
         )
 
+    def test_detect_command_only_without_sources_and_sync(self) -> None:
+        existing_club = _make_court(
+            name="Уже Подключён",
+            slug="already-linked",
+            website="https://already-linked.ru/",
+        )
+        CourtScheduleSource.objects.create(
+            court=existing_club,
+            provider=CourtScheduleProvider.FINDSPORT,
+            external_id="1234",
+            is_enabled=True,
+        )
+        new_club = _make_court(
+            name="Новый Клуб",
+            slug="new-club",
+            website="https://new-club.ru/",
+        )
+        detected_item = DetectedScheduleSource(
+            provider=CourtScheduleProvider.YCLIENTS,
+            external_id="999888",
+            booking_url="https://n999888.yclients.com/",
+            supported=True,
+            note="YCLIENTS форма",
+        )
+        fake_sync_result = MagicMock(ok=True, slots_count=12)
+
+        with (
+            patch(
+                "apps.courts.management.commands.detect_court_schedule_sources."
+                "detect_schedule_sources_for_url",
+                return_value=[detected_item],
+            ) as mock_detect,
+            patch(
+                "apps.courts.management.commands.detect_court_schedule_sources."
+                "sync_all_sources",
+                return_value=[fake_sync_result],
+            ) as mock_sync,
+        ):
+            out = StringIO()
+            call_command(
+                "detect_court_schedule_sources",
+                "--create",
+                "--only-without-sources",
+                "--sync",
+                stdout=out,
+            )
+
+        mock_detect.assert_called_once_with("https://new-club.ru/")
+        mock_sync.assert_called_once_with(court_ids=[new_club.pk], max_workers=4)
+        self.assertTrue(
+            CourtScheduleSource.objects.filter(
+                court=new_club,
+                provider=CourtScheduleProvider.YCLIENTS,
+                external_id="999888",
+            ).exists()
+        )
+        self.assertIn("Синхронизировано источников: 1/1, слотов: 12.", out.getvalue())
+
     def test_sync_source_reservi_persists_slots(self) -> None:
         club = _make_court(
             name="WeGym Мытищи",
@@ -523,6 +581,15 @@ class CourtScheduleConfigAndAdminTestCase(TestCase):
             ),
             django_settings.CRONJOBS,
         )
+        self.assertIn(
+            (
+                "20 3 * * *",
+                "django.core.management.call_command",
+                ["detect_court_schedule_sources"],
+                {"create": True, "only_without_sources": True, "sync": True},
+            ),
+            django_settings.CRONJOBS,
+        )
         self.assertGreaterEqual(django_settings.COURT_SCHEDULE_FRESHNESS_MINUTES, 15)
 
     def test_admin_registration(self) -> None:
@@ -603,3 +670,81 @@ class CourtScheduleConfigAndAdminTestCase(TestCase):
             reverse("admin:courts_court_change", args=[court.pk]), secure=True
         )
         self.assertEqual(court_change.status_code, 200)
+        self.assertContains(court_change, "_save_and_detect_schedule")
+        self.assertContains(court_change, "Сохранить и найти расписание")
+
+    def test_admin_save_and_detect_schedule_button_creates_source_and_syncs(
+        self,
+    ) -> None:
+        """Кнопка «Сохранить и найти расписание» ищет виджет и сразу синхронизирует слоты."""
+        superuser = User.objects.create_superuser(
+            email="courts-save-detect-admin@example.test",
+            password="test-only-password",
+        )
+        self.client.force_login(superuser)
+        court = _make_court(
+            name="Клуб Кнопка",
+            slug="club-knopka",
+            website="https://club-knopka.ru/",
+        )
+        detected_item = DetectedScheduleSource(
+            provider=CourtScheduleProvider.LUNDAPADEL,
+            external_id="c731da55-110d-44ff-80b1-1f16f1ebfe79",
+            booking_url="https://club-knopka.ru/",
+            config={"sport_type": "TENNIS"},
+            supported=True,
+            note="LundaPadel (TENNIS)",
+        )
+        fake_sync_result = MagicMock(ok=True, slots_count=16)
+
+        url = reverse("admin:courts_court_change", args=[court.pk])
+        post_data = {
+            "name": court.name,
+            "slug": court.slug,
+            "city": court.city,
+            "address": court.address,
+            "district": "",
+            "region": court.region or "",
+            "geo_area": court.geo_area or "",
+            "description": "",
+            "venue_sport": court.venue_sport,
+            "courts_count": "2",
+            "phone": "",
+            "working_hours": "",
+            "whatsapp": "",
+            "website": "https://club-knopka.ru/",
+            "is_active": "on",
+            "photos-TOTAL_FORMS": "0",
+            "photos-INITIAL_FORMS": "0",
+            "photos-MIN_NUM_FORMS": "0",
+            "photos-MAX_NUM_FORMS": "4",
+            "schedule_sources-TOTAL_FORMS": "0",
+            "schedule_sources-INITIAL_FORMS": "0",
+            "schedule_sources-MIN_NUM_FORMS": "0",
+            "schedule_sources-MAX_NUM_FORMS": "1000",
+            "_save_and_detect_schedule": "Сохранить и найти расписание",
+        }
+
+        with (
+            patch(
+                "apps.courts.admin.detect_schedule_sources_for_url",
+                return_value=[detected_item],
+            ) as mock_detect,
+            patch(
+                "apps.courts.admin.sync_all_sources",
+                return_value=[fake_sync_result],
+            ) as mock_sync,
+        ):
+            resp = self.client.post(url, post_data, secure=True)
+
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp["Location"], url)
+        mock_detect.assert_called_once_with("https://club-knopka.ru/")
+        mock_sync.assert_called_once_with(court_ids=[court.pk], max_workers=2)
+        self.assertTrue(
+            CourtScheduleSource.objects.filter(
+                court=court,
+                provider=CourtScheduleProvider.LUNDAPADEL,
+                external_id="c731da55-110d-44ff-80b1-1f16f1ebfe79",
+            ).exists()
+        )

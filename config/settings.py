@@ -694,6 +694,12 @@ CRONJOBS = [
         ["cleanup_suspended_clubs"],
     ),
     (
+        "20 3 * * *",
+        "django.core.management.call_command",
+        ["detect_court_schedule_sources"],
+        {"create": True, "only_without_sources": True, "sync": True},
+    ),
+    (
         "40 3 * * *",
         "django.core.management.call_command",
         ["cleanup_notification_history"],

@@ -7,6 +7,8 @@ from typing import cast
 
 from django.conf import settings
 from django.contrib import admin, messages
+from django.http import HttpResponseRedirect
+from django.urls import reverse
 from django.utils.html import format_html
 
 from .forms import CourtAdminForm, CourtApplicationAdminForm
@@ -342,6 +344,87 @@ class CourtAdmin(admin.ModelAdmin):
                 "Не удалось получить координаты по адресу. Проверьте адрес или укажите координаты вручную.",
                 messages.WARNING,
             )
+
+    def _run_detect_and_sync_for_court(self, request, court: Court) -> None:
+        """Найти виджеты бронирования по сайту корта и сразу загрузить слоты."""
+        website = (court.website or "").strip()
+        created = 0
+        existing = 0
+        unsupported = 0
+
+        if website:
+            detected = detect_schedule_sources_for_url(website)
+            for item in detected:
+                if not item.supported:
+                    unsupported += 1
+                    continue
+                _, was_created = CourtScheduleSource.objects.get_or_create(
+                    court=court,
+                    provider=item.provider,
+                    external_id=item.external_id,
+                    defaults={
+                        "booking_url": item.booking_url,
+                        "config": item.config,
+                        "is_enabled": True,
+                    },
+                )
+                if was_created:
+                    created += 1
+                else:
+                    existing += 1
+        elif not court.schedule_sources.filter(is_enabled=True).exists():
+            self.message_user(
+                request,
+                "У корта не указан сайт — заполните поле «Сайт» или добавьте источник расписания вручную.",
+                messages.WARNING,
+            )
+            return
+
+        results = sync_all_sources(court_ids=[court.pk], max_workers=2)
+        if not results:
+            self.message_user(
+                request,
+                f"Сайт проверен, поддерживаемых виджетов бронирования не найдено "
+                f"(неподдерживаемых: {unsupported}).",
+                messages.INFO,
+            )
+            return
+
+        ok_count = sum(1 for r in results if r.ok)
+        err_count = len(results) - ok_count
+        slots_count = sum(r.slots_count for r in results if r.ok)
+        if err_count:
+            self.message_user(
+                request,
+                f"Источники расписания: создано {created}, уже было {existing}. "
+                f"Синхронизировано {ok_count}/{len(results)}, слотов: {slots_count}, ошибок: {err_count}.",
+                messages.WARNING,
+            )
+        else:
+            self.message_user(
+                request,
+                f"Онлайн-расписание подключено и обновлено: новых источников {created}, "
+                f"активных {ok_count}, свободных слотов {slots_count}.",
+                messages.SUCCESS,
+            )
+
+    def response_add(self, request, obj, post_url_continue=None):
+        """Обработать кнопку «Сохранить и найти расписание» при создании корта."""
+        if "_save_and_detect_schedule" in request.POST:
+            self._run_detect_and_sync_for_court(request, obj)
+            return HttpResponseRedirect(
+                reverse("admin:courts_court_change", args=[obj.pk])
+            )
+        return super().response_add(request, obj, post_url_continue=post_url_continue)
+
+    def response_change(self, request, obj):
+        """Обработать кнопку «Сохранить и найти расписание» при редактировании корта."""
+        if "_save_and_detect_schedule" in request.POST:
+            self._run_detect_and_sync_for_court(request, obj)
+            return HttpResponseRedirect(
+                reverse("admin:courts_court_change", args=[obj.pk])
+            )
+        return super().response_change(request, obj)
 
     @admin.action(description="Получить координаты по адресу")
     def geocode_selected_courts(self, request, queryset):

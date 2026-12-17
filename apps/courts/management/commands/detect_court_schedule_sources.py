@@ -15,6 +15,7 @@ from django.core.management.base import BaseCommand
 
 from apps.courts.models import Court, CourtScheduleSource
 from apps.courts.schedule.detector import detect_schedule_sources_for_url
+from apps.courts.schedule.sync import sync_all_sources
 
 
 class Command(BaseCommand):
@@ -47,6 +48,16 @@ class Command(BaseCommand):
             help="Автоматически создать CourtScheduleSource для поддерживаемых виджетов.",
         )
         parser.add_argument(
+            "--only-without-sources",
+            action="store_true",
+            help="Проверять только корты, у которых ещё нет ни одного источника расписания.",
+        )
+        parser.add_argument(
+            "--sync",
+            action="store_true",
+            help="Сразу синхронизировать слоты для кортов, у которых созданы новые источники.",
+        )
+        parser.add_argument(
             "--limit",
             type=int,
             default=None,
@@ -71,10 +82,14 @@ class Command(BaseCommand):
             return
 
         create_sources = bool(options.get("create"))
+        only_without_sources = bool(options.get("only_without_sources"))
+        sync_created = bool(options.get("sync"))
         court_ids = options.get("court_ids")
         limit = options.get("limit")
 
         qs = Court.objects.filter(is_active=True).exclude(website="").order_by("id")
+        if only_without_sources:
+            qs = qs.filter(schedule_sources__isnull=True)
         if court_ids:
             qs = qs.filter(pk__in=court_ids)
         if limit:
@@ -88,6 +103,7 @@ class Command(BaseCommand):
         self.stdout.write(f"Проверяем сайты кортов: {len(courts)}...")
         provider_stats: Counter[str] = Counter()
         created_count = 0
+        created_court_ids: set[int] = set()
         matched_courts = 0
 
         for court in courts:
@@ -115,6 +131,7 @@ class Command(BaseCommand):
                     )
                     if created:
                         created_count += 1
+                        created_court_ids.add(court.pk)
                         line += " [СОЗДАН]"
                     else:
                         line += " [уже есть]"
@@ -130,4 +147,15 @@ class Command(BaseCommand):
         )
         if create_sources:
             summary += f" Создано источников: {created_count}."
+        if create_sources and sync_created and created_court_ids:
+            sync_results = sync_all_sources(
+                court_ids=sorted(created_court_ids),
+                max_workers=4,
+            )
+            ok_sync = sum(1 for r in sync_results if r.ok)
+            total_slots = sum(r.slots_count for r in sync_results if r.ok)
+            summary += (
+                f" Синхронизировано источников: {ok_sync}/{len(sync_results)}, "
+                f"слотов: {total_slots}."
+            )
         self.stdout.write(self.style.SUCCESS(summary))

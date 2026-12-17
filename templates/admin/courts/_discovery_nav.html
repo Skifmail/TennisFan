@@ -1,0 +1,56 @@
+<div class="cd-nav-wrap" role="navigation" aria-label="Разделы автопоиска кортов">
+    <div class="cd-nav-top">
+        <div class="cd-brand">
+            <span class="cd-brand-title">Автопоиск кортов</span>
+            {% if discovery_nav.yandex_configured %}
+                <span class="cd-pill cd-pill--green">Яндекс Поиск ✓</span>
+            {% else %}
+                <span class="cd-pill cd-pill--red" title="Задайте YANDEX_GEOCODER_API_KEY или YANDEX_SEARCH_API_KEY">Яндекс API не задан</span>
+            {% endif %}
+            {% if discovery_nav.gigachat_configured %}
+                <span class="cd-pill cd-pill--green">GigaChat ✓ · {{ discovery_nav.gigachat_model }}</span>
+            {% else %}
+                <span class="cd-pill cd-pill--amber" title="Добавьте GIGACHAT_API_KEY из AI Studio — без него поиск сработает без ИИ-описаний">GigaChat не настроен</span>
+            {% endif %}
+        </div>
+        <div class="cd-nav-quick">
+            <a href="{% url 'admin:courts_court_add' %}" class="cd-btn cd-btn--sm cd-btn--primary">+ Добавить корт</a>
+            <a href="{% url 'admin:courts_court_changelist' %}" class="cd-btn cd-btn--sm">Каталог кортов</a>
+        </div>
+    </div>
+
+    <div class="cd-nav-tabs">
+        <a href="{% url 'admin:courts_courtdiscoveryrun_changelist' %}"
+           class="cd-tab{% if active_tab == 'runs' %} is-active{% endif %}"
+           {% if active_tab == 'runs' %}aria-current="page"{% endif %}>
+            <span>Поиск по городам</span>
+            {% if discovery_nav.running_runs %}
+                <span class="cd-tab-badge cd-tab-badge--info">{{ discovery_nav.running_runs }}</span>
+            {% elif discovery_nav.total_runs %}
+                <span class="cd-tab-badge">{{ discovery_nav.total_runs }}</span>
+            {% endif %}
+        </a>
+        <a href="{% url 'admin:courts_courtdiscoverycandidate_changelist' %}"
+           class="cd-tab{% if active_tab == 'candidates' %} is-active{% endif %}"
+           {% if active_tab == 'candidates' %}aria-current="page"{% endif %}>
+            <span>Кандидаты</span>
+            {% if discovery_nav.pending_candidates %}
+                <span class="cd-tab-badge cd-tab-badge--warn">{{ discovery_nav.pending_candidates }}</span>
+            {% elif discovery_nav.total_candidates %}
+                <span class="cd-tab-badge">{{ discovery_nav.total_candidates }}</span>
+            {% endif %}
+        </a>
+        <a href="{% url 'admin:courts_courtschedulesource_changelist' %}" class="cd-tab">
+            <span>Источники расписания</span>
+            {% if discovery_nav.schedule_sources_count %}
+                <span class="cd-tab-badge">{{ discovery_nav.schedule_sources_count }}</span>
+            {% endif %}
+        </a>
+        <a href="{% url 'admin:courts_court_changelist' %}" class="cd-tab">
+            <span>Корты на сайте</span>
+            {% if discovery_nav.active_courts_count %}
+                <span class="cd-tab-badge">{{ discovery_nav.active_courts_count }}</span>
+            {% endif %}
+        </a>
+    </div>
+</div>

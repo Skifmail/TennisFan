@@ -1,0 +1,48 @@
+{% extends "admin/change_form.html" %}
+{% load static %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/courts_discovery.css' %}">
+{% endblock %}
+
+{% block content %}
+{% include "admin/courts/_discovery_nav.html" with active_tab="runs" %}
+
+{% if original %}
+<div class="cd-shell">
+    <header class="cd-hero cd-hero--row">
+        <div class="cd-hero-main">
+            <div class="cd-hero-title-row">
+                <h2 class="cd-hero-name">Запуск #{{ original.pk }} — {{ original.city }}</h2>
+                <span class="cd-pill cd-pill--neutral">{{ original.get_venue_sport_display }}</span>
+                {% if original.status == 'completed' %}
+                    <span class="cd-pill cd-pill--green">{{ original.get_status_display }}</span>
+                {% elif original.status == 'running' %}
+                    <span class="cd-pill cd-pill--blue">{{ original.get_status_display }}</span>
+                {% elif original.status == 'failed' %}
+                    <span class="cd-pill cd-pill--red">{{ original.get_status_display }}</span>
+                {% else %}
+                    <span class="cd-pill cd-pill--neutral">{{ original.get_status_display }}</span>
+                {% endif %}
+            </div>
+            <p class="cd-hero-subtitle">
+                Найдено: {{ original.total_found }} · Обработано: {{ original.processed_count }} ·
+                Создано кандидатов: {{ original.created_count }} · Дублей: {{ original.duplicate_count }}
+            </p>
+        </div>
+        <div class="cd-actions-row">
+            <a href="{% url 'admin:courts_courtdiscoverycandidate_changelist' %}?run__id__exact={{ original.pk }}"
+               class="cd-btn cd-btn--sm cd-btn--primary">
+                Кандидаты запуска ({{ original.created_count }})
+            </a>
+            <a href="{% url 'admin:courts_courtdiscoveryrun_changelist' %}" class="cd-btn cd-btn--sm">
+                ← К запускам
+            </a>
+        </div>
+    </header>
+</div>
+{% endif %}
+
+{{ block.super }}
+{% endblock %}

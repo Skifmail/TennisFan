@@ -5,7 +5,7 @@ from __future__ import annotations
 import html as html_lib
 import json
 import re
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 import requests
 from loguru import logger
@@ -13,6 +13,7 @@ from loguru import logger
 from apps.courts.models import CourtScheduleProvider
 
 from .providers.base import BROWSER_USER_AGENT, DEFAULT_HTTP_TIMEOUT
+from .providers.lundapadel import probe_lundapadel_club
 from .providers.reservi import probe_reservi_rental_rooms
 from .providers.vivacrm import extract_vivacrm_widget_params
 from .types import DetectedScheduleSource
@@ -59,6 +60,52 @@ _RESERVI_DATA_SETTINGS_RE = re.compile(
     r"data-settings\s*=\s*(?:'([^']*)'|\"([^\"]*)\")",
     re.IGNORECASE | re.DOTALL,
 )
+_FITNESS1C_CLUB_URL_RE = re.compile(
+    rf"https?://(?:www\.)?fitness1c\.ru/club/({_UUID_PATTERN})([^\s'\"<>]*)",
+    re.IGNORECASE,
+)
+_LUNDAPADEL_WIDGET_RE = re.compile(
+    r"app\.lundapadel\.(?:ru|com)/booking-widget\.js",
+    re.IGNORECASE,
+)
+_LUNDAPADEL_PREFERRED_CLUBS_RE = re.compile(
+    r"preferredClubs\s*[:=]\s*\[([^\]]+)\]",
+    re.IGNORECASE | re.DOTALL,
+)
+_LUNDAPADEL_SPORT_TYPES_RE = re.compile(
+    r"sportTypes\s*[:=]\s*['\"]([A-Z_,]+)['\"]",
+    re.IGNORECASE,
+)
+_UUID_RE = re.compile(_UUID_PATTERN, re.IGNORECASE)
+_BOOKING_LINK_RE = re.compile(
+    r"<a\b[^>]*href\s*=\s*['\"]([^'\"#]+)['\"][^>]*>(.*?)</a>",
+    re.IGNORECASE | re.DOTALL,
+)
+_BOOKING_HREF_KW_RE = re.compile(
+    r"(bron|book|rent|arend|raspis|sched|timetable|online|zapis|court|kort|tennis|padel)",
+    re.IGNORECASE,
+)
+_BOOKING_TEXT_KW_RE = re.compile(
+    r"(забронир|брон|аренд|расписан|онлайн|запис|свободн|корт)",
+    re.IGNORECASE,
+)
+_SKIP_STATIC_EXTS = (
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".gif",
+    ".webp",
+    ".svg",
+    ".pdf",
+    ".doc",
+    ".docx",
+    ".xls",
+    ".xlsx",
+    ".zip",
+    ".mp4",
+    ".css",
+    ".js",
+)
 _MOBIFITNESS_RE = re.compile(
     r"mobifitness\.ru|com\.mobifitness\.([a-z0-9_]+)",
     re.IGNORECASE,
@@ -99,11 +146,94 @@ def _extract_reservi_widgets(clean_html: str) -> list[tuple[str, dict[str, str]]
     for attr_match in _RESERVI_DATA_ATTR_RE.finditer(clean_html):
         _register(attr_match.group(1))
 
+    for f1c_match in _FITNESS1C_CLUB_URL_RE.finditer(clean_html):
+        api_key = f1c_match.group(1)
+        tail = html_lib.unescape(f1c_match.group(2) or "")
+        club_id = ""
+        if "?" in tail:
+            qs = parse_qs(tail.split("?", 1)[1])
+            if qs.get("club_id"):
+                club_id = str(qs["club_id"][0]).strip()
+        _register(api_key, club_id=club_id)
+
     if _RESERVI_SCRIPT_RE.search(clean_html):
         for salon_match in _RESERVI_SALON_RE.finditer(clean_html):
             _register(salon_match.group(1))
 
     return list(by_key.items())
+
+
+def _extract_lundapadel_widgets(clean_html: str) -> list[tuple[str, dict[str, str]]]:
+    """Извлечь клубы LundaPadel (``club_uid`` и опциональный ``sport_type``) из HTML."""
+    if not _LUNDAPADEL_WIDGET_RE.search(clean_html):
+        return []
+
+    sport_type = ""
+    sport_match = _LUNDAPADEL_SPORT_TYPES_RE.search(clean_html)
+    if sport_match:
+        raw_sports = [
+            s.strip().upper() for s in sport_match.group(1).split(",") if s.strip()
+        ]
+        if raw_sports:
+            sport_type = raw_sports[0]
+
+    by_uid: dict[str, dict[str, str]] = {}
+    for clubs_match in _LUNDAPADEL_PREFERRED_CLUBS_RE.finditer(clean_html):
+        for uid_match in _UUID_RE.finditer(clubs_match.group(1)):
+            uid = uid_match.group(0).lower()
+            cfg = by_uid.setdefault(uid, {})
+            if sport_type and "sport_type" not in cfg:
+                cfg["sport_type"] = sport_type
+    return list(by_uid.items())
+
+
+def _find_booking_subpage_urls(
+    clean_html: str,
+    base_url: str,
+    *,
+    max_links: int = 3,
+) -> list[str]:
+    """Найти наиболее вероятные внутренние страницы расписания/бронирования на том же домене."""
+    parsed_base = urlparse(base_url)
+    base_host = parsed_base.netloc.lower().removeprefix("www.")
+    base_norm = base_url.rstrip("/")
+    scored: list[tuple[int, str]] = []
+    seen: set[str] = {base_norm}
+
+    for href, raw_text in _BOOKING_LINK_RE.findall(clean_html):
+        cleaned_href = html_lib.unescape(href).strip()
+        if not cleaned_href or cleaned_href.startswith(
+            ("mailto:", "tel:", "javascript:")
+        ):
+            continue
+        full_url = urljoin(base_url, cleaned_href).split("#", 1)[0]
+        parsed = urlparse(full_url)
+        if parsed.scheme not in ("http", "https"):
+            continue
+        if parsed.netloc.lower().removeprefix("www.") != base_host:
+            continue
+        norm_url = full_url.rstrip("/")
+        if norm_url in seen:
+            continue
+        if parsed.path.lower().endswith(_SKIP_STATIC_EXTS):
+            continue
+        seen.add(norm_url)
+
+        link_text = re.sub(r"<[^>]+>", " ", raw_text).strip()
+        score = 0
+        if _BOOKING_TEXT_KW_RE.search(link_text):
+            score += 3
+        if _BOOKING_HREF_KW_RE.search(f"{parsed.path}?{parsed.query}"):
+            score += 3
+        # Приоритет коротким путям вроде /rent, /schedule, /arenda, /timetable
+        if score >= 3:
+            depth = len([seg for seg in parsed.path.split("/") if seg])
+            if depth <= 2:
+                score += 1
+            scored.append((score, full_url))
+
+    scored.sort(key=lambda item: (-item[0], len(item[1])))
+    return [url for _, url in scored[:max_links]]
 
 
 def _extract_origin(url: str) -> str:
@@ -293,7 +423,42 @@ def detect_schedule_sources_from_html(
             )
         )
 
-    # 5. Информационное определение пока неподдерживаемых популярных CRM (для отчёта аудита)
+    # 5. LundaPadel (виджет app.lundapadel.ru/booking-widget.js + preferredClubs)
+    lunda_widgets = _extract_lundapadel_widgets(clean_html)
+    if lunda_widgets:
+        for club_uid, cfg in lunda_widgets:
+            supported = True
+            note = "LundaPadel"
+            if fetch_linked_widgets:
+                if http is None:
+                    http = requests.Session()
+                    http.headers.update({"User-Agent": BROWSER_USER_AGENT})
+                lunda_probe = probe_lundapadel_club(
+                    club_uid,
+                    session=http,
+                    timeout=timeout,
+                )
+                if lunda_probe is not None:
+                    ok, sports, err_mess = lunda_probe
+                    if not ok:
+                        supported = False
+                        note = f"LundaPadel ({err_mess})"
+                    elif sports:
+                        if "sport_type" not in cfg:
+                            cfg["sport_type"] = sports[0]
+                        note = f"LundaPadel ({', '.join(sports)})"
+            _add(
+                DetectedScheduleSource(
+                    provider=str(CourtScheduleProvider.LUNDAPADEL),
+                    external_id=club_uid,
+                    booking_url=page_url,
+                    config=cfg,
+                    supported=supported,
+                    note=note,
+                )
+            )
+
+    # 6. Информационное определение пока неподдерживаемых популярных CRM (для отчёта аудита)
     mobi_match = _MOBIFITNESS_RE.search(clean_html)
     if mobi_match:
         _add(
@@ -314,13 +479,21 @@ def detect_schedule_sources_for_url(
     *,
     session: requests.Session | None = None,
     timeout: int = DEFAULT_HTTP_TIMEOUT,
+    follow_booking_links: bool = True,
+    max_subpages: int = 3,
 ) -> list[DetectedScheduleSource]:
     """Скачать страницу по URL и определить виджеты онлайн-бронирования.
+
+    Если на стартовой странице поддерживаемый виджет не найден, опционально
+    проверяет до ``max_subpages`` внутренних ссылок с ключевыми словами
+    бронирования/расписания (например, ``/rent``, ``/schedule``, ``/arenda``).
 
     Args:
         url: URL сайта корта или страницы бронирования.
         session: Необязательная HTTP-сессия.
         timeout: Таймаут запроса в секундах.
+        follow_booking_links: Переходить ли по внутренним ссылкам бронирования/расписания.
+        max_subpages: Максимальное количество внутренних страниц для проверки.
 
     Returns:
         list[DetectedScheduleSource]: Обнаруженные источники расписания.
@@ -355,10 +528,51 @@ def detect_schedule_sources_for_url(
         )
         return []
 
-    return detect_schedule_sources_from_html(
+    final_url = resp.url or cleaned
+    found = detect_schedule_sources_from_html(
         resp.text,
-        page_url=resp.url or cleaned,
+        page_url=final_url,
         fetch_linked_widgets=True,
         session=http,
         timeout=timeout,
     )
+
+    if (
+        not follow_booking_links
+        or max_subpages <= 0
+        or any(item.supported for item in found)
+    ):
+        return found
+
+    clean_html = _HTML_COMMENT_RE.sub("", resp.text or "")
+    subpage_urls = _find_booking_subpage_urls(
+        clean_html,
+        final_url,
+        max_links=max_subpages,
+    )
+    seen_keys = {(item.provider, item.external_id) for item in found}
+
+    for sub_url in subpage_urls:
+        try:
+            sub_resp = http.get(sub_url, timeout=timeout, allow_redirects=True)
+            if not sub_resp.ok:
+                continue
+        except requests.RequestException:
+            continue
+
+        sub_items = detect_schedule_sources_from_html(
+            sub_resp.text,
+            page_url=sub_resp.url or sub_url,
+            fetch_linked_widgets=True,
+            session=http,
+            timeout=timeout,
+        )
+        for item in sub_items:
+            key = (item.provider, item.external_id)
+            if key not in seen_keys:
+                seen_keys.add(key)
+                found.append(item)
+        if any(item.supported for item in found):
+            break
+
+    return found

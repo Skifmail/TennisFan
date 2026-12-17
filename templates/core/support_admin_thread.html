@@ -1,23 +1,102 @@
 {% extends "base.html" %}
+{% load media_tags %}
 
 {% block title %}Диалог поддержки{% endblock %}
 
 {% block content %}
+<style>
+    .support-dialog-header-person {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+    }
+    .support-dialog-header-person__avatar,
+    .support-dialog-header-person__avatar-fallback {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        flex-shrink: 0;
+    }
+    .support-dialog-header-person__avatar {
+        object-fit: cover;
+        border: 1px solid rgba(166, 130, 74, 0.45);
+    }
+    .support-dialog-header-person__avatar-fallback {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+        font-weight: 700;
+        color: #fff;
+        background: rgba(0, 131, 116, 0.45);
+        border: 1px solid rgba(0, 210, 180, 0.45);
+    }
+    .support-dialog-header-person__meta {
+        margin: 4px 0 0;
+        color: rgba(226, 232, 240, 0.72);
+        font-size: 0.82rem;
+        line-height: 1.3;
+        overflow-wrap: anywhere;
+    }
+    .support-dialog-header-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 14px;
+        flex-wrap: wrap;
+    }
+    .support-dialog-author-link {
+        color: inherit;
+        text-decoration: underline;
+        text-decoration-color: rgba(247, 217, 138, 0.65);
+        text-underline-offset: 2px;
+    }
+    .support-dialog-author-link:hover {
+        color: #f7d98a;
+    }
+</style>
 <div class="page-header club-dashboard-page-header">
     <div class="container club-dashboard-shell">
         <section class="club-dashboard-panel">
             <div class="club-dashboard-panel__header">
-                <div>
-                    <p class="club-dashboard-panel__eyebrow">Поддержка</p>
-                    <h1 class="club-dashboard-panel__title">
-                        {% if thread.user %}
-                        {{ thread.user.get_full_name|default:thread.user.email }}
+                <div class="support-dialog-header-person">
+                    {% if thread.user %}
+                        {% if thread.user.player and thread.user.player.avatar %}
+                        <img src="{{ thread.user.player.avatar|media_variant:'avatar' }}" data-fallback="{{ thread.user.player.avatar.url }}" alt="{{ thread.user.get_full_name|default:thread.user.email }}" class="support-dialog-header-person__avatar">
                         {% else %}
-                        {{ thread.guest_name|default:thread.guest_email }}
+                        <span class="support-dialog-header-person__avatar-fallback">
+                            {{ thread.user.first_name|default:thread.user.email|slice:":1"|upper }}
+                        </span>
                         {% endif %}
-                    </h1>
+                    {% else %}
+                        <span class="support-dialog-header-person__avatar-fallback">
+                            {{ thread.guest_name|default:thread.guest_email|default:"Г"|slice:":1"|upper }}
+                        </span>
+                    {% endif %}
+                    <div>
+                        <p class="club-dashboard-panel__eyebrow">
+                            Поддержка · {% if thread.user %}Зарегистрированный пользователь{% else %}Гость{% endif %}
+                        </p>
+                        <h1 class="club-dashboard-panel__title">
+                            {% include "core/_support_author_label.html" %}
+                        </h1>
+                        {% if thread.user and thread.user.email %}
+                        <p class="support-dialog-header-person__meta">{{ thread.user.email }}{% if thread.user.phone %} · {{ thread.user.phone }}{% endif %}</p>
+                        {% elif thread.guest_email %}
+                        <p class="support-dialog-header-person__meta">{{ thread.guest_email }}</p>
+                        {% endif %}
+                    </div>
                 </div>
-                <a href="{% url 'support_admin_list' %}" class="club-dashboard-panel__link">Назад к списку</a>
+                <div class="support-dialog-header-actions">
+                    {% if thread.user and thread.user.player %}
+                    <a href="{% url 'profile' pk=thread.user.player.pk %}" class="club-dashboard-panel__link">Профиль игрока →</a>
+                    {% endif %}
+                    {% if thread.user %}
+                    <a href="{% url 'admin:users_user_change' thread.user.pk %}" class="club-dashboard-panel__link">Пользователь в админке →</a>
+                    {% endif %}
+                    <a href="{% url 'support_admin_list' %}" class="club-dashboard-panel__link">Назад к списку</a>
+                </div>
             </div>
 
             <div class="feedback-chat-widget__messages" id="support-admin-messages-container">
@@ -28,7 +107,7 @@
                         style="margin-bottom: 12px; border-radius: 12px; padding: 10px 12px; border: 1px solid rgba(255,255,255,0.12); background: rgba(4, 48, 43, 0.45);"
                     >
                         <div class="feedback-chat-widget__message-time" style="margin-bottom: 6px; font-weight: 700;">
-                            {% if message.is_from_admin %}Администратор{% else %}Пользователь{% endif %}
+                            {% if message.is_from_admin %}Администратор{% else %}{% include "core/_support_author_label.html" with author_user=message.user guest_name=message.guest_name guest_contact=message.guest_contact %}{% endif %}
                         </div>
                         <div class="feedback-chat-widget__message-bubble" style="{% if message.is_from_admin %}background: rgba(166, 130, 74, 0.28); border: 1px solid rgba(166, 130, 74, 0.55);{% else %}background: rgba(0, 131, 116, 0.30); border: 1px solid rgba(0, 210, 180, 0.45); color: #ffffff;{% endif %}">
                             {% if message.bug_report %}<strong class="support-bug-badge">Сообщение об ошибке №{{ message.bug_report.pk }}</strong>{% endif %}
@@ -63,7 +142,7 @@
                         </div>
                         {% endif %}
                         <div class="feedback-chat-widget__message-time" style="margin-top: 8px;">
-                            {% if message.is_from_admin %}Администратор{% else %}Пользователь{% endif %}
+                            {% if message.is_from_admin %}Администратор{% else %}{% include "core/_support_author_label.html" with author_user=message.user guest_name=message.guest_name guest_contact=message.guest_contact %}{% endif %}
                             · {{ message.created_at|date:"d.m.Y H:i" }}{% if message.edited_at %} · изменено{% endif %}
                         </div>
                     </div>

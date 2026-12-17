@@ -253,7 +253,7 @@ def get_threads_for_admin(*, limit: int = 50) -> QuerySet[SupportThread]:
         QuerySet[SupportThread]: Набор диалогов.
     """
     return (
-        SupportThread.objects.select_related("user")
+        SupportThread.objects.select_related("user", "user__player")
         .annotate(bug_report_count=Count("messages__bug_report", distinct=True))
         .prefetch_related("messages")
         .order_by("-last_message_at")[:limit]

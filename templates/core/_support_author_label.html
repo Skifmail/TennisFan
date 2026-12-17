@@ -1,0 +1,7 @@
+{% with resolved_user=author_user|default:thread.user %}
+{% if resolved_user %}
+{% if resolved_user.player %}<a href="{% url 'profile' pk=resolved_user.player.pk %}" class="support-dialog-author-link" title="Открыть профиль игрока">{{ resolved_user.get_full_name|default:resolved_user.email }}</a>{% else %}{{ resolved_user.get_full_name|default:resolved_user.email }}{% endif %}
+{% else %}
+{{ guest_name|default:thread.guest_name|default:"Гость" }}{% if guest_contact or thread.guest_email %} · {{ guest_contact|default:thread.guest_email }}{% endif %}
+{% endif %}
+{% endwith %}

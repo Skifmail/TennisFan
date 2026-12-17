@@ -2951,14 +2951,23 @@ def support_admin_thread(request: HttpRequest, thread_id: int) -> HttpResponse:
         )
         return redirect("home")
 
-    thread = SupportThread.objects.select_related("user").filter(pk=thread_id).first()
+    thread = (
+        SupportThread.objects.select_related("user", "user__player")
+        .filter(pk=thread_id)
+        .first()
+    )
     if thread is None:
         messages.error(request, "Диалог не найден.")
         return redirect("support_admin_list")
 
     mark_thread_read_by_admin(thread)
     messages_list = list(
-        thread.messages.select_related("bug_report", "bug_reply_to")
+        thread.messages.select_related(
+            "bug_report",
+            "bug_reply_to",
+            "user",
+            "user__player",
+        )
         .prefetch_related("attachments")
         .order_by("created_at")
     )

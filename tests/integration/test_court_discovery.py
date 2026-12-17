@@ -7,28 +7,45 @@ from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
 from apps.core.gigachat import GigaChatClient, extract_json_object
 from apps.core.sports import VenueSport
+from apps.courts.discovery.base import (
+    DiscoveredOrg,
+)
+from apps.courts.discovery.base import (
+    strip_city_prefix_from_address as _strip_city_prefix_from_address,
+)
 from apps.courts.discovery.llm_enricher import enrich_court_with_gigachat
 from apps.courts.discovery.pipeline import (
     execute_discovery_run,
     find_duplicate_court,
+    get_default_discovery_provider,
     import_candidate_to_court,
 )
 from apps.courts.discovery.scraper import WebsiteScrapeResult
+from apps.courts.discovery.twogis_search import (
+    TwoGisSearchError,
+    _format_twogis_schedule,
+    _parse_twogis_item,
+    clear_city_id_cache,
+    get_twogis_api_key,
+    search_organizations_twogis,
+)
 from apps.courts.discovery.yandex_search import (
-    DiscoveredOrg,
+    YandexOrgSearchError,
     _parse_feature,
-    _strip_city_prefix_from_address,
+    get_yandex_search_api_key,
+    search_organizations_yandex,
 )
 from apps.courts.models import (
     Court,
     CourtDiscoveryCandidate,
     CourtDiscoveryCandidateStatus,
+    CourtDiscoveryProvider,
     CourtDiscoveryRun,
     CourtDiscoveryRunStatus,
     CourtPhoto,
@@ -233,6 +250,7 @@ class CourtDiscoveryPipelineTestCase(TestCase):
         )
         run = CourtDiscoveryRun.objects.create(
             city="Казань",
+            provider=CourtDiscoveryProvider.YANDEX_SEARCH,
             venue_sport=VenueSport.TENNIS,
             max_results=10,
             use_llm=True,
@@ -373,6 +391,346 @@ class CourtDiscoveryPipelineTestCase(TestCase):
         self.assertEqual(new_cand.status, CourtDiscoveryCandidateStatus.IMPORTED)
         self.assertEqual(new_cand.imported_court, court)
 
+    @override_settings(
+        YANDEX_SEARCH_API_KEY="",
+        YANDEX_GEOCODER_API_KEY="geocoder-only-key",
+        YANDEX_MAPS_API_KEY="maps-only-key",
+    )
+    def test_yandex_search_key_does_not_fallback_to_geocoder_key(self) -> None:
+        self.assertEqual(get_yandex_search_api_key(), "")
+        with self.assertRaises(YandexOrgSearchError) as ctx:
+            search_organizations_yandex(city="Сочи")
+        self.assertIn("YANDEX_SEARCH_API_KEY", str(ctx.exception))
+        self.assertIn("2ГИС", str(ctx.exception))
+
+    @override_settings(
+        YANDEX_SEARCH_API_KEY="search-key",
+        YANDEX_GEOCODER_API_KEY="geocoder-key",
+        YANDEX_GEOCODER_REFERER="https://tennisfan.ru",
+    )
+    def test_yandex_search_uses_geocoder_key_for_bbox_and_explains_403(self) -> None:
+        resp_403 = MagicMock(
+            status_code=403,
+            text='{"statusCode":403,"error":"Forbidden","message":"Invalid key"}',
+        )
+        with (
+            patch(
+                "apps.courts.discovery.yandex_search._get_city_bbox",
+                return_value=((39.72, 43.58), (0.3, 0.3)),
+            ) as mock_bbox,
+            patch(
+                "apps.courts.discovery.yandex_search.requests.get",
+                return_value=resp_403,
+            ),
+        ):
+            with self.assertRaises(YandexOrgSearchError) as ctx:
+                search_organizations_yandex(city="Сочи")
+
+        mock_bbox.assert_called_once_with(
+            "Сочи",
+            api_key="geocoder-key",
+            referer="https://tennisfan.ru",
+        )
+        self.assertIn("HTTP 403", str(ctx.exception))
+        self.assertIn("API Поиска по организациям", str(ctx.exception))
+        self.assertIn("2ГИС", str(ctx.exception))
+
+    def test_twogis_schedule_formatting_and_item_parsing(self) -> None:
+        self.assertEqual(_format_twogis_schedule({"is_24x7": True}), "круглосуточно")
+        daily_schedule = {
+            day: {"working_hours": [{"from": "07:00", "to": "23:00"}]}
+            for day in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        }
+        self.assertEqual(
+            _format_twogis_schedule(daily_schedule), "ежедневно, 07:00–23:00"
+        )
+        split_schedule = {
+            "Mon": {"working_hours": [{"from": "08:00", "to": "22:00"}]},
+            "Tue": {"working_hours": [{"from": "08:00", "to": "22:00"}]},
+            "Wed": {"working_hours": [{"from": "08:00", "to": "22:00"}]},
+            "Thu": {"working_hours": [{"from": "08:00", "to": "22:00"}]},
+            "Fri": {"working_hours": [{"from": "08:00", "to": "22:00"}]},
+            "Sat": {"working_hours": [{"from": "09:00", "to": "21:00"}]},
+            "Sun": {"working_hours": [{"from": "09:00", "to": "21:00"}]},
+        }
+        self.assertEqual(
+            _format_twogis_schedule(split_schedule),
+            "Пн–Пт 08:00–22:00, Сб–Вс 09:00–21:00",
+        )
+
+        item = {
+            "id": "70000001012345678",
+            "type": "branch",
+            "name": "Теннисный парк Ривьера, теннисный клуб",
+            "name_ex": {
+                "primary": "Теннисный парк Ривьера",
+                "extension": "теннисный клуб",
+            },
+            "address_name": "улица Егорова, 1",
+            "full_address_name": "Сочи, улица Егорова, 1",
+            "point": {"lat": 43.590123, "lon": 39.715432},
+            "adm_div": [
+                {"id": "1", "name": "Россия", "type": "country"},
+                {"id": "2", "name": "Сочи", "type": "city"},
+                {"id": "3", "name": "Центральный район", "type": "district"},
+            ],
+            "rubrics": [{"id": "10", "name": "Теннисные корты", "kind": "primary"}],
+            "schedule": daily_schedule,
+            "contact_groups": [
+                {
+                    "contacts": [
+                        {
+                            "type": "phone",
+                            "text": "+7 (862) 264-00-00",
+                            "value": "+78622640000",
+                        },
+                        {
+                            "type": "website",
+                            "url": "https://vk.com/riviera_tennis",
+                        },
+                        {
+                            "type": "website",
+                            "text": "riviera-tennis.ru",
+                            "url": "https://riviera-tennis.ru",
+                        },
+                        {
+                            "type": "whatsapp",
+                            "url": "https://wa.me/79180001122",
+                        },
+                    ]
+                }
+            ],
+        }
+        org = _parse_twogis_item(item, default_city="Сочи")
+        assert org is not None
+        self.assertEqual(org.external_source, "2gis")
+        self.assertEqual(org.external_id, "70000001012345678")
+        self.assertEqual(org.name, "Теннисный парк Ривьера")
+        self.assertEqual(org.address, "улица Егорова, 1")
+        self.assertEqual(org.district, "Центральный район")
+        self.assertEqual(org.latitude, 43.590123)
+        self.assertEqual(org.longitude, 39.715432)
+        self.assertEqual(org.phone, "+7 (862) 264-00-00")
+        self.assertEqual(org.website, "https://riviera-tennis.ru")
+        self.assertEqual(org.whatsapp, "+79180001122")
+        self.assertEqual(org.working_hours, "ежедневно, 07:00–23:00")
+        self.assertEqual(org.raw["url_2gis"], "https://2gis.ru/firm/70000001012345678")
+
+        # Настольный теннис отсеивается и в 2ГИС
+        noise_item = {
+            "id": "70000001099999999",
+            "type": "branch",
+            "name": "Пинг-понг клуб",
+            "rubrics": [{"name": "Настольный теннис"}],
+        }
+        self.assertIsNone(_parse_twogis_item(noise_item, default_city="Сочи"))
+
+    @override_settings(TWOGIS_API_KEY="demo-2gis-key")
+    def test_search_organizations_twogis_resolves_city_handles_404_and_runs_pipeline(
+        self,
+    ) -> None:
+        clear_city_id_cache()
+        self.assertEqual(get_twogis_api_key(), "demo-2gis-key")
+
+        city_resp = MagicMock(status_code=200)
+        city_resp.json.return_value = {
+            "meta": {"code": 200},
+            "result": {
+                "total": 1,
+                "items": [
+                    {
+                        "id": "4504222397630999",
+                        "name": "Сочи",
+                        "type": "adm_div",
+                        "subtype": "city",
+                    }
+                ],
+            },
+        }
+        query1_resp = MagicMock(status_code=200)
+        query1_resp.json.return_value = {
+            "meta": {"code": 200},
+            "result": {
+                "total": 1,
+                "items": [
+                    {
+                        "id": "70000001055555555",
+                        "type": "branch",
+                        "name": "Адлер Арена",
+                        "address_name": "улица Ленина, 219",
+                        "point": {"lat": 43.465000, "lon": 39.910000},
+                        "adm_div": [{"name": "Адлерский район", "type": "district"}],
+                        "rubrics": [{"name": "Теннисные корты"}],
+                        "contact_groups": [
+                            {
+                                "contacts": [
+                                    {
+                                        "type": "phone",
+                                        "text": "+7 (918) 555-44-33",
+                                    },
+                                    {
+                                        "type": "whatsapp",
+                                        "value": "https://wa.me/79185554433",
+                                    },
+                                ]
+                            }
+                        ],
+                    }
+                ],
+            },
+        }
+        # 2GIS возвращает HTTP 200 + meta.code=404 (itemNotFound), когда результатов нет.
+        query2_404_resp = MagicMock(status_code=200)
+        query2_404_resp.json.return_value = {
+            "meta": {
+                "code": 404,
+                "error": {"type": "itemNotFound", "message": "Results not found"},
+            }
+        }
+
+        with patch(
+            "apps.courts.discovery.twogis_search.requests.get",
+            side_effect=[city_resp, query1_resp, query2_404_resp],
+        ) as mock_get:
+            orgs = search_organizations_twogis(
+                city="Сочи",
+                venue_sport=VenueSport.TENNIS,
+                max_results=20,
+            )
+
+        self.assertEqual(len(orgs), 1)
+        self.assertEqual(orgs[0].name, "Адлер Арена")
+        self.assertEqual(orgs[0].district, "Адлерский район")
+        self.assertEqual(orgs[0].whatsapp, "+79185554433")
+        # Проверяем, что во втором запросе передался city_id и page_size=10 (совместимо с демо-ключом)
+        second_call_params = mock_get.call_args_list[1].kwargs["params"]
+        self.assertEqual(second_call_params["city_id"], "4504222397630999")
+        self.assertEqual(second_call_params["page_size"], 10)
+        self.assertEqual(second_call_params["q"], "теннисный корт")
+
+        # Проверим полный запуск pipeline через провайдер 2ГИС
+        run = CourtDiscoveryRun.objects.create(
+            city="Сочи",
+            provider=CourtDiscoveryProvider.TWOGIS,
+            venue_sport=VenueSport.TENNIS,
+            max_results=10,
+            use_llm=False,
+        )
+        with patch(
+            "apps.courts.discovery.pipeline.search_organizations_twogis",
+            return_value=orgs,
+        ):
+            execute_discovery_run(run.pk)
+
+        run.refresh_from_db()
+        self.assertEqual(run.status, CourtDiscoveryRunStatus.COMPLETED)
+        cand = CourtDiscoveryCandidate.objects.get(run=run)
+        self.assertEqual(cand.external_source, CourtDiscoveryProvider.TWOGIS)
+        self.assertEqual(cand.district, "Адлерский район")
+        self.assertEqual(cand.whatsapp, "+79185554433")
+
+    @override_settings(TWOGIS_API_KEY="demo-2gis-key")
+    def test_search_organizations_twogis_handles_demo_page_limit_gracefully(
+        self,
+    ) -> None:
+        clear_city_id_cache()
+        city_resp = MagicMock(status_code=200)
+        city_resp.json.return_value = {
+            "meta": {"code": 200},
+            "result": {
+                "total": 1,
+                "items": [
+                    {
+                        "id": "4504222397630111",
+                        "name": "Королёв",
+                        "type": "adm_div",
+                        "subtype": "city",
+                    }
+                ],
+            },
+        }
+        page_responses = [city_resp]
+        for page_idx in range(1, 6):
+            resp = MagicMock(status_code=200)
+            resp.json.return_value = {
+                "meta": {"code": 200},
+                "result": {
+                    "total": 80,
+                    "items": [
+                        {
+                            "id": f"700000010{page_idx}{idx:02d}",
+                            "type": "branch",
+                            "name": f"Клуб {page_idx}-{idx}",
+                            "address_name": f"ул. Тестовая, {page_idx}{idx}",
+                            "rubrics": [{"name": "Теннисные корты"}],
+                        }
+                        for idx in range(10)
+                    ],
+                },
+            }
+            page_responses.append(resp)
+
+        # На 6-й странице демо-ключ возвращает 403 — поиск должен мягко завершить запрос,
+        # сохранив 50 найденных клубов (без ошибки).
+        demo_limit_resp = MagicMock(status_code=403, text="Page limit exceeded")
+        demo_limit_resp.json.return_value = {
+            "meta": {
+                "code": 403,
+                "error": {"type": "forbidden", "message": "Demo page limit"},
+            }
+        }
+        page_responses.append(demo_limit_resp)
+
+        # Второй запрос ("теннисный клуб") возвращает 404 itemNotFound.
+        empty_resp = MagicMock(status_code=200)
+        empty_resp.json.return_value = {"meta": {"code": 404}}
+        page_responses.append(empty_resp)
+
+        with patch(
+            "apps.courts.discovery.twogis_search.requests.get",
+            side_effect=page_responses,
+        ) as mock_get:
+            # Передаём "Королев" через «е», чтобы заодно проверить нормализацию «ё/е»
+            orgs = search_organizations_twogis(
+                city="Королев",
+                venue_sport=VenueSport.TENNIS,
+                max_results=60,
+            )
+
+        self.assertEqual(len(orgs), 50)
+        self.assertEqual(
+            mock_get.call_args_list[1].kwargs["params"]["city_id"],
+            "4504222397630111",
+        )
+
+    @override_settings(TWOGIS_API_KEY="bad-key")
+    def test_search_organizations_twogis_raises_on_meta_403(self) -> None:
+        clear_city_id_cache()
+        resp_403 = MagicMock(status_code=200)
+        resp_403.json.return_value = {
+            "meta": {
+                "code": 403,
+                "error": {"type": "authorizationError", "message": "Invalid key"},
+            }
+        }
+        with patch(
+            "apps.courts.discovery.twogis_search.requests.get",
+            return_value=resp_403,
+        ):
+            with self.assertRaises(TwoGisSearchError) as ctx:
+                search_organizations_twogis(city="Сочи")
+        self.assertIn("403", str(ctx.exception))
+        self.assertIn("TWOGIS_API_KEY", str(ctx.exception))
+
+    @override_settings(TWOGIS_API_KEY="", YANDEX_SEARCH_API_KEY="ya-key")
+    def test_default_provider_falls_back_to_yandex_when_only_yandex_configured(
+        self,
+    ) -> None:
+        self.assertEqual(
+            get_default_discovery_provider(),
+            CourtDiscoveryProvider.YANDEX_SEARCH,
+        )
+
 
 class CourtDiscoveryAdminTestCase(TestCase):
     """Тесты страниц автопоиска и массового импорта в Django Admin."""
@@ -413,6 +771,7 @@ class CourtDiscoveryAdminTestCase(TestCase):
                 start_url,
                 {
                     "city": "москва",
+                    "provider": CourtDiscoveryProvider.TWOGIS,
                     "venue_sport": VenueSport.TENNIS,
                     "max_results": "20",
                     "use_llm": "1",
@@ -421,6 +780,7 @@ class CourtDiscoveryAdminTestCase(TestCase):
             )
         self.assertEqual(post_resp.status_code, 302)
         run = CourtDiscoveryRun.objects.get(city="Москва")
+        self.assertEqual(run.provider, CourtDiscoveryProvider.TWOGIS)
         mock_async.assert_called_once_with(run.pk)
 
         run_change_url = reverse("admin:courts_courtdiscoveryrun_change", args=[run.pk])
@@ -428,6 +788,36 @@ class CourtDiscoveryAdminTestCase(TestCase):
         self.assertEqual(run_change_resp.status_code, 200)
         self.assertContains(run_change_resp, "cd-nav-wrap")
         self.assertContains(run_change_resp, "Москва")
+        self.assertContains(run_change_resp, "2ГИС (Places API)")
+
+    @override_settings(
+        TWOGIS_API_KEY="",
+        YANDEX_SEARCH_API_KEY="",
+        YANDEX_GEOCODER_API_KEY="geocoder-key-only",
+    )
+    def test_admin_badges_do_not_show_false_green_yandex_with_geocoder_only(
+        self,
+    ) -> None:
+        changelist_url = reverse("admin:courts_courtdiscoveryrun_changelist")
+        resp = self.client.get(changelist_url, secure=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotContains(resp, "Яндекс Поиск ✓")
+        self.assertContains(resp, "2ГИС не задан")
+        self.assertContains(resp, "Яндекс Поиск не задан")
+        self.assertContains(resp, "cd-warn-banner")
+        self.assertContains(resp, 'name="provider"')
+
+    @override_settings(
+        TWOGIS_API_KEY="demo-2gis-key",
+        YANDEX_SEARCH_API_KEY="",
+    )
+    def test_admin_badges_and_default_provider_with_twogis_key(self) -> None:
+        changelist_url = reverse("admin:courts_courtdiscoveryrun_changelist")
+        resp = self.client.get(changelist_url, secure=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "2ГИС ✓")
+        self.assertNotContains(resp, "cd-warn-banner")
+        self.assertContains(resp, '<option value="2gis" selected>')
 
     def test_candidate_change_and_bulk_import_action(self) -> None:
         run = CourtDiscoveryRun.objects.create(

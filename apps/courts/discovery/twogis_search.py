@@ -1,0 +1,569 @@
+"""Поиск теннисных и падел-клубов через 2ГИС Places API (Catalog 3.0)."""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Any
+
+import requests
+from django.conf import settings
+from loguru import logger
+
+from apps.core.geo import normalize_geo_text
+from apps.courts.geocoder import REQUEST_HEADERS
+
+from .base import (
+    SPORT_QUERIES,
+    DiscoveredOrg,
+    OrgSearchError,
+    is_relevant_org,
+    normalize_website_url,
+    normalize_whatsapp_contact,
+    strip_city_prefix_from_address,
+)
+
+TWOGIS_ITEMS_URL = "https://catalog.api.2gis.com/3.0/items"
+DEFAULT_TIMEOUT = 15
+
+# Для демо-ключа 2ГИС максимальный page_size = 10 и максимальный page = 5;
+# значение 10 корректно работает и для демо-ключей, и для коммерческих подписок.
+TWOGIS_PAGE_SIZE = 10
+TWOGIS_DEMO_MAX_PAGE = 5
+
+# Запрашиваемые дополнительные поля 2ГИС Places API 3.0.
+# Поля без дополнительного разрешения (например, contact_groups на демо-ключе)
+# 2ГИС просто опускает в ответе без ошибки.
+_TWOGIS_FIELDS = (
+    "items.point,"
+    "items.full_address_name,"
+    "items.address,"
+    "items.adm_div,"
+    "items.rubrics,"
+    "items.schedule,"
+    "items.contact_groups,"
+    "items.name_ex,"
+    "items.org"
+)
+
+_WEEKDAY_ORDER: tuple[tuple[str, str], ...] = (
+    ("Mon", "Пн"),
+    ("Tue", "Вт"),
+    ("Wed", "Ср"),
+    ("Thu", "Чт"),
+    ("Fri", "Пт"),
+    ("Sat", "Сб"),
+    ("Sun", "Вс"),
+)
+
+_SOCIAL_HOSTS: tuple[str, ...] = (
+    "vk.com",
+    "t.me",
+    "telegram.me",
+    "instagram.com",
+    "ok.ru",
+    "youtube.com",
+    "youtu.be",
+    "dzen.ru",
+    "facebook.com",
+    "wa.me",
+    "api.whatsapp.com",
+)
+
+# Префиксы сельских и прочих малых населённых пунктов, для которых adm_div.city не применяется.
+_NON_CITY_PREFIXES: tuple[str, ...] = (
+    "п. ",
+    "пос. ",
+    "посёлок ",
+    "поселок ",
+    "с. ",
+    "село ",
+    "д. ",
+    "дер. ",
+    "деревня ",
+    "пгт ",
+    "пгт. ",
+    "ст. ",
+    "станица ",
+    "х. ",
+    "хутор ",
+)
+
+_CENTROID_POINT_RE = re.compile(
+    r"POINT\s*\(\s*([-+]?\d+(?:\.\d+)?)\s+([-+]?\d+(?:\.\d+)?)\s*\)",
+    re.IGNORECASE,
+)
+
+# Кеш city_id 2ГИС в рамках процесса, чтобы экономить квоту запросов.
+_CITY_ID_CACHE: dict[str, str | None] = {}
+
+
+class TwoGisSearchError(OrgSearchError):
+    """Ошибка запроса к 2ГИС Places API."""
+
+
+def get_twogis_api_key() -> str:
+    """Вернуть API-ключ 2ГИС Places API из переменной окружения ``TWOGIS_API_KEY``."""
+    return str(getattr(settings, "TWOGIS_API_KEY", "") or "").strip()
+
+
+def clear_city_id_cache() -> None:
+    """Очистить кеш city_id 2ГИС (удобно для тестов)."""
+    _CITY_ID_CACHE.clear()
+
+
+def _norm_city_name(name: str) -> str:
+    """Нормализовать название города для сравнения (регистр, дефисы, ё→е)."""
+    return normalize_geo_text(name).replace("ё", "е")
+
+
+def _extract_meta_error(data: dict[str, Any]) -> tuple[int, str]:
+    """Извлечь (meta.code, описание ошибки) из ответа 2ГИС API."""
+    meta = data.get("meta") if isinstance(data, dict) else None
+    if not isinstance(meta, dict):
+        return 200, ""
+    raw_code = meta.get("code", 200)
+    try:
+        code = int(raw_code)
+    except (TypeError, ValueError):
+        code = 200
+    err = meta.get("error")
+    if isinstance(err, dict):
+        err_type = str(err.get("type") or "").strip()
+        err_msg = str(err.get("message") or "").strip()
+        detail = (
+            f"{err_type}: {err_msg}" if err_type and err_msg else (err_msg or err_type)
+        )
+    else:
+        detail = str(err or "").strip()
+    return code, detail
+
+
+def _request_twogis_items(
+    params: dict[str, str | int],
+) -> tuple[int, str, list[dict[str, Any]], int]:
+    """Выполнить GET-запрос к 2ГИС ``/3.0/items`` и разобрать ``meta`` и ``result``.
+
+    Returns:
+        tuple[int, str, list[dict[str, Any]], int]:
+            (код_ответа, текст_ошибки, items, total).
+    """
+    try:
+        resp = requests.get(
+            TWOGIS_ITEMS_URL,
+            params=params,
+            headers=dict(REQUEST_HEADERS),
+            timeout=DEFAULT_TIMEOUT,
+        )
+    except requests.RequestException as exc:
+        raise TwoGisSearchError(f"Сетевая ошибка 2ГИС Places API: {exc}") from exc
+
+    if resp.status_code != 200:
+        detail = resp.text[:300]
+        if resp.status_code in (400, 403, 404):
+            try:
+                err_data = resp.json()
+            except ValueError:
+                err_data = None
+            if isinstance(err_data, dict):
+                meta_code, meta_detail = _extract_meta_error(err_data)
+                return (
+                    meta_code if meta_code != 200 else resp.status_code,
+                    meta_detail or detail,
+                    [],
+                    0,
+                )
+            return resp.status_code, detail, [], 0
+        raise TwoGisSearchError(
+            f"2ГИС Places API вернул HTTP {resp.status_code}: {detail}"
+        )
+
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise TwoGisSearchError("2ГИС Places API вернул невалидный JSON.") from exc
+
+    code, detail = _extract_meta_error(data)
+    result = data.get("result") if isinstance(data, dict) else None
+    if not isinstance(result, dict):
+        return code, detail, [], 0
+
+    raw_items = result.get("items") or []
+    items = [item for item in raw_items if isinstance(item, dict)]
+    try:
+        total = int(result.get("total") or 0)
+    except (TypeError, ValueError):
+        total = len(items)
+    return code, detail, items, total
+
+
+def _resolve_city_id(city: str, *, api_key: str) -> str | None:
+    """Найти ``city_id`` в 2ГИС по названию города для точного геоограничения."""
+    clean = (city or "").strip()
+    if not clean:
+        return None
+    low = clean.lower()
+    if any(low.startswith(prefix) for prefix in _NON_CITY_PREFIXES):
+        return None
+
+    lookup_name = re.sub(r"^(?:г\.|город)\s+", "", clean, flags=re.IGNORECASE).strip()
+    cache_key = _norm_city_name(lookup_name)
+    if cache_key in _CITY_ID_CACHE:
+        return _CITY_ID_CACHE[cache_key]
+
+    code, detail, items, _ = _request_twogis_items(
+        {
+            "key": api_key,
+            "q": lookup_name,
+            "type": "adm_div.city",
+            "locale": "ru_RU",
+            "page_size": 5,
+        }
+    )
+    if code == 403:
+        raise TwoGisSearchError(
+            "2ГИС Places API вернул 403 (доступ запрещён): проверьте TWOGIS_API_KEY, "
+            "активность демо-ключа или подписки и лимиты в platform.2gis.ru. "
+            f"Ответ: {detail}"
+        )
+    if code != 200 or not items:
+        _CITY_ID_CACHE[cache_key] = None
+        return None
+
+    target_norm = _norm_city_name(lookup_name)
+    for item in items:
+        item_name = str(item.get("name") or "").strip()
+        if item_name and _norm_city_name(item_name) == target_norm:
+            city_id = str(item.get("id") or "").strip() or None
+            _CITY_ID_CACHE[cache_key] = city_id
+            return city_id
+
+    _CITY_ID_CACHE[cache_key] = None
+    return None
+
+
+def _format_twogis_schedule(schedule: Any) -> str:
+    """Преобразовать расписание 2ГИС ``schedule`` в читаемую строку на русском."""
+    if not isinstance(schedule, dict) or not schedule:
+        return ""
+    if schedule.get("is_24x7"):
+        return "круглосуточно"
+
+    day_entries: list[tuple[str, str]] = []
+    for api_day, ru_day in _WEEKDAY_ORDER:
+        day_obj = schedule.get(api_day)
+        if not isinstance(day_obj, dict):
+            continue
+        hours_list = day_obj.get("working_hours") or []
+        intervals: list[str] = []
+        for slot in hours_list:
+            if not isinstance(slot, dict):
+                continue
+            start = str(slot.get("from") or "").strip()
+            end = str(slot.get("to") or "").strip()
+            if start and end:
+                intervals.append(f"{start}–{end}")
+        if intervals:
+            day_entries.append((ru_day, ", ".join(intervals)))
+
+    if not day_entries:
+        comment = str(schedule.get("comment") or "").strip()
+        return comment[:255]
+
+    if len(day_entries) == 7 and len({hours for _, hours in day_entries}) == 1:
+        return f"ежедневно, {day_entries[0][1]}"[:255]
+
+    # Группируем идущие подряд дни с одинаковым графиком: Пн–Пт 07:00–23:00, Сб–Вс 08:00–22:00.
+    groups: list[tuple[str, str, str]] = []
+    for ru_day, hours in day_entries:
+        if groups and groups[-1][2] == hours:
+            start_day, _, prev_hours = groups[-1]
+            groups[-1] = (start_day, ru_day, prev_hours)
+        else:
+            groups.append((ru_day, ru_day, hours))
+
+    parts: list[str] = []
+    for start_day, end_day, hours in groups:
+        day_label = start_day if start_day == end_day else f"{start_day}–{end_day}"
+        parts.append(f"{day_label} {hours}")
+    return ", ".join(parts)[:255]
+
+
+def _extract_contacts(contact_groups: Any) -> tuple[str, str, str]:
+    """Извлечь ``(phone, website, whatsapp)`` из массива ``contact_groups`` 2ГИС."""
+    if not isinstance(contact_groups, list):
+        return "", "", ""
+
+    phone = ""
+    whatsapp = ""
+    primary_website = ""
+    fallback_website = ""
+
+    for group in contact_groups:
+        if not isinstance(group, dict):
+            continue
+        for contact in group.get("contacts") or []:
+            if not isinstance(contact, dict):
+                continue
+            ctype = str(contact.get("type") or "").strip().lower()
+            text = str(contact.get("text") or "").strip()
+            value = str(contact.get("value") or "").strip()
+            url = str(contact.get("url") or "").strip()
+
+            if ctype == "phone" and not phone:
+                phone = (text or value)[:50]
+            elif ctype == "whatsapp" and not whatsapp:
+                whatsapp = normalize_whatsapp_contact(value or url or text)
+            elif ctype == "website":
+                candidate_url = normalize_website_url(url or value or text)
+                if not candidate_url:
+                    continue
+                low_url = candidate_url.lower()
+                if any(host in low_url for host in _SOCIAL_HOSTS):
+                    if not fallback_website:
+                        fallback_website = candidate_url
+                elif not primary_website:
+                    primary_website = candidate_url
+
+    return phone, (primary_website or fallback_website), whatsapp
+
+
+def _extract_district(adm_div: Any) -> str:
+    """Извлечь название района города из ``adm_div`` 2ГИС."""
+    if not isinstance(adm_div, list):
+        return ""
+    fallback_area = ""
+    for entry in adm_div:
+        if not isinstance(entry, dict):
+            continue
+        etype = str(entry.get("type") or "").strip().lower()
+        name = str(entry.get("name") or "").strip()
+        if not name:
+            continue
+        if etype == "district":
+            return name[:100]
+        if etype == "district_area" and not fallback_area:
+            fallback_area = name[:100]
+    return fallback_area
+
+
+def _extract_coords(item: dict[str, Any]) -> tuple[float | None, float | None]:
+    """Извлечь ``(lat, lon)`` из ``point`` или ``geometry.centroid`` 2ГИС."""
+    point = item.get("point")
+    if isinstance(point, dict):
+        try:
+            lat = round(float(point["lat"]), 6)
+            lon = round(float(point["lon"]), 6)
+            return lat, lon
+        except (KeyError, TypeError, ValueError):
+            pass
+
+    geom = item.get("geometry")
+    if isinstance(geom, dict):
+        centroid = str(geom.get("centroid") or "")
+        match = _CENTROID_POINT_RE.search(centroid)
+        if match:
+            try:
+                lon = round(float(match.group(1)), 6)
+                lat = round(float(match.group(2)), 6)
+                return lat, lon
+            except ValueError:
+                pass
+
+    return None, None
+
+
+def _extract_clean_name(item: dict[str, Any], categories: list[str]) -> str:
+    """Вернуть чистое название клуба, убрав дублирующий суффикс категории из 2ГИС."""
+    raw_name = str(item.get("name") or "").strip()
+    name_ex = item.get("name_ex")
+    if isinstance(name_ex, dict):
+        primary = str(name_ex.get("primary") or "").strip()
+        extension = str(name_ex.get("extension") or "").strip()
+        if primary and extension and raw_name.startswith(f"{primary},"):
+            ext_low = extension.lower()
+            rubric_lows = {c.lower() for c in categories}
+            generic_ext = (
+                ext_low in rubric_lows
+                or "теннис" in ext_low
+                or "падел" in ext_low
+                or "спорт" in ext_low
+                or "клуб" in ext_low
+                or "корт" in ext_low
+            )
+            if generic_ext and len(primary) >= 2:
+                return primary
+    return raw_name
+
+
+def _parse_twogis_item(
+    item: dict[str, Any], *, default_city: str
+) -> DiscoveredOrg | None:
+    """Разобрать один элемент ``result.items[]`` ответа 2ГИС Places API 3.0."""
+    item_type = str(item.get("type") or "branch").strip().lower()
+    if item_type and item_type != "branch":
+        return None
+
+    categories = [
+        str(rubric.get("name") or "").strip()
+        for rubric in (item.get("rubrics") or [])
+        if isinstance(rubric, dict) and rubric.get("name")
+    ]
+    purpose_name = str(item.get("purpose_name") or "").strip()
+    if purpose_name and purpose_name not in categories:
+        categories.append(purpose_name)
+
+    name = _extract_clean_name(item, categories)
+    if not name:
+        return None
+
+    if not is_relevant_org(name, categories):
+        return None
+
+    full_address = str(
+        item.get("full_address_name") or item.get("full_name") or ""
+    ).strip()
+    address_name = str(item.get("address_name") or "").strip()
+    address = (
+        strip_city_prefix_from_address(address_name, default_city)
+        if address_name
+        else strip_city_prefix_from_address(full_address, default_city)
+    )
+    district = _extract_district(item.get("adm_div"))
+    lat, lon = _extract_coords(item)
+    phone, website, whatsapp = _extract_contacts(item.get("contact_groups"))
+    working_hours = _format_twogis_schedule(item.get("schedule"))
+
+    external_id = str(item.get("id") or "").strip()
+    if not external_id:
+        external_id = f"{name.lower()}|{address.lower()}"[:120]
+
+    raw: dict[str, Any] = {
+        "id": external_id,
+        "source": "2gis",
+        "categories": categories,
+        "full_address": full_address,
+        "district": district,
+    }
+    if external_id.isdigit():
+        raw["url_2gis"] = f"https://2gis.ru/firm/{external_id}"
+
+    return DiscoveredOrg(
+        external_id=external_id[:120],
+        name=name[:200],
+        city=default_city.strip()[:100],
+        address=address[:255],
+        full_address=full_address,
+        district=district[:100],
+        latitude=lat,
+        longitude=lon,
+        phone=phone,
+        whatsapp=whatsapp,
+        website=website,
+        working_hours=working_hours,
+        categories=categories,
+        raw=raw,
+        external_source="2gis",
+    )
+
+
+def search_organizations_twogis(
+    *,
+    city: str,
+    venue_sport: str = "tennis",
+    max_results: int = 30,
+    api_key: str | None = None,
+) -> list[DiscoveredOrg]:
+    """Найти теннисные/падел-клубы в городе через 2ГИС Places API (Catalog 3.0)."""
+    resolved_key = (api_key if api_key is not None else get_twogis_api_key()).strip()
+    if not resolved_key:
+        raise TwoGisSearchError(
+            "Не задан API-ключ 2ГИС Places API (переменная окружения TWOGIS_API_KEY). "
+            "Создайте бесплатный демо-ключ на 30 дней в личном кабинете platform.2gis.ru "
+            "и добавьте TWOGIS_API_KEY в переменные окружения, либо выберите источник «Яндекс Поиск»."
+        )
+
+    clean_city = (city or "").strip()
+    if not clean_city:
+        raise TwoGisSearchError("Укажите город для поиска.")
+
+    city_id = _resolve_city_id(clean_city, api_key=resolved_key)
+    queries = SPORT_QUERIES.get(venue_sport, SPORT_QUERIES["tennis"])
+    limit = max(1, min(int(max_results), 100))
+    max_pages = min(10, max(1, math.ceil(limit / TWOGIS_PAGE_SIZE) + 1))
+
+    seen_ids: set[str] = set()
+    found: list[DiscoveredOrg] = []
+
+    for query in queries:
+        if len(found) >= limit:
+            break
+
+        for page in range(1, max_pages + 1):
+            if len(found) >= limit:
+                break
+
+            params: dict[str, str | int] = {
+                "key": resolved_key,
+                "q": query if city_id else f"{query} {clean_city}",
+                "type": "branch",
+                "locale": "ru_RU",
+                "fields": _TWOGIS_FIELDS,
+                "page": page,
+                "page_size": TWOGIS_PAGE_SIZE,
+            }
+            if city_id:
+                params["city_id"] = city_id
+
+            code, detail, items, total = _request_twogis_items(params)
+            if code == 404:
+                # В 2ГИС meta.code=404 (itemNotFound) означает «ничего не найдено».
+                break
+            if code != 200:
+                # Демо-ключ 2ГИС ограничивает пагинацию 5 страницами (page <= 5).
+                # Если первые страницы уже получены, мягко завершаем текущий запрос.
+                if page > TWOGIS_DEMO_MAX_PAGE and code in (400, 403):
+                    logger.info(
+                        "2ГИС Places API: достигнут лимит страниц ({}) для запроса '{}': {}",
+                        page,
+                        query,
+                        detail,
+                    )
+                    break
+                if code == 403:
+                    raise TwoGisSearchError(
+                        "2ГИС Places API вернул 403 (доступ запрещён): проверьте "
+                        "TWOGIS_API_KEY, срок действия демо-ключа или подписки и лимиты "
+                        f"в platform.2gis.ru. Ответ: {detail}"
+                    )
+                raise TwoGisSearchError(
+                    f"2ГИС Places API вернул ошибку {code}: {detail}"
+                )
+
+            if not items:
+                break
+
+            for item in items:
+                if len(found) >= limit:
+                    break
+                org = _parse_twogis_item(item, default_city=clean_city)
+                if org is None:
+                    continue
+                if org.external_id in seen_ids:
+                    continue
+                seen_ids.add(org.external_id)
+                found.append(org)
+
+            if len(items) < TWOGIS_PAGE_SIZE or (
+                total > 0 and page * TWOGIS_PAGE_SIZE >= total
+            ):
+                break
+
+    logger.info(
+        "2ГИС Places API: город={} city_id={} спорт={} найдено={}",
+        clean_city,
+        city_id or "-",
+        venue_sport,
+        len(found),
+    )
+    return found

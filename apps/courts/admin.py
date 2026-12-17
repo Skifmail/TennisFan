@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.utils.html import format_html
 
 from .discovery.pipeline import (
+    get_default_discovery_provider,
     import_candidate_to_court,
     start_discovery_run_async,
 )
@@ -29,6 +30,7 @@ from .models import (
     CourtAvailabilitySlot,
     CourtDiscoveryCandidate,
     CourtDiscoveryCandidateStatus,
+    CourtDiscoveryProvider,
     CourtDiscoveryRun,
     CourtDiscoveryRunStatus,
     CourtPhoto,
@@ -815,9 +817,12 @@ def _normalize_city_from_catalog(raw_city: str) -> str:
 def _build_discovery_nav_context() -> dict[str, Any]:
     """Собрать сводку статусов API, запусков и кандидатов для шапки автопоиска кортов."""
     from apps.core.gigachat import GigaChatClient
+    from apps.courts.discovery.twogis_search import get_twogis_api_key
     from apps.courts.discovery.yandex_search import get_yandex_search_api_key
 
     gigachat_client = GigaChatClient()
+    twogis_configured = bool(get_twogis_api_key())
+    yandex_configured = bool(get_yandex_search_api_key())
     run_stats = CourtDiscoveryRun.objects.aggregate(
         total_runs=Count("id"),
         running_runs=Count(
@@ -860,7 +865,10 @@ def _build_discovery_nav_context() -> dict[str, Any]:
     ready_count = int(cand_stats["ready_count"] or 0)
     needs_review_count = int(cand_stats["needs_review_count"] or 0)
     return {
-        "yandex_configured": bool(get_yandex_search_api_key()),
+        "twogis_configured": twogis_configured,
+        "yandex_configured": yandex_configured,
+        "any_search_configured": twogis_configured or yandex_configured,
+        "default_provider": get_default_discovery_provider(),
         "gigachat_configured": gigachat_client.is_configured,
         "gigachat_model": gigachat_client.model,
         "total_runs": int(run_stats["total_runs"] or 0),
@@ -893,6 +901,7 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
     list_display = (
         "id",
         "city",
+        "provider_badge",
         "venue_sport",
         "status_badge",
         "progress_display",
@@ -902,7 +911,7 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
         "candidates_link",
         "created_at",
     )
-    list_filter = ("status", "venue_sport", "use_llm")
+    list_filter = ("status", "provider", "venue_sport", "use_llm")
     search_fields = ("city", "error_message")
     readonly_fields = (
         "status",
@@ -917,6 +926,7 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
     )
     fields = (
         "city",
+        "provider",
         "venue_sport",
         "max_results",
         "use_llm",
@@ -951,12 +961,22 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
         ctx = dict(extra_context or {})
         nav = _build_discovery_nav_context()
         ctx["discovery_nav"] = nav
+        ctx["twogis_configured"] = nav["twogis_configured"]
         ctx["yandex_configured"] = nav["yandex_configured"]
+        ctx["any_search_configured"] = nav["any_search_configured"]
         ctx["gigachat_configured"] = nav["gigachat_configured"]
         ctx["gigachat_model"] = nav["gigachat_model"]
+        ctx["provider_choices"] = CourtDiscoveryProvider.choices
+        ctx["default_provider"] = nav["default_provider"]
         ctx["sport_choices"] = VenueSport.choices
         ctx["has_running_runs"] = bool(nav["running_runs"])
         return super().changelist_view(request, extra_context=ctx)
+
+    def get_changeform_initial_data(self, request):
+        """Подставить активный источник поиска по умолчанию в стандартную форму добавления."""
+        initial = super().get_changeform_initial_data(request)
+        initial.setdefault("provider", get_default_discovery_provider())
+        return initial
 
     def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
         """Передать контекст CRM-навигации на страницу просмотра запуска."""
@@ -971,6 +991,12 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
                 reverse("admin:courts_courtdiscoveryrun_changelist")
             )
         city = _normalize_city_from_catalog(request.POST.get("city") or "")
+        raw_provider = (request.POST.get("provider") or "").strip()
+        provider = (
+            raw_provider
+            if raw_provider in CourtDiscoveryProvider.values
+            else get_default_discovery_provider()
+        )
         venue_sport = (request.POST.get("venue_sport") or "tennis").strip()
         use_llm = request.POST.get("use_llm") in ("on", "1", "true", "True")
         try:
@@ -986,6 +1012,7 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
 
         run = CourtDiscoveryRun.objects.create(
             city=city[:120],
+            provider=provider,
             venue_sport=venue_sport,
             max_results=max_results,
             use_llm=use_llm,
@@ -995,7 +1022,7 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
         start_discovery_run_async(run.pk)
         messages.success(
             request,
-            f"Автопоиск по городу «{run.city}» запущен в фоне (#{run.pk}). "
+            f"Автопоиск по городу «{run.city}» ({run.get_provider_display()}) запущен в фоне (#{run.pk}). "
             "Страница будет обновлять прогресс автоматически; по завершении откройте список кандидатов.",
         )
         return HttpResponseRedirect(
@@ -1013,8 +1040,23 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
             start_discovery_run_async(obj.pk)
             messages.success(
                 request,
-                f"Автопоиск по городу «{obj.city}» запущен в фоне (#{obj.pk}).",
+                f"Автопоиск по городу «{obj.city}» ({obj.get_provider_display()}) запущен в фоне (#{obj.pk}).",
             )
+
+    @admin.display(description="Источник", ordering="provider")
+    def provider_badge(self, obj: CourtDiscoveryRun) -> str:
+        """Компактный бейдж источника поиска (2ГИС / Яндекс Поиск)."""
+        labels = {
+            CourtDiscoveryProvider.TWOGIS: ("cd-pill cd-pill--green", "2ГИС"),
+            CourtDiscoveryProvider.YANDEX_SEARCH: (
+                "cd-pill cd-pill--blue",
+                "Яндекс Поиск",
+            ),
+        }
+        css_cls, label = labels.get(
+            obj.provider, ("cd-pill cd-pill--neutral", obj.get_provider_display())
+        )
+        return cast(str, format_html('<span class="{}">{}</span>', css_cls, label))
 
     @admin.display(description="Статус")
     def status_badge(self, obj: CourtDiscoveryRun) -> str:
@@ -1092,7 +1134,14 @@ class CourtDiscoveryCandidateAdmin(admin.ModelAdmin):
         "duplicate_link",
         "imported_link",
     )
-    list_filter = ("status", "run", "city", "venue_sport", "llm_used")
+    list_filter = (
+        "status",
+        "external_source",
+        "run",
+        "city",
+        "venue_sport",
+        "llm_used",
+    )
     search_fields = ("name", "city", "address", "website", "phone")
     raw_id_fields = ("duplicate_of", "imported_court", "run")
     readonly_fields = (
@@ -1119,6 +1168,7 @@ class CourtDiscoveryCandidateAdmin(admin.ModelAdmin):
             {
                 "fields": (
                     "run",
+                    "external_source",
                     "status",
                     "llm_used",
                     "duplicate_of",

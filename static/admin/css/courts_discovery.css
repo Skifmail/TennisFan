@@ -465,7 +465,7 @@
 /* Форма запуска автопоиска */
 .cd-launch-grid {
     display: grid;
-    grid-template-columns: minmax(250px, 2.2fr) minmax(160px, 1.1fr) 104px auto auto;
+    grid-template-columns: minmax(210px, 2fr) minmax(175px, 1.15fr) minmax(145px, 0.95fr) 92px auto auto;
     gap: 0.75rem;
     align-items: end;
 }
@@ -574,6 +574,27 @@
     color: var(--cd-fg);
     font-size: 0.83rem;
     font-weight: 600;
+}
+
+.cd-warn-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    padding: 0.7rem 0.95rem;
+    border-radius: 9px;
+    background: rgba(217, 119, 6, 0.11);
+    border: 1px solid rgba(217, 119, 6, 0.34);
+    color: var(--cd-fg);
+    font-size: 0.83rem;
+    line-height: 1.45;
+}
+
+.cd-warn-banner code {
+    font-size: 0.8rem;
+    font-weight: 700;
+    padding: 0.08rem 0.32rem;
+    border-radius: 4px;
+    background: rgba(127, 127, 127, 0.16);
 }
 
 .cd-live-dot {
@@ -737,13 +758,13 @@ body:is(.model-courtdiscoveryrun, .model-courtdiscoverycandidate) .city-autocomp
 }
 
 /* Адаптация под узкие экраны и мобильные */
-@media (max-width: 1180px) {
+@media (max-width: 1320px) {
     .cd-launch-grid {
-        grid-template-columns: minmax(220px, 1.8fr) minmax(150px, 1fr) 100px;
+        grid-template-columns: minmax(220px, 1.8fr) minmax(175px, 1.1fr) minmax(150px, 1fr);
     }
 
     .cd-toggle-chip {
-        grid-column: span 2;
+        grid-column: span 1;
         justify-content: flex-start;
     }
 

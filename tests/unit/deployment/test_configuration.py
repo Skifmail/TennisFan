@@ -118,9 +118,9 @@ def test_compose_when_social_login_enabled_should_pass_provider_environment() ->
 def test_compose_when_court_discovery_configured_should_pass_gigachat_and_yandex_env() -> (
     None
 ):
-    """Переменные GigaChat и Яндекс Поиска из Dokploy пробрасываются в оба compose-файла."""
+    """Переменные GigaChat, 2ГИС и Яндекс Поиска из Dokploy пробрасываются в оба compose-файла."""
     settings_source = (ROOT / "config/settings.py").read_text()
-    required_vars = {"YANDEX_SEARCH_API_KEY"} | set(
+    required_vars = {"YANDEX_SEARCH_API_KEY", "TWOGIS_API_KEY"} | set(
         re.findall(r'os\.environ\.get\("(GIGACHAT_[A-Z_]+)"', settings_source)
     )
     assert "GIGACHAT_API_KEY" in required_vars

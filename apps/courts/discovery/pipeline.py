@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 import threading
 from decimal import Decimal
-from typing import cast
 from urllib.parse import urlparse
 
 import requests
@@ -26,6 +25,7 @@ from apps.courts.models import (
     Court,
     CourtDiscoveryCandidate,
     CourtDiscoveryCandidateStatus,
+    CourtDiscoveryProvider,
     CourtDiscoveryRun,
     CourtDiscoveryRunStatus,
     CourtPhoto,
@@ -35,11 +35,15 @@ from apps.courts.schedule.providers.base import BROWSER_USER_AGENT
 from apps.courts.schedule.sync import sync_all_sources
 from config.validators import MAX_IMAGE_UPLOAD_BYTES
 
+from .base import DiscoveredOrg, OrgSearchError
 from .llm_enricher import enrich_court_with_gigachat
 from .scraper import scrape_club_website
+from .twogis_search import (
+    get_twogis_api_key,
+    search_organizations_twogis,
+)
 from .yandex_search import (
-    DiscoveredOrg,
-    YandexOrgSearchError,
+    get_yandex_search_api_key,
     search_organizations_yandex,
 )
 
@@ -129,20 +133,40 @@ def _resolve_region_and_geo_area(city: str) -> tuple[str, int | None]:
     return "", None
 
 
+def get_default_discovery_provider() -> str:
+    """Выбрать источник поиска по умолчанию с учётом настроенных API-ключей."""
+    if get_twogis_api_key():
+        return str(CourtDiscoveryProvider.TWOGIS)
+    if get_yandex_search_api_key():
+        return str(CourtDiscoveryProvider.YANDEX_SEARCH)
+    return str(CourtDiscoveryProvider.TWOGIS)
+
+
+def _search_organizations_for_run(run: CourtDiscoveryRun) -> list[DiscoveredOrg]:
+    """Запросить организации у провайдера, выбранного для данного запуска."""
+    if run.provider == CourtDiscoveryProvider.YANDEX_SEARCH:
+        return search_organizations_yandex(
+            city=run.city,
+            venue_sport=run.venue_sport,
+            max_results=run.max_results,
+        )
+    return search_organizations_twogis(
+        city=run.city,
+        venue_sport=run.venue_sport,
+        max_results=run.max_results,
+    )
+
+
 def execute_discovery_run(run_id: int) -> CourtDiscoveryRun:
     """Выполнить полный цикл автопоиска кортов для ``CourtDiscoveryRun``."""
-    run = cast(CourtDiscoveryRun, CourtDiscoveryRun.objects.get(pk=run_id))
+    run: CourtDiscoveryRun = CourtDiscoveryRun.objects.get(pk=run_id)
     run.status = CourtDiscoveryRunStatus.RUNNING
     run.error_message = ""
     run.save(update_fields=["status", "error_message"])
 
     try:
-        orgs = search_organizations_yandex(
-            city=run.city,
-            venue_sport=run.venue_sport,
-            max_results=run.max_results,
-        )
-    except YandexOrgSearchError as exc:
+        orgs = _search_organizations_for_run(run)
+    except OrgSearchError as exc:
         run.status = CourtDiscoveryRunStatus.FAILED
         run.error_message = str(exc)
         run.finished_at = timezone.now()
@@ -198,7 +222,7 @@ def execute_discovery_run(run_id: int) -> CourtDiscoveryRun:
 
             candidate = CourtDiscoveryCandidate(
                 run=run,
-                external_source="yandex_search",
+                external_source=org.external_source or run.provider,
                 external_id=org.external_id,
                 name=org.name,
                 venue_sport=(
@@ -208,7 +232,10 @@ def execute_discovery_run(run_id: int) -> CourtDiscoveryRun:
                 ),
                 city=org.city,
                 address=org.address,
-                district=enriched.district if enriched else "",
+                district=(
+                    (enriched.district if enriched and enriched.district else "")
+                    or org.district
+                )[:100],
                 region=region,
                 geo_area_id=geo_area_id,
                 description=enriched.description if enriched else "",
@@ -233,7 +260,10 @@ def execute_discovery_run(run_id: int) -> CourtDiscoveryRun:
                 working_hours=(
                     org.working_hours or (enriched.working_hours if enriched else "")
                 ),
-                whatsapp=scrape.whatsapp if scrape else "",
+                whatsapp=(
+                    (scrape.whatsapp if scrape and scrape.whatsapp else "")
+                    or org.whatsapp
+                )[:20],
                 website=org.website,
                 latitude=(
                     Decimal(str(org.latitude)) if org.latitude is not None else None

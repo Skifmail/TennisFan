@@ -676,6 +676,13 @@ class CourtAvailabilitySlot(models.Model):
         return f"{hours:02d}:{minutes:02d}"
 
 
+class CourtDiscoveryProvider(models.TextChoices):
+    """Источник поиска организаций для автопоиска кортов."""
+
+    TWOGIS = "2gis", "2ГИС (Places API)"
+    YANDEX_SEARCH = "yandex_search", "Яндекс Поиск по организациям"
+
+
 class CourtDiscoveryRunStatus(models.TextChoices):
     """Статус запуска автоматического поиска кортов."""
 
@@ -689,6 +696,13 @@ class CourtDiscoveryRun(models.Model):
     """Запуск автоматического поиска кортов и клубов по городу."""
 
     city = models.CharField("Город поиска", max_length=120, db_index=True)
+    provider = models.CharField(
+        "Источник поиска",
+        max_length=32,
+        choices=CourtDiscoveryProvider.choices,
+        default=CourtDiscoveryProvider.TWOGIS,
+        db_index=True,
+    )
     venue_sport = models.CharField(
         "Вид спорта",
         max_length=20,
@@ -767,7 +781,10 @@ class CourtDiscoveryCandidate(models.Model):
         db_index=True,
     )
     external_source = models.CharField(
-        "Источник", max_length=32, default="yandex_search"
+        "Источник",
+        max_length=32,
+        choices=CourtDiscoveryProvider.choices,
+        default=CourtDiscoveryProvider.TWOGIS,
     )
     external_id = models.CharField(
         "Внешний ID", max_length=120, blank=True, default="", db_index=True

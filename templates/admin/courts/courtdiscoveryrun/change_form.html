@@ -15,6 +15,7 @@
         <div class="cd-hero-main">
             <div class="cd-hero-title-row">
                 <h2 class="cd-hero-name">Запуск #{{ original.pk }} — {{ original.city }}</h2>
+                <span class="cd-pill cd-pill--neutral">{{ original.get_provider_display }}</span>
                 <span class="cd-pill cd-pill--neutral">{{ original.get_venue_sport_display }}</span>
                 {% if original.status == 'completed' %}
                     <span class="cd-pill cd-pill--green">{{ original.get_status_display }}</span>

@@ -104,6 +104,19 @@ SESSION_SAVE_EVERY_REQUEST = (
 DATA_UPLOAD_MAX_MEMORY_SIZE = 40 * 1024 * 1024  # 40 MB
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # 10 MB
 
+# ------------------------------------------------------------------------------
+# SUPPORT ANTISPAM
+# ------------------------------------------------------------------------------
+
+# Yandex SmartCaptcha для гостевой формы поддержки. Пока не заданы оба ключа,
+# капча выключена и работают только honeypot и ограничение частоты отправок.
+YANDEX_SMARTCAPTCHA_SITE_KEY = os.environ.get(
+    "YANDEX_SMARTCAPTCHA_SITE_KEY", ""
+).strip()
+YANDEX_SMARTCAPTCHA_SECRET_KEY = os.environ.get(
+    "YANDEX_SMARTCAPTCHA_SECRET_KEY", ""
+).strip()
+
 # Защита от перебора паролей (админка и вход на сайт)
 AXES_FAILURE_LIMIT = 5
 AXES_COOLOFF_TIME = timedelta(minutes=5)  # время блокировки после превышения попыток
@@ -230,6 +243,7 @@ TEMPLATES = [
                 "apps.users.context_processors.user_is_coach",
                 "apps.navigation.context_processors.nav_menu_items",
                 "apps.core.context_processors.telegram_community_url",
+                "apps.core.context_processors.support_captcha",
                 "apps.core.context_processors.footer_social_links",
                 "apps.core.context_processors.search_engine_verification",
                 "apps.core.context_processors.site_meta",
@@ -623,36 +637,19 @@ CRONTAB_COMMAND_PREFIX = f"{sys.executable} {BASE_DIR / 'cron-run-wrapper.py'}"
 CRONTAB_COMMAND_SUFFIX = ">> /proc/1/fd/1 2>> /proc/1/fd/2"
 
 CRONJOBS = [
-    # Ежеминутные задачи (process_camp_reservations, process_notifications,
-    # process_chat_invitations) работают в постоянном процессе
-    # ``run_minute_cron_tasks --loop`` из cron-entrypoint.sh без ежеминутного
-    # холодного старта Django.
+    # Частые периодические задачи (интервал 1, 5, 10, 15 и 30 минут:
+    # process_camp_reservations, process_notifications, process_chat_invitations,
+    # process_junior_league, notification_queue_status,
+    # generate_brackets_past_deadlines, process_tournament_postpayment_window,
+    # auto_accept_stale_proposals, process_sparring_responses,
+    # sync_court_schedules, sync_private_chat_access) работают в одном прогретом
+    # процессе ``run_minute_cron_tasks --loop`` из cron-entrypoint.sh, чтобы не
+    # создавать десятки холодных стартов Python/Django и пиков CPU 100% в час.
     ("15 * * * *", "django.core.management.call_command", ["send_camp_reminders"]),
     (
         "20 * * * *",
         "django.core.management.call_command",
         ["send_tournament_callback_reminders"],
-    ),
-    # Частые задачи разнесены по разным минутам, чтобы не совпадать в :00/:15/:30/:45.
-    (
-        "1-59/5 * * * *",
-        "django.core.management.call_command",
-        ["process_junior_league"],
-    ),
-    (
-        "2-59/5 * * * *",
-        "django.core.management.call_command",
-        ["notification_queue_status"],
-    ),
-    (
-        "3-59/10 * * * *",
-        "django.core.management.call_command",
-        ["generate_brackets_past_deadlines"],
-    ),
-    (
-        "4-59/10 * * * *",
-        "django.core.management.call_command",
-        ["process_tournament_postpayment_window"],
     ),
     (
         "0 */6 * * *",
@@ -669,22 +666,12 @@ CRONJOBS = [
         "django.core.management.call_command",
         ["round_robin_process_overdue_matches"],
     ),
-    (
-        "7-59/15 * * * *",
-        "django.core.management.call_command",
-        ["auto_accept_stale_proposals"],
-    ),
     ("0 3 1 5,10 *", "django.core.management.call_command", ["reset_season_points"]),
     ("0 9 * * *", "django.core.management.call_command", ["send_deadline_reminders"]),
     (
         "5 9 * * *",
         "django.core.management.call_command",
         ["send_sparring_result_reminders"],
-    ),
-    (
-        "8-59/15 * * * *",
-        "django.core.management.call_command",
-        ["process_sparring_responses"],
     ),
     (
         "30 9 * * *",
@@ -695,11 +682,6 @@ CRONJOBS = [
         "0 8 * * *",
         "django.core.management.call_command",
         ["send_tournament_start_reminders"],
-    ),
-    (
-        "12,42 * * * *",
-        "django.core.management.call_command",
-        ["sync_private_chat_access"],
     ),
     ("0 3 1 * *", "django.core.management.call_command", ["monthly_rating_publish"]),
     (
@@ -757,11 +739,6 @@ CRONJOBS = [
         "40 3 * * *",
         "django.core.management.call_command",
         ["cleanup_notification_history"],
-    ),
-    (
-        "9-59/15 * * * *",
-        "django.core.management.call_command",
-        ["sync_court_schedules"],
     ),
 ]
 

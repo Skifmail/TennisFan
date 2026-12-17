@@ -33,9 +33,14 @@ class MinuteCronTasksTestCase(SimpleTestCase):
             if name == "process_notifications":
                 raise RuntimeError("boom")
 
-        with patch(
-            "apps.core.management.commands.run_minute_cron_tasks.call_command",
-            side_effect=fake_call_command,
+        with (
+            patch(
+                "apps.core.management.commands.run_minute_cron_tasks.close_old_connections"
+            ),
+            patch(
+                "apps.core.management.commands.run_minute_cron_tasks.call_command",
+                side_effect=fake_call_command,
+            ),
         ):
             call_command("run_minute_cron_tasks")
 
@@ -120,10 +125,32 @@ class FreeSubscriptionMiddlewareCacheTestCase(TestCase):
 
 
 class DokployComposeS3CustomDomainTestCase(SimpleTestCase):
-    """Dokploy compose пробрасывает S3_CUSTOM_DOMAIN для раздачи медиа через CDN/HTTP2."""
+    """Dokploy compose пробрасывает S3_CUSTOM_DOMAIN и не дергает healthcheck каждые 20с."""
 
     def test_s3_custom_domain_present_in_dokploy_compose(self) -> None:
         compose = (Path(settings.BASE_DIR) / "docker-compose.dokploy.yml").read_text(
             encoding="utf-8"
         )
         self.assertIn("S3_CUSTOM_DOMAIN:", compose)
+        self.assertNotIn("interval: 20s", compose)
+
+    def test_home_public_cache_caches_when_not_testing(self) -> None:
+        from django.test import override_settings
+
+        from apps.core.views import _home_public_cache
+
+        cache.clear()
+        calls = 0
+
+        def builder() -> list[int]:
+            nonlocal calls
+            calls += 1
+            return [1, 2, 3]
+
+        with override_settings(TESTING=False):
+            first = _home_public_cache("test_home_block:v1", builder, timeout=60)
+            second = _home_public_cache("test_home_block:v1", builder, timeout=60)
+
+        self.assertEqual(first, [1, 2, 3])
+        self.assertEqual(second, [1, 2, 3])
+        self.assertEqual(calls, 1)

@@ -22427,6 +22427,7 @@ html.export-loader-open {
     flex-wrap: wrap;
     gap: 0.4rem;
     min-width: 0;
+    margin-bottom: 0.25rem;
 }
 
 .court-card__chip {
@@ -22768,11 +22769,15 @@ html.export-loader-open {
     display: flex;
     flex-direction: column;
     gap: 0.45rem;
-    margin-top: 0.25rem;
+    margin-top: auto;
     padding: 0.6rem 0.7rem;
     background: rgb(1 43 28 / 0.72);
     border: 1px solid rgb(53 196 124 / 0.25);
     border-radius: var(--radius-md);
+}
+
+.courts-catalog .court-card__schedule + .court-card__footer {
+    margin-top: 0;
 }
 
 .court-card__schedule-head {

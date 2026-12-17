@@ -430,6 +430,9 @@
     flex-direction: column;
     gap: 0.35rem;
     min-width: 0;
+}
+
+.cd-hero--row .cd-hero-main {
     flex: 1 1 24rem;
 }
 

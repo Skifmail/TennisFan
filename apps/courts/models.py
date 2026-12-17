@@ -674,3 +674,373 @@ class CourtAvailabilitySlot(models.Model):
         end_total = int(self.start_minute) + int(self.duration_minutes)
         hours, minutes = divmod(end_total, 60)
         return f"{hours:02d}:{minutes:02d}"
+
+
+class CourtDiscoveryRunStatus(models.TextChoices):
+    """Статус запуска автоматического поиска кортов."""
+
+    PENDING = "pending", "В очереди"
+    RUNNING = "running", "Выполняется"
+    COMPLETED = "completed", "Завершён"
+    FAILED = "failed", "Ошибка"
+
+
+class CourtDiscoveryRun(models.Model):
+    """Запуск автоматического поиска кортов и клубов по городу."""
+
+    city = models.CharField("Город поиска", max_length=120, db_index=True)
+    venue_sport = models.CharField(
+        "Вид спорта",
+        max_length=20,
+        choices=VenueSport.choices,
+        default=VenueSport.TENNIS,
+    )
+    max_results = models.PositiveSmallIntegerField(
+        "Лимит организаций",
+        default=30,
+        help_text="Сколько организаций максимум обработать за один запуск (от 5 до 100).",
+    )
+    use_llm = models.BooleanField(
+        "Использовать GigaChat",
+        default=True,
+        help_text="Составлять описание и извлекать характеристики/цены/услуги с сайта через GigaChat.",
+    )
+    status = models.CharField(
+        "Статус",
+        max_length=20,
+        choices=CourtDiscoveryRunStatus.choices,
+        default=CourtDiscoveryRunStatus.PENDING,
+        db_index=True,
+    )
+    total_found = models.PositiveIntegerField("Найдено в источнике", default=0)
+    processed_count = models.PositiveIntegerField("Обработано", default=0)
+    created_count = models.PositiveIntegerField("Создано кандидатов", default=0)
+    duplicate_count = models.PositiveIntegerField("Совпадений с базой", default=0)
+    error_message = models.TextField("Ошибка", blank=True, default="")
+    started_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="court_discovery_runs",
+        verbose_name="Запустил",
+    )
+    created_at = models.DateTimeField("Запущен", auto_now_add=True)
+    finished_at = models.DateTimeField("Завершён", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Автопоиск кортов"
+        verbose_name_plural = "Автопоиск кортов"
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return (
+            f"Поиск «{self.city}» ({self.get_venue_sport_display()}) — "
+            f"{self.get_status_display()}"
+        )
+
+
+class CourtDiscoveryCandidateStatus(models.TextChoices):
+    """Статус кандидата на добавление корта."""
+
+    READY = "ready", "Готов к добавлению"
+    NEEDS_REVIEW = "needs_review", "Требует проверки"
+    DUPLICATE = "duplicate", "Уже есть на сайте"
+    IMPORTED = "imported", "Добавлен на сайт"
+    REJECTED = "rejected", "Отклонён"
+
+
+class CourtDiscoveryCandidate(models.Model):
+    """Найденный автопоиском корт/клуб до публикации в основной каталог."""
+
+    run = models.ForeignKey(
+        CourtDiscoveryRun,
+        on_delete=models.CASCADE,
+        related_name="candidates",
+        verbose_name="Запуск поиска",
+    )
+    status = models.CharField(
+        "Статус",
+        max_length=20,
+        choices=CourtDiscoveryCandidateStatus.choices,
+        default=CourtDiscoveryCandidateStatus.NEEDS_REVIEW,
+        db_index=True,
+    )
+    external_source = models.CharField(
+        "Источник", max_length=32, default="yandex_search"
+    )
+    external_id = models.CharField(
+        "Внешний ID", max_length=120, blank=True, default="", db_index=True
+    )
+
+    name = models.CharField("Название", max_length=200)
+    venue_sport = models.CharField(
+        "Вид спорта площадки",
+        max_length=20,
+        choices=VenueSport.choices,
+        default=VenueSport.TENNIS,
+        blank=True,
+    )
+    has_glass_walls = models.BooleanField("Стеклянные стены", default=False)
+    padel_surfaces = models.JSONField("Покрытие падел-корта", default=list, blank=True)
+    city = models.CharField("Населённый пункт", max_length=100)
+    address = models.CharField("Адрес", max_length=255, blank=True, default="")
+    district = models.CharField("Район", max_length=100, blank=True, default="")
+    region = models.CharField(
+        "Регион",
+        max_length=32,
+        choices=GeoRegion.choices,
+        blank=True,
+        default="",
+    )
+    geo_area = models.ForeignKey(
+        "core.GeoArea",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="discovery_candidates",
+        verbose_name="Район / город",
+    )
+    description = models.TextField("Описание", blank=True, default="")
+
+    indoor_surfaces = models.JSONField(
+        "Покрытие крытых кортов", default=list, blank=True
+    )
+    outdoor_surfaces = models.JSONField(
+        "Покрытие открытых кортов", default=list, blank=True
+    )
+    courts_count = models.PositiveSmallIntegerField("Количество кортов", default=1)
+    has_lighting = models.BooleanField("Освещение", default=True)
+    is_indoor = models.BooleanField("Крытый", default=False)
+    is_outdoor = models.BooleanField("Открытый", default=False)
+
+    racket_rental = models.BooleanField("Прокат инвентаря", default=False)
+    has_parking = models.BooleanField("Автомобильная парковка", default=False)
+    racket_stringing = models.BooleanField("Перетяжка ракеток", default=False)
+    has_training = models.BooleanField("Тренировки", default=False)
+    sells_balls = models.BooleanField("Теннисные мячи в продаже", default=False)
+    sells_water = models.BooleanField("Вода в продаже", default=False)
+    multiple_payment_methods = models.BooleanField(
+        "Возможность оплаты разными способами", default=False
+    )
+
+    phone = models.CharField("Телефон", max_length=50, blank=True, default="")
+    working_hours = models.CharField(
+        "Время работы", max_length=255, blank=True, default=""
+    )
+    whatsapp = models.CharField("WhatsApp", max_length=20, blank=True, default="")
+    website = models.URLField("Сайт", max_length=500, blank=True, default="")
+
+    latitude = models.DecimalField(
+        "Широта", max_digits=9, decimal_places=6, null=True, blank=True
+    )
+    longitude = models.DecimalField(
+        "Долгота", max_digits=9, decimal_places=6, null=True, blank=True
+    )
+    price_per_hour = models.DecimalField(
+        "Цена/час", max_digits=8, decimal_places=2, null=True, blank=True
+    )
+    rental_price_min = models.DecimalField(
+        "Цена аренды от (₽/час)",
+        max_digits=8,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    rental_price_max = models.DecimalField(
+        "Цена аренды до (₽/час)",
+        max_digits=8,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+
+    photo_candidates = models.JSONField(
+        "Найденные фото (URL)",
+        default=list,
+        blank=True,
+        help_text="Список фото, найденных на сайте клуба (до 5 выбранных будут загружены при импорте).",
+    )
+    detected_schedule_sources = models.JSONField(
+        "Найденные виджеты расписания",
+        default=list,
+        blank=True,
+    )
+    missing_fields = models.JSONField(
+        "Незаполненные поля",
+        default=list,
+        blank=True,
+    )
+    review_notes = models.JSONField(
+        "Что проверить вручную",
+        default=list,
+        blank=True,
+    )
+    llm_used = models.BooleanField("Обработано GigaChat", default=False)
+    raw_source_data = models.JSONField(
+        "Сырые данные источника",
+        default=dict,
+        blank=True,
+    )
+
+    duplicate_of = models.ForeignKey(
+        Court,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="discovery_duplicates",
+        verbose_name="Возможный дубль корта",
+    )
+    imported_court = models.ForeignKey(
+        Court,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="discovery_imports",
+        verbose_name="Добавленный корт",
+    )
+    created_at = models.DateTimeField("Найден", auto_now_add=True)
+    updated_at = models.DateTimeField("Обновлён", auto_now=True)
+
+    class Meta:
+        verbose_name = "Кандидат автопоиска"
+        verbose_name_plural = "Кандидаты автопоиска"
+        ordering = ["-created_at", "name"]
+        indexes = [
+            models.Index(
+                fields=["run", "status"],
+                name="court_disc_run_status_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.city}) — {self.get_status_display()}"
+
+    def selected_photo_urls(self) -> list[str]:
+        """Вернуть выбранные URL фотографий (главное фото идёт первым)."""
+        items = [
+            item
+            for item in (self.photo_candidates or [])
+            if isinstance(item, dict) and item.get("url") and item.get("selected", True)
+        ]
+        items.sort(key=lambda item: (0 if item.get("is_main") else 1))
+        return [str(item["url"]) for item in items[:5]]
+
+    def supported_schedule_sources(self) -> list[dict]:
+        """Вернуть только поддерживаемые виджеты онлайн-расписания."""
+        return [
+            item
+            for item in (self.detected_schedule_sources or [])
+            if isinstance(item, dict) and item.get("supported")
+        ]
+
+    def compute_completeness(self) -> tuple[int, int, list[str], list[str]]:
+        """Посчитать заполненность карточки, список пустых полей и замечаний.
+
+        Returns:
+            tuple[int, int, list[str], list[str]]:
+                (заполнено, всего_проверок, missing_fields, notes).
+        """
+        checks: list[tuple[str, str, bool]] = [
+            ("address", "Точный адрес", bool((self.address or "").strip())),
+            (
+                "coords",
+                "Координаты",
+                self.latitude is not None and self.longitude is not None,
+            ),
+            ("phone", "Телефон", bool((self.phone or "").strip())),
+            ("website", "Сайт", bool((self.website or "").strip())),
+            ("working_hours", "Время работы", bool((self.working_hours or "").strip())),
+            ("description", "Описание", len((self.description or "").strip()) >= 30),
+            (
+                "indoor_outdoor",
+                "Тип площадки (крытый/открытый)",
+                bool(self.is_indoor or self.is_outdoor),
+            ),
+            (
+                "surfaces",
+                "Покрытие",
+                bool(
+                    self.indoor_surfaces or self.outdoor_surfaces or self.padel_surfaces
+                ),
+            ),
+            (
+                "price",
+                "Цена аренды",
+                any(
+                    v is not None
+                    for v in (
+                        self.price_per_hour,
+                        self.rental_price_min,
+                        self.rental_price_max,
+                    )
+                ),
+            ),
+            ("photos", "Фотографии", bool(self.selected_photo_urls())),
+        ]
+        filled = sum(1 for _, _, ok in checks if ok)
+        missing = [label for _, label, ok in checks if not ok]
+
+        notes: list[str] = []
+        if self.duplicate_of_id:
+            notes.append("Найден похожий корт в базе — проверьте, не дубль ли это.")
+        supported_sources = self.supported_schedule_sources()
+        if len(supported_sources) > 1:
+            notes.append(
+                f"На сайте найдено {len(supported_sources)} виджетов расписания — "
+                "возможен сетевой клуб с несколькими филиалами, проверьте источники после импорта."
+            )
+        if not self.selected_photo_urls():
+            notes.append("Фото не найдены — добавьте вручную после импорта.")
+        if not (self.is_indoor or self.is_outdoor):
+            notes.append("Не удалось определить, крытый корт или открытый.")
+        if not (self.indoor_surfaces or self.outdoor_surfaces or self.padel_surfaces):
+            notes.append("Не удалось определить тип покрытия.")
+        if all(
+            v is None
+            for v in (
+                self.price_per_hour,
+                self.rental_price_min,
+                self.rental_price_max,
+            )
+        ):
+            notes.append("Цена аренды не найдена на сайте.")
+        if not self.llm_used and (self.website or "").strip():
+            notes.append(
+                "GigaChat не применялся — проверьте описание и характеристики вручную."
+            )
+
+        return filled, len(checks), missing, notes
+
+    def refresh_review_state(self, *, extra_notes: list[str] | None = None) -> None:
+        """Обновить missing_fields, review_notes и статус (если не imported/rejected)."""
+        self.indoor_surfaces = normalize_surface_codes(self.indoor_surfaces)
+        self.outdoor_surfaces = normalize_surface_codes(self.outdoor_surfaces)
+        self.padel_surfaces = normalize_padel_surface_codes(self.padel_surfaces)
+        _, _, missing, notes = self.compute_completeness()
+        if extra_notes:
+            for note in extra_notes:
+                cleaned = (note or "").strip()
+                if cleaned and cleaned not in notes:
+                    notes.append(cleaned)
+        self.missing_fields = missing
+        self.review_notes = notes
+
+        if self.status in (
+            CourtDiscoveryCandidateStatus.IMPORTED,
+            CourtDiscoveryCandidateStatus.REJECTED,
+        ):
+            return
+        if self.duplicate_of_id:
+            self.status = CourtDiscoveryCandidateStatus.DUPLICATE
+        elif (
+            (self.address or "").strip()
+            and self.latitude is not None
+            and self.longitude is not None
+            and (self.description or "").strip()
+            and (self.is_indoor or self.is_outdoor)
+            and bool(self.selected_photo_urls())
+        ):
+            self.status = CourtDiscoveryCandidateStatus.READY
+        else:
+            self.status = CourtDiscoveryCandidateStatus.NEEDS_REVIEW

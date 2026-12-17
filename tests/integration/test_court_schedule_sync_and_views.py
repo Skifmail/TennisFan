@@ -573,14 +573,11 @@ class CourtScheduleConfigAndAdminTestCase(TestCase):
     """Проверка регистрации cron-задачи, настроек и Django Admin."""
 
     def test_cronjob_and_freshness_setting_registered(self) -> None:
-        self.assertIn(
-            (
-                "9-59/15 * * * *",
-                "django.core.management.call_command",
-                ["sync_court_schedules"],
-            ),
-            django_settings.CRONJOBS,
+        from apps.core.management.commands.run_minute_cron_tasks import (
+            PERIODIC_CRON_SCHEDULE,
         )
+
+        self.assertIn((15, "sync_court_schedules"), PERIODIC_CRON_SCHEDULE)
         self.assertIn(
             (
                 "20 3 * * *",

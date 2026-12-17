@@ -11,7 +11,11 @@ from django.core.management import call_command
 from django.http import HttpResponse
 from django.test import RequestFactory, SimpleTestCase, TestCase
 
-from apps.core.management.commands.run_minute_cron_tasks import MINUTE_CRON_COMMANDS
+from apps.core.management.commands.run_minute_cron_tasks import (
+    MINUTE_CRON_COMMANDS,
+    commands_due_for_tick,
+    run_periodic_tick,
+)
 from apps.subscriptions.middleware import FreeSubscriptionMiddleware
 from apps.subscriptions.models import SubscriptionTier
 from apps.users.context_processors import (
@@ -45,6 +49,31 @@ class MinuteCronTasksTestCase(SimpleTestCase):
             call_command("run_minute_cron_tasks")
 
         self.assertEqual(tuple(called), MINUTE_CRON_COMMANDS)
+
+    def test_periodic_schedule_dispatches_by_interval_without_cold_cron(self) -> None:
+        self.assertEqual(commands_due_for_tick(1), MINUTE_CRON_COMMANDS)
+        self.assertIn("process_junior_league", commands_due_for_tick(5))
+        self.assertNotIn("generate_brackets_past_deadlines", commands_due_for_tick(5))
+        self.assertIn("generate_brackets_past_deadlines", commands_due_for_tick(10))
+        self.assertIn("sync_court_schedules", commands_due_for_tick(15))
+        self.assertNotIn("sync_private_chat_access", commands_due_for_tick(15))
+        self.assertIn("sync_private_chat_access", commands_due_for_tick(30))
+
+        called: list[str] = []
+        with (
+            patch(
+                "apps.core.management.commands.run_minute_cron_tasks.close_old_connections"
+            ),
+            patch(
+                "apps.core.management.commands.run_minute_cron_tasks.call_command",
+                side_effect=lambda name, *a, **kw: called.append(name),
+            ),
+        ):
+            run_periodic_tick(5)
+
+        self.assertIn("process_notifications", called)
+        self.assertIn("process_junior_league", called)
+        self.assertNotIn("sync_court_schedules", called)
 
 
 class NavEventCountersCacheTestCase(TestCase):

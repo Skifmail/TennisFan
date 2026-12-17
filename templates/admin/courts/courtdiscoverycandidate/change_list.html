@@ -1,0 +1,37 @@
+{% extends "admin/change_list.html" %}
+{% load static %}
+
+{% block content_title %}{% endblock %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/courts_discovery.css' %}">
+{% endblock %}
+
+{% block content %}
+{% include "admin/courts/_discovery_nav.html" with active_tab="candidates" %}
+
+<div class="cd-summary-strip">
+    <div class="cd-summary-metrics">
+        <span>Всего: <strong>{{ discovery_nav.total_candidates }}</strong></span>
+        <span>Готовы: <strong>{{ discovery_nav.ready_count }}</strong></span>
+        <span>Нужна проверка: <strong>{{ discovery_nav.needs_review_count }}</strong></span>
+        <span>Дубли: <strong>{{ discovery_nav.duplicate_count }}</strong></span>
+        <span>Добавлены: <strong>{{ discovery_nav.imported_count }}</strong></span>
+    </div>
+    <div class="cd-chip-row">
+        <a href="{% url 'admin:courts_courtdiscoverycandidate_changelist' %}"
+           class="cd-btn cd-btn--sm{% if not current_status_filter %} is-selected{% endif %}">Все</a>
+        <a href="{% url 'admin:courts_courtdiscoverycandidate_changelist' %}?status__exact=ready"
+           class="cd-btn cd-btn--sm{% if current_status_filter == 'ready' %} is-selected{% endif %}">Готовы</a>
+        <a href="{% url 'admin:courts_courtdiscoverycandidate_changelist' %}?status__exact=needs_review"
+           class="cd-btn cd-btn--sm{% if current_status_filter == 'needs_review' %} is-selected{% endif %}">Нужна проверка</a>
+        <a href="{% url 'admin:courts_courtdiscoverycandidate_changelist' %}?status__exact=duplicate"
+           class="cd-btn cd-btn--sm{% if current_status_filter == 'duplicate' %} is-selected{% endif %}">Дубли</a>
+        <a href="{% url 'admin:courts_courtdiscoverycandidate_changelist' %}?status__exact=imported"
+           class="cd-btn cd-btn--sm{% if current_status_filter == 'imported' %} is-selected{% endif %}">Добавлены</a>
+    </div>
+</div>
+
+{{ block.super }}
+{% endblock %}

@@ -1,0 +1,65 @@
+{% extends "admin/change_form.html" %}
+{% load static %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/courts_discovery.css' %}">
+{% endblock %}
+
+{% block content %}
+{% include "admin/courts/_discovery_nav.html" with active_tab="candidates" %}
+
+{% if original %}
+<div class="cd-shell">
+    <header class="cd-hero cd-hero--row">
+        <div class="cd-hero-main">
+            <div class="cd-hero-title-row">
+                <h2 class="cd-hero-name">{{ original.name }}</h2>
+                {% if original.city %}
+                    <span class="cd-pill cd-pill--neutral">{{ original.city }}</span>
+                {% endif %}
+                {% if original.status == 'ready' %}
+                    <span class="cd-pill cd-pill--green">{{ original.get_status_display }}</span>
+                {% elif original.status == 'needs_review' %}
+                    <span class="cd-pill cd-pill--amber">{{ original.get_status_display }}</span>
+                {% elif original.status == 'duplicate' %}
+                    <span class="cd-pill cd-pill--purple">{{ original.get_status_display }}</span>
+                {% elif original.status == 'imported' %}
+                    <span class="cd-pill cd-pill--blue">{{ original.get_status_display }}</span>
+                {% else %}
+                    <span class="cd-pill cd-pill--neutral">{{ original.get_status_display }}</span>
+                {% endif %}
+                {% if original.llm_used %}
+                    <span class="cd-pill cd-pill--green">GigaChat ✓</span>
+                {% endif %}
+            </div>
+            {% if original.address %}
+                <p class="cd-hero-subtitle">{{ original.address }}</p>
+            {% endif %}
+        </div>
+        <div class="cd-actions-row">
+            {% if original.website %}
+                <a href="{{ original.website }}" target="_blank" rel="noopener noreferrer" class="cd-btn cd-btn--sm">
+                    Сайт клуба ↗
+                </a>
+            {% endif %}
+            {% if original.duplicate_of_id %}
+                <a href="{% url 'admin:courts_court_change' original.duplicate_of_id %}" target="_blank" class="cd-btn cd-btn--sm">
+                    Дубль в базе
+                </a>
+            {% endif %}
+            {% if original.imported_court_id %}
+                <a href="{% url 'admin:courts_court_change' original.imported_court_id %}" target="_blank" class="cd-btn cd-btn--sm cd-btn--primary">
+                    Открыть корт на сайте
+                </a>
+            {% endif %}
+            <a href="{% url 'admin:courts_courtdiscoverycandidate_changelist' %}" class="cd-btn cd-btn--sm">
+                ← К кандидатам
+            </a>
+        </div>
+    </header>
+</div>
+{% endif %}
+
+{{ block.super }}
+{% endblock %}

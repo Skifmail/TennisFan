@@ -385,17 +385,34 @@ class CourtDiscoveryAdminTestCase(TestCase):
         self.client.force_login(self.superuser)
 
     def test_start_discovery_from_admin_changelist(self) -> None:
+        from apps.core.models import City
+
+        City.objects.create(name="Москва", region="Москва", settlement_type="city")
+        City.objects.create(name="Московский", region="Москва", settlement_type="city")
+
         changelist_url = reverse("admin:courts_courtdiscoveryrun_changelist")
         resp = self.client.get(changelist_url, secure=True)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Запустить поиск кортов и клубов по городу")
+        self.assertContains(resp, "cd-nav-wrap")
+        self.assertContains(resp, "cd-kpi-grid")
+        self.assertContains(resp, "courts_discovery.css")
+        self.assertContains(resp, "js/city_autocomplete.js")
+        self.assertContains(resp, "js/admin_court_discovery.js")
+        self.assertContains(resp, 'class="city-autocomplete-input"')
+
+        suggest_resp = self.client.get("/api/cities/?q=моск", secure=True)
+        self.assertEqual(suggest_resp.status_code, 200)
+        suggest_labels = [item["label"] for item in suggest_resp.json()]
+        self.assertIn("Москва", suggest_labels)
+        self.assertIn("Московский", suggest_labels)
 
         start_url = reverse("admin:courts_courtdiscoveryrun_start")
         with patch("apps.courts.admin.start_discovery_run_async") as mock_async:
             post_resp = self.client.post(
                 start_url,
                 {
-                    "city": "Сочи",
+                    "city": "москва",
                     "venue_sport": VenueSport.TENNIS,
                     "max_results": "20",
                     "use_llm": "1",
@@ -403,8 +420,14 @@ class CourtDiscoveryAdminTestCase(TestCase):
                 secure=True,
             )
         self.assertEqual(post_resp.status_code, 302)
-        run = CourtDiscoveryRun.objects.get(city="Сочи")
+        run = CourtDiscoveryRun.objects.get(city="Москва")
         mock_async.assert_called_once_with(run.pk)
+
+        run_change_url = reverse("admin:courts_courtdiscoveryrun_change", args=[run.pk])
+        run_change_resp = self.client.get(run_change_url, secure=True)
+        self.assertEqual(run_change_resp.status_code, 200)
+        self.assertContains(run_change_resp, "cd-nav-wrap")
+        self.assertContains(run_change_resp, "Москва")
 
     def test_candidate_change_and_bulk_import_action(self) -> None:
         run = CourtDiscoveryRun.objects.create(
@@ -431,8 +454,15 @@ class CourtDiscoveryAdminTestCase(TestCase):
         resp = self.client.get(change_url, secure=True)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Адлер Теннис")
+        self.assertContains(resp, "cd-nav-wrap")
+        self.assertContains(resp, "js/city_autocomplete.js")
 
         list_url = reverse("admin:courts_courtdiscoverycandidate_changelist")
+        list_resp = self.client.get(list_url, secure=True)
+        self.assertEqual(list_resp.status_code, 200)
+        self.assertContains(list_resp, "cd-summary-strip")
+        self.assertContains(list_resp, "cd-pill")
+
         with patch(
             "apps.courts.admin.import_candidate_to_court",
             return_value=(MagicMock(pk=1), 0, 0),

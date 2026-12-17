@@ -3,10 +3,11 @@ Courts admin configuration.
 """
 
 import logging
-from typing import cast
+from typing import Any, cast
 
 from django.conf import settings
 from django.contrib import admin, messages
+from django.db.models import Count, Q
 from django.http import HttpResponseRedirect
 from django.urls import reverse
 from django.utils.html import format_html
@@ -789,11 +790,105 @@ class CourtAvailabilitySlotAdmin(admin.ModelAdmin):
         return False
 
 
+def _normalize_city_from_catalog(raw_city: str) -> str:
+    """Привести введённый город к каноническому названию из справочника, если есть точное совпадение."""
+    cleaned = (raw_city or "").strip()
+    if not cleaned:
+        return ""
+    from apps.core.models import City
+    from apps.core.text_search import filter_field_contains_ci
+
+    cleaned_cf = cleaned.casefold()
+    matches = filter_field_contains_ci(
+        City.objects.all(),
+        "name",
+        cleaned,
+        annotation="_cd_city_l",
+    )[:25]
+    for item in matches:
+        label = str(item.display_label())
+        if label.casefold() == cleaned_cf or str(item.name).casefold() == cleaned_cf:
+            return label
+    return cleaned
+
+
+def _build_discovery_nav_context() -> dict[str, Any]:
+    """Собрать сводку статусов API, запусков и кандидатов для шапки автопоиска кортов."""
+    from apps.core.gigachat import GigaChatClient
+    from apps.courts.discovery.yandex_search import get_yandex_search_api_key
+
+    gigachat_client = GigaChatClient()
+    run_stats = CourtDiscoveryRun.objects.aggregate(
+        total_runs=Count("id"),
+        running_runs=Count(
+            "id",
+            filter=Q(
+                status__in=[
+                    CourtDiscoveryRunStatus.PENDING,
+                    CourtDiscoveryRunStatus.RUNNING,
+                ]
+            ),
+        ),
+        completed_runs=Count(
+            "id",
+            filter=Q(status=CourtDiscoveryRunStatus.COMPLETED),
+        ),
+        failed_runs=Count(
+            "id",
+            filter=Q(status=CourtDiscoveryRunStatus.FAILED),
+        ),
+    )
+    cand_stats = CourtDiscoveryCandidate.objects.aggregate(
+        total_candidates=Count("id"),
+        ready_count=Count(
+            "id",
+            filter=Q(status=CourtDiscoveryCandidateStatus.READY),
+        ),
+        needs_review_count=Count(
+            "id",
+            filter=Q(status=CourtDiscoveryCandidateStatus.NEEDS_REVIEW),
+        ),
+        duplicate_count=Count(
+            "id",
+            filter=Q(status=CourtDiscoveryCandidateStatus.DUPLICATE),
+        ),
+        imported_count=Count(
+            "id",
+            filter=Q(status=CourtDiscoveryCandidateStatus.IMPORTED),
+        ),
+    )
+    ready_count = int(cand_stats["ready_count"] or 0)
+    needs_review_count = int(cand_stats["needs_review_count"] or 0)
+    return {
+        "yandex_configured": bool(get_yandex_search_api_key()),
+        "gigachat_configured": gigachat_client.is_configured,
+        "gigachat_model": gigachat_client.model,
+        "total_runs": int(run_stats["total_runs"] or 0),
+        "running_runs": int(run_stats["running_runs"] or 0),
+        "completed_runs": int(run_stats["completed_runs"] or 0),
+        "failed_runs": int(run_stats["failed_runs"] or 0),
+        "total_candidates": int(cand_stats["total_candidates"] or 0),
+        "ready_count": ready_count,
+        "needs_review_count": needs_review_count,
+        "pending_candidates": ready_count + needs_review_count,
+        "duplicate_count": int(cand_stats["duplicate_count"] or 0),
+        "imported_count": int(cand_stats["imported_count"] or 0),
+        "schedule_sources_count": CourtScheduleSource.objects.filter(
+            is_enabled=True
+        ).count(),
+        "active_courts_count": Court.objects.filter(is_active=True).count(),
+    }
+
+
 @admin.register(CourtDiscoveryRun)
 class CourtDiscoveryRunAdmin(admin.ModelAdmin):
     """Запуск и история автоматического поиска кортов по городам."""
 
     change_list_template = "admin/courts/courtdiscoveryrun/change_list.html"
+    change_form_template = "admin/courts/courtdiscoveryrun/change_form.html"
+
+    class Media:
+        js = ("js/city_autocomplete.js", "js/admin_court_discovery.js")
 
     list_display = (
         "id",
@@ -850,24 +945,24 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
         return custom + urls
 
     def changelist_view(self, request, extra_context=None):
-        """Передать на страницу запуска статус настройки Яндекс API и GigaChat."""
-        from apps.core.gigachat import GigaChatClient
+        """Передать на страницу запуска сводку CRM-шапки, статус API и параметры формы."""
         from apps.core.sports import VenueSport
-        from apps.courts.discovery.yandex_search import get_yandex_search_api_key
 
         ctx = dict(extra_context or {})
-        gigachat_client = GigaChatClient()
-        ctx["yandex_configured"] = bool(get_yandex_search_api_key())
-        ctx["gigachat_configured"] = gigachat_client.is_configured
-        ctx["gigachat_model"] = gigachat_client.model
+        nav = _build_discovery_nav_context()
+        ctx["discovery_nav"] = nav
+        ctx["yandex_configured"] = nav["yandex_configured"]
+        ctx["gigachat_configured"] = nav["gigachat_configured"]
+        ctx["gigachat_model"] = nav["gigachat_model"]
         ctx["sport_choices"] = VenueSport.choices
-        ctx["has_running_runs"] = CourtDiscoveryRun.objects.filter(
-            status__in=[
-                CourtDiscoveryRunStatus.PENDING,
-                CourtDiscoveryRunStatus.RUNNING,
-            ]
-        ).exists()
+        ctx["has_running_runs"] = bool(nav["running_runs"])
         return super().changelist_view(request, extra_context=ctx)
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        """Передать контекст CRM-навигации на страницу просмотра запуска."""
+        ctx = dict(extra_context or {})
+        ctx["discovery_nav"] = _build_discovery_nav_context()
+        return super().changeform_view(request, object_id, form_url, extra_context=ctx)
 
     def start_search_view(self, request):
         """Принять POST из формы быстрого запуска поиска по городу и стартовать в фоне."""
@@ -875,7 +970,7 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
             return HttpResponseRedirect(
                 reverse("admin:courts_courtdiscoveryrun_changelist")
             )
-        city = (request.POST.get("city") or "").strip()
+        city = _normalize_city_from_catalog(request.POST.get("city") or "")
         venue_sport = (request.POST.get("venue_sport") or "tennis").strip()
         use_llm = request.POST.get("use_llm") in ("on", "1", "true", "True")
         try:
@@ -909,6 +1004,8 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
 
     def save_model(self, request, obj, form, change):
         """Если запуск создан через стандартную форму «Добавить», сразу запустить его в фоне."""
+        if not change and obj.city:
+            obj.city = _normalize_city_from_catalog(obj.city)[:120]
         if not change and request.user.is_authenticated and not obj.started_by_id:
             obj.started_by = request.user
         super().save_model(request, obj, form, change)
@@ -921,17 +1018,17 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
 
     @admin.display(description="Статус")
     def status_badge(self, obj: CourtDiscoveryRun) -> str:
-        colors = {
-            CourtDiscoveryRunStatus.PENDING: "#6c757d",
-            CourtDiscoveryRunStatus.RUNNING: "#0d6efd",
-            CourtDiscoveryRunStatus.COMPLETED: "#2e7d32",
-            CourtDiscoveryRunStatus.FAILED: "#d9534f",
+        pill_classes = {
+            CourtDiscoveryRunStatus.PENDING: "cd-pill cd-pill--neutral",
+            CourtDiscoveryRunStatus.RUNNING: "cd-pill cd-pill--blue",
+            CourtDiscoveryRunStatus.COMPLETED: "cd-pill cd-pill--green",
+            CourtDiscoveryRunStatus.FAILED: "cd-pill cd-pill--red",
         }
         return cast(
             str,
             format_html(
-                '<span style="background:{};color:#fff;padding:2px 8px;border-radius:4px;white-space:nowrap;">{}</span>',
-                colors.get(obj.status, "#777"),
+                '<span class="{}">{}</span>',
+                pill_classes.get(obj.status, "cd-pill cd-pill--neutral"),
                 obj.get_status_display(),
             ),
         )
@@ -950,7 +1047,11 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
         )
         return cast(
             str,
-            format_html('<a href="{}">Открыть ({})</a>', url, obj.created_count),
+            format_html(
+                '<a href="{}" class="cd-btn cd-btn--sm">Открыть ({})</a>',
+                url,
+                obj.created_count,
+            ),
         )
 
 
@@ -959,10 +1060,25 @@ class CourtDiscoveryCandidateAdmin(admin.ModelAdmin):
     """Просмотр, доработка и массовое добавление найденных автопоиском кортов."""
 
     form = CourtDiscoveryCandidateAdminForm
+    change_list_template = "admin/courts/courtdiscoverycandidate/change_list.html"
+    change_form_template = "admin/courts/courtdiscoverycandidate/change_form.html"
 
     class Media:
-        js = ("js/admin_court_surfaces.js",)
+        js = ("js/city_autocomplete.js", "js/admin_court_surfaces.js")
         css = {"all": ("css/admin_court_surfaces.css",)}
+
+    def changelist_view(self, request, extra_context=None):
+        """Передать сводку CRM-шапки и текущий фильтр статуса на список кандидатов."""
+        ctx = dict(extra_context or {})
+        ctx["discovery_nav"] = _build_discovery_nav_context()
+        ctx["current_status_filter"] = (request.GET.get("status__exact") or "").strip()
+        return super().changelist_view(request, extra_context=ctx)
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        """Передать сводку CRM-шапки на карточку редактирования кандидата."""
+        ctx = dict(extra_context or {})
+        ctx["discovery_nav"] = _build_discovery_nav_context()
+        return super().changeform_view(request, object_id, form_url, extra_context=ctx)
 
     list_display = (
         "name",
@@ -1109,18 +1225,18 @@ class CourtDiscoveryCandidateAdmin(admin.ModelAdmin):
 
     @admin.display(description="Статус")
     def status_badge(self, obj: CourtDiscoveryCandidate) -> str:
-        colors = {
-            CourtDiscoveryCandidateStatus.READY: "#2e7d32",
-            CourtDiscoveryCandidateStatus.NEEDS_REVIEW: "#f0ad4e",
-            CourtDiscoveryCandidateStatus.DUPLICATE: "#6f42c1",
-            CourtDiscoveryCandidateStatus.IMPORTED: "#0d6efd",
-            CourtDiscoveryCandidateStatus.REJECTED: "#6c757d",
+        pill_classes = {
+            CourtDiscoveryCandidateStatus.READY: "cd-pill cd-pill--green",
+            CourtDiscoveryCandidateStatus.NEEDS_REVIEW: "cd-pill cd-pill--amber",
+            CourtDiscoveryCandidateStatus.DUPLICATE: "cd-pill cd-pill--purple",
+            CourtDiscoveryCandidateStatus.IMPORTED: "cd-pill cd-pill--blue",
+            CourtDiscoveryCandidateStatus.REJECTED: "cd-pill cd-pill--neutral",
         }
         return cast(
             str,
             format_html(
-                '<span style="background:{};color:#fff;padding:2px 8px;border-radius:4px;white-space:nowrap;">{}</span>',
-                colors.get(obj.status, "#777"),
+                '<span class="{}">{}</span>',
+                pill_classes.get(obj.status, "cd-pill cd-pill--neutral"),
                 obj.get_status_display(),
             ),
         )
@@ -1128,12 +1244,16 @@ class CourtDiscoveryCandidateAdmin(admin.ModelAdmin):
     @admin.display(description="Полнота")
     def completeness_badge(self, obj: CourtDiscoveryCandidate) -> str:
         filled, total, _, _ = obj.compute_completeness()
-        color = "#2e7d32" if filled >= 8 else ("#d9822b" if filled >= 5 else "#c9302c")
+        pill_cls = (
+            "cd-pill cd-pill--green"
+            if filled >= 8
+            else ("cd-pill cd-pill--amber" if filled >= 5 else "cd-pill cd-pill--red")
+        )
         return cast(
             str,
             format_html(
-                '<strong style="color:{};">{}/{}</strong>',
-                color,
+                '<span class="{}">{}/{}</span>',
+                pill_cls,
                 filled,
                 total,
             ),
@@ -1144,28 +1264,35 @@ class CourtDiscoveryCandidateAdmin(admin.ModelAdmin):
         missing = list(obj.missing_fields or [])
         if not missing:
             return cast(
-                str, format_html('<span style="color:#2e7d32;">Всё заполнено</span>')
+                str,
+                format_html(
+                    '<span class="{}">{}</span>',
+                    "cd-pill cd-pill--green",
+                    "Всё заполнено",
+                ),
             )
         preview = ", ".join(missing[:4])
         if len(missing) > 4:
             preview += f" (+{len(missing) - 4})"
-        return cast(str, format_html('<span style="color:#8a6d3b;">{}</span>', preview))
+        return cast(
+            str, format_html('<span class="cd-missing-text">{}</span>', preview)
+        )
 
     @admin.display(description="Расписание")
     def schedule_badge(self, obj: CourtDiscoveryCandidate) -> str:
         supported = obj.supported_schedule_sources()
         if not supported:
-            return cast(str, format_html('<span style="color:#888;">Нет</span>'))
+            return cast(
+                str,
+                format_html('<span class="{}">{}</span>', "cd-muted-text", "Нет"),
+            )
         providers = sorted({str(s.get("provider", "")).upper() for s in supported})
         label = ", ".join(providers)
         if len(supported) > 1:
             label += f" ({len(supported)})"
         return cast(
             str,
-            format_html(
-                '<span style="background:#1b5e20;color:#fff;padding:2px 6px;border-radius:4px;white-space:nowrap;">{}</span>',
-                label,
-            ),
+            format_html('<span class="cd-pill cd-pill--green">{}</span>', label),
         )
 
     @admin.display(description="Фото")
@@ -1241,7 +1368,7 @@ class CourtDiscoveryCandidateAdmin(admin.ModelAdmin):
 
         cards: list[str] = [
             '<input type="hidden" name="_photo_selector_present" value="1">',
-            '<div style="display:flex;flex-wrap:wrap;gap:12px;">',
+            '<div class="cd-photo-grid">',
         ]
         for idx, item in enumerate(photos):
             url = str(item["url"])
@@ -1254,13 +1381,13 @@ class CourtDiscoveryCandidateAdmin(admin.ModelAdmin):
             )
             cards.append(
                 format_html(
-                    '<div style="border:1px solid #ccc;border-radius:6px;padding:8px;width:190px;background:#fafafa;">'
+                    '<div class="cd-photo-card">'
                     '<a href="{url}" target="_blank" rel="noopener noreferrer">'
-                    '<img src="{url}" alt="" style="width:172px;height:115px;object-fit:cover;border-radius:4px;display:block;margin-bottom:6px;">'
+                    '<img src="{url}" alt="">'
                     "</a>"
-                    '<label style="display:block;font-size:12px;margin-bottom:4px;">'
+                    "<label>"
                     '<input type="checkbox" name="selected_photo_urls" value="{url}" {checked}> Загрузить</label>'
-                    '<label style="display:block;font-size:12px;">'
+                    "<label>"
                     '<input type="radio" name="main_photo_url" value="{url}" {is_main}> Главное фото</label>'
                     "</div>",
                     url=url,

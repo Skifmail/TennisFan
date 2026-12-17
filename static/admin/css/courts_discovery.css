@@ -1,0 +1,806 @@
+/* Единая дизайн-система рабочего пространства «Автопоиск кортов» в Django Admin
+   в стиле CRM-тренировки и Турниры. */
+
+.cd-nav-wrap,
+.cd-shell,
+.cd-summary-strip,
+.cd-photo-grid,
+.model-courtdiscoveryrun #result_list,
+.model-courtdiscoverycandidate #result_list {
+    --cd-ease: cubic-bezier(0.23, 1, 0.32, 1);
+    --cd-bg: var(--body-bg, #ffffff);
+    --cd-bg-alt: var(--darkened-bg, #f8fafc);
+    --cd-fg: var(--body-fg, #1f2328);
+    --cd-muted: var(--body-quiet-color, #656d76);
+    --cd-border: var(--border-color, #d0d7de);
+    --cd-hairline: var(--hairline-color, #e5e7eb);
+    --cd-accent: var(--primary, #417690);
+    --cd-btn-bg: var(--button-bg, #417690);
+    --cd-btn-fg: var(--button-fg, #ffffff);
+    box-sizing: border-box;
+}
+
+.cd-nav-wrap *,
+.cd-shell *,
+.cd-summary-strip *,
+.cd-photo-grid * {
+    box-sizing: border-box;
+}
+
+/* Предотвращение переполнения flex-контейнера Django Admin при открытом сайдбаре */
+#main:has(.cd-nav-wrap) > .content,
+.model-courtdiscoveryrun #content,
+.model-courtdiscoverycandidate #content {
+    min-width: 0;
+    max-width: 100%;
+}
+
+/* Сброс синей полосы Django Admin .module h2, если наши блоки окажутся внутри .module */
+.cd-shell h1,
+.cd-shell h2,
+.cd-shell h3 {
+    background: transparent;
+    padding: 0;
+    color: var(--cd-fg);
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+/* Верхняя панель рабочего пространства (как в CRM-тренировки и Турниры) */
+.cd-nav-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    margin: 0 0 1.1rem;
+    padding: 0.8rem 0.95rem;
+    background: var(--cd-bg);
+    border: 1px solid var(--cd-border);
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.cd-nav-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.cd-brand {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.cd-brand-title {
+    font-size: 0.92rem;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--cd-fg);
+}
+
+.cd-nav-quick {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.cd-nav-tabs {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+}
+
+.cd-tab,
+.cd-nav-wrap a.cd-tab:link,
+.cd-nav-wrap a.cd-tab:visited {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 0.4rem 0.78rem;
+    border-radius: 8px;
+    border: 1px solid var(--cd-hairline);
+    background: var(--cd-bg-alt);
+    color: var(--cd-fg);
+    font-size: 0.82rem;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 140ms var(--cd-ease), border-color 140ms var(--cd-ease), transform 120ms var(--cd-ease);
+}
+
+.cd-tab:active {
+    transform: scale(0.98);
+}
+
+.cd-tab.is-active,
+.cd-nav-wrap a.cd-tab.is-active:link,
+.cd-nav-wrap a.cd-tab.is-active:visited {
+    background: var(--cd-accent);
+    border-color: var(--cd-accent);
+    color: #ffffff;
+}
+
+.cd-tab-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.3rem;
+    height: 1.2rem;
+    padding: 0 0.35rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: rgba(100, 116, 139, 0.2);
+    color: inherit;
+}
+
+.cd-tab-badge--warn {
+    background: #d97706;
+    color: #ffffff;
+}
+
+.cd-tab-badge--info {
+    background: #2563eb;
+    color: #ffffff;
+}
+
+.cd-tab-badge--ok {
+    background: #16a34a;
+    color: #ffffff;
+}
+
+/* Кнопки рабочего пространства */
+.cd-btn,
+#content a.cd-btn:link,
+#content a.cd-btn:visited {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    min-height: 36px;
+    max-width: 100%;
+    padding: 0.42rem 0.85rem;
+    border-radius: 8px;
+    border: 1px solid var(--cd-border, #d0d7de);
+    background: var(--cd-bg-alt, #f8fafc);
+    color: var(--cd-fg, #1f2328);
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    line-height: 1.25;
+    text-align: center;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    transition: transform 120ms var(--cd-ease), border-color 140ms ease, background-color 140ms ease;
+}
+
+.cd-btn:active {
+    transform: scale(0.97);
+}
+
+.cd-btn--sm,
+#content a.cd-btn--sm:link,
+#content a.cd-btn--sm:visited {
+    min-height: 30px;
+    padding: 0.26rem 0.62rem;
+    font-size: 0.76rem;
+    border-radius: 6px;
+}
+
+.cd-btn--primary,
+#content a.cd-btn--primary:link,
+#content a.cd-btn--primary:visited,
+#content a.cd-btn--primary:focus {
+    background: var(--button-bg, #2563eb);
+    border-color: var(--button-bg, #2563eb);
+    color: #ffffff;
+    text-decoration: none;
+}
+
+.cd-btn--call,
+#content a.cd-btn--call:link,
+#content a.cd-btn--call:visited,
+#content a.cd-btn--call:focus {
+    background: #16a34a;
+    border-color: #15803d;
+    color: #ffffff;
+    text-decoration: none;
+}
+
+.cd-btn.is-selected,
+#content a.cd-btn.is-selected:link,
+#content a.cd-btn.is-selected:visited {
+    background: var(--cd-accent);
+    border-color: var(--cd-accent);
+    color: #ffffff;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .cd-tab:hover:not(.is-active),
+    .cd-btn:hover {
+        border-color: var(--link-fg, #0b5cad);
+    }
+
+    .cd-btn--primary:hover,
+    #content a.cd-btn--primary:hover {
+        background: var(--button-hover-bg, #1d4ed8);
+        border-color: var(--button-hover-bg, #1d4ed8);
+        color: #ffffff;
+    }
+
+    .cd-btn--call:hover,
+    #content a.cd-btn--call:hover {
+        background: #15803d;
+        border-color: #166534;
+        color: #ffffff;
+    }
+
+    .cd-kpi-card:hover {
+        border-color: var(--link-fg, #0b5cad);
+    }
+}
+
+/* Бейджи и пилюли */
+.cd-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.18rem 0.58rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.cd-pill--neutral {
+    background: var(--cd-bg-alt, #f1f5f9);
+    border: 1px solid var(--cd-border, #cbd5e1);
+    color: var(--cd-fg, #1f2328);
+}
+
+.cd-pill--green {
+    background: rgba(22, 163, 74, 0.14);
+    color: #15803d;
+    border: 1px solid rgba(22, 163, 74, 0.3);
+}
+
+.cd-pill--blue {
+    background: rgba(37, 99, 235, 0.14);
+    color: #1d4ed8;
+    border: 1px solid rgba(37, 99, 235, 0.3);
+}
+
+.cd-pill--amber {
+    background: rgba(217, 119, 6, 0.15);
+    color: #b45309;
+    border: 1px solid rgba(217, 119, 6, 0.32);
+}
+
+.cd-pill--red {
+    background: rgba(220, 38, 38, 0.14);
+    color: #b91c1c;
+    border: 1px solid rgba(220, 38, 38, 0.3);
+}
+
+.cd-pill--purple {
+    background: rgba(124, 58, 237, 0.14);
+    color: #6d28d9;
+    border: 1px solid rgba(124, 58, 237, 0.3);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .cd-pill--green { color: #4ade80; }
+    :root:not([data-theme="light"]) .cd-pill--blue { color: #60a5fa; }
+    :root:not([data-theme="light"]) .cd-pill--amber { color: #fbbf24; }
+    :root:not([data-theme="light"]) .cd-pill--red { color: #f87171; }
+    :root:not([data-theme="light"]) .cd-pill--purple { color: #c084fc; }
+    :root:not([data-theme="light"]) .cd-kpi-value--warn { color: #fb923c; }
+    :root:not([data-theme="light"]) .cd-kpi-value--ok { color: #4ade80; }
+    :root:not([data-theme="light"]) .cd-missing-text { color: #fbbf24; }
+}
+
+[data-theme="dark"] .cd-pill--green { color: #4ade80; }
+[data-theme="dark"] .cd-pill--blue { color: #60a5fa; }
+[data-theme="dark"] .cd-pill--amber { color: #fbbf24; }
+[data-theme="dark"] .cd-pill--red { color: #f87171; }
+[data-theme="dark"] .cd-pill--purple { color: #c084fc; }
+[data-theme="dark"] .cd-kpi-value--warn { color: #fb923c; }
+[data-theme="dark"] .cd-kpi-value--ok { color: #4ade80; }
+[data-theme="dark"] .cd-missing-text { color: #fbbf24; }
+
+/* Основной каркас */
+.cd-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    width: 100%;
+    max-width: 100%;
+    margin-bottom: 1.25rem;
+}
+
+/* KPI карточки */
+.cd-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.85rem;
+}
+
+.cd-kpi-card,
+#content a.cd-kpi-card:link,
+#content a.cd-kpi-card:visited {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.88rem 1.05rem;
+    background: var(--cd-bg);
+    border: 1px solid var(--cd-border);
+    border-radius: 11px;
+    color: var(--cd-fg);
+    text-decoration: none;
+    transition: border-color 140ms var(--cd-ease), transform 120ms var(--cd-ease);
+}
+
+.cd-kpi-card--alert {
+    border-color: rgba(217, 119, 6, 0.55);
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.07), transparent);
+}
+
+.cd-kpi-card--ok {
+    border-color: rgba(22, 163, 74, 0.45);
+    background: linear-gradient(180deg, rgba(22, 163, 74, 0.06), transparent);
+}
+
+.cd-kpi-label {
+    font-size: 0.77rem;
+    font-weight: 600;
+    color: var(--cd-muted);
+}
+
+.cd-kpi-value {
+    font-size: 1.48rem;
+    font-weight: 800;
+    line-height: 1.15;
+    color: var(--cd-fg);
+    font-variant-numeric: tabular-nums;
+}
+
+.cd-kpi-value--warn {
+    color: #c2410c;
+}
+
+.cd-kpi-value--ok {
+    color: #15803d;
+}
+
+.cd-kpi-sub {
+    font-size: 0.76rem;
+    color: var(--cd-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Панель запуска и шапка карточки */
+.cd-panel,
+.cd-hero {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    min-width: 0;
+    max-width: 100%;
+    padding: 1.1rem 1.25rem;
+    background: var(--cd-bg);
+    border: 1px solid var(--cd-border);
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.cd-hero--row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.9rem 1.4rem;
+}
+
+.cd-hero-main {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+    flex: 1 1 24rem;
+}
+
+.cd-hero-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.cd-hero-name {
+    margin: 0;
+    font-size: 1.18rem;
+    font-weight: 800;
+    line-height: 1.25;
+    color: var(--cd-fg);
+}
+
+.cd-hero-subtitle {
+    margin: 0;
+    font-size: 0.84rem;
+    line-height: 1.45;
+    color: var(--cd-muted);
+}
+
+.cd-actions-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+/* Форма запуска автопоиска */
+.cd-launch-grid {
+    display: grid;
+    grid-template-columns: minmax(250px, 2.2fr) minmax(160px, 1.1fr) 104px auto auto;
+    gap: 0.75rem;
+    align-items: end;
+}
+
+.cd-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 0;
+}
+
+.cd-field label {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--cd-muted);
+    letter-spacing: 0.01em;
+}
+
+#content .cd-field input[type="text"],
+#content .cd-field input[type="number"],
+#content .cd-field select,
+.cd-field input[type="text"],
+.cd-field input[type="number"],
+.cd-field select {
+    width: 100%;
+    height: 38px;
+    min-height: 38px;
+    margin: 0;
+    padding: 0.42rem 0.7rem;
+    border: 1px solid var(--cd-border);
+    border-radius: 8px;
+    background: var(--cd-bg);
+    color: var(--cd-fg);
+    font: inherit;
+    font-size: 0.88rem;
+    line-height: 1.25;
+    vertical-align: middle;
+    box-sizing: border-box;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+#content .cd-field input[type="text"]:focus,
+#content .cd-field input[type="number"]:focus,
+#content .cd-field select:focus,
+.cd-field input[type="text"]:focus,
+.cd-field input[type="number"]:focus,
+.cd-field select:focus {
+    outline: none;
+    border-color: var(--cd-accent);
+    box-shadow: 0 0 0 3px rgba(65, 118, 144, 0.16);
+}
+
+.cd-field-hint {
+    font-size: 0.74rem;
+    color: var(--cd-muted);
+    line-height: 1.3;
+}
+
+/* Кликабельный переключатель GigaChat вровень с полями */
+.cd-toggle-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.48rem;
+    height: 38px;
+    padding: 0 0.8rem;
+    border: 1px solid var(--cd-border);
+    border-radius: 8px;
+    background: var(--cd-bg-alt);
+    color: var(--cd-fg);
+    font-size: 0.83rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+    transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.cd-toggle-chip:has(input:checked) {
+    border-color: rgba(22, 163, 74, 0.45);
+    background: rgba(22, 163, 74, 0.08);
+}
+
+.cd-toggle-chip input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: #16a34a;
+    cursor: pointer;
+}
+
+.cd-launch-submit {
+    height: 38px;
+    padding: 0 1.25rem;
+    font-size: 0.86rem;
+}
+
+/* Индикатор активного фонового поиска */
+.cd-live-banner {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.65rem 0.9rem;
+    border-radius: 9px;
+    background: rgba(37, 99, 235, 0.09);
+    border: 1px solid rgba(37, 99, 235, 0.28);
+    color: var(--cd-fg);
+    font-size: 0.83rem;
+    font-weight: 600;
+}
+
+.cd-live-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    background: #2563eb;
+    flex: none;
+    animation: cd-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes cd-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.82); }
+}
+
+/* Сводная полоса над списком кандидатов */
+.cd-summary-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin: 0 0 0.9rem;
+    padding: 0.75rem 1rem;
+    background: var(--cd-bg-alt);
+    border: 1px solid var(--cd-border);
+    border-radius: 10px;
+}
+
+.cd-summary-metrics {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+    font-size: 0.83rem;
+    color: var(--cd-fg);
+    font-variant-numeric: tabular-nums;
+}
+
+.cd-chip-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+/* Сетка выбора фотографий кандидата */
+.cd-photo-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+    gap: 0.75rem;
+    margin-top: 0.25rem;
+}
+
+.cd-photo-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.55rem;
+    border: 1px solid var(--cd-border);
+    border-radius: 9px;
+    background: var(--cd-bg-alt);
+}
+
+.cd-photo-card img {
+    width: 100%;
+    height: 118px;
+    object-fit: cover;
+    border-radius: 6px;
+    display: block;
+}
+
+.cd-photo-card label {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.78rem;
+    color: var(--cd-fg);
+    cursor: pointer;
+}
+
+/* Вспомогательные классы текста и заголовка таблицы запусков */
+.cd-muted-text {
+    color: var(--body-quiet-color, #656d76);
+    font-size: 0.82rem;
+}
+
+.cd-missing-text {
+    color: #9a5b13;
+    font-size: 0.82rem;
+    line-height: 1.35;
+}
+
+.cd-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.25rem 0 0.6rem;
+}
+
+.cd-section-title {
+    margin: 0;
+    font-size: 0.94rem;
+    font-weight: 800;
+    color: var(--body-fg, #1f2328);
+}
+
+/* Аккуратная адаптация стандартного changelist под CRM-стиль */
+body:is(.model-courtdiscoveryrun, .model-courtdiscoverycandidate) #changelist .actions,
+body:is(.model-courtdiscoveryrun, .model-courtdiscoverycandidate) #changelist .actions label {
+    flex-wrap: wrap;
+    max-width: 100%;
+    min-width: 0;
+}
+
+body:is(.model-courtdiscoveryrun, .model-courtdiscoverycandidate) #changelist .actions select {
+    max-width: 100%;
+    min-width: 0;
+}
+
+body:is(.model-courtdiscoveryrun, .model-courtdiscoverycandidate) #result_list td,
+body:is(.model-courtdiscoveryrun, .model-courtdiscoverycandidate) #result_list th {
+    vertical-align: middle;
+}
+
+body:is(.model-courtdiscoveryrun, .model-courtdiscoverycandidate) #result_list .field-progress_display,
+body:is(.model-courtdiscoveryrun, .model-courtdiscoverycandidate) #result_list .field-created_count,
+body:is(.model-courtdiscoveryrun, .model-courtdiscoverycandidate) #result_list .field-duplicate_count,
+body:is(.model-courtdiscoveryrun, .model-courtdiscoverycandidate) #result_list .field-photos_count_display {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Выпадающий список подсказок справочника городов в стиле CRM и с поддержкой тёмной темы */
+body:is(.model-courtdiscoveryrun, .model-courtdiscoverycandidate) .city-autocomplete {
+    background: var(--body-bg, #ffffff) !important;
+    border: 1px solid var(--border-color, #d0d7de) !important;
+    border-radius: 10px !important;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18) !important;
+    margin-top: 4px;
+    padding: 4px !important;
+}
+
+body:is(.model-courtdiscoveryrun, .model-courtdiscoverycandidate) .city-autocomplete__item {
+    background: transparent !important;
+    color: var(--body-fg, #1f2328) !important;
+    padding: 8px 11px !important;
+    border-radius: 7px;
+    font-size: 0.86rem;
+    line-height: 1.35;
+    cursor: pointer;
+    transition: background-color 110ms ease;
+}
+
+body:is(.model-courtdiscoveryrun, .model-courtdiscoverycandidate) .city-autocomplete__item:hover,
+body:is(.model-courtdiscoveryrun, .model-courtdiscoverycandidate) .city-autocomplete__item--active {
+    background: rgba(37, 99, 235, 0.15) !important;
+    color: var(--body-fg, #1f2328) !important;
+}
+
+/* Адаптация под узкие экраны и мобильные */
+@media (max-width: 1180px) {
+    .cd-launch-grid {
+        grid-template-columns: minmax(220px, 1.8fr) minmax(150px, 1fr) 100px;
+    }
+
+    .cd-toggle-chip {
+        grid-column: span 2;
+        justify-content: flex-start;
+    }
+
+    .cd-launch-submit {
+        width: 100%;
+    }
+}
+
+@media (max-width: 900px) {
+    .cd-kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 768px) {
+    .cd-nav-wrap {
+        padding: 0.7rem 0.75rem;
+    }
+
+    .cd-nav-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding-bottom: 2px;
+    }
+
+    .cd-nav-tabs::-webkit-scrollbar {
+        display: none;
+    }
+
+    .cd-panel,
+    .cd-hero {
+        padding: 0.9rem;
+    }
+
+    .cd-launch-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .cd-toggle-chip {
+        grid-column: auto;
+        width: 100%;
+    }
+
+    #content .cd-field input[type="text"],
+    #content .cd-field input[type="number"],
+    #content .cd-field select,
+    .cd-field input[type="text"],
+    .cd-field input[type="number"],
+    .cd-field select {
+        font-size: 16px;
+        height: 42px;
+        min-height: 42px;
+    }
+
+    .cd-launch-submit {
+        height: 42px;
+    }
+}

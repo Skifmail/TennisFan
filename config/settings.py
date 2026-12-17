@@ -576,7 +576,7 @@ YANDEX_SEARCH_API_KEY = os.environ.get("YANDEX_SEARCH_API_KEY", "")
 #   GIGACHAT_AUTH_KEY (+ опционально GIGACHAT_SCOPE=GIGACHAT_API_PERS).
 GIGACHAT_API_KEY = os.environ.get("GIGACHAT_API_KEY", "").strip()
 GIGACHAT_AUTH_KEY = os.environ.get("GIGACHAT_AUTH_KEY", "").strip()
-GIGACHAT_SCOPE = os.environ.get("GIGACHAT_SCOPE", "GIGACHAT_API_PERS").strip()
+GIGACHAT_SCOPE = os.environ.get("GIGACHAT_SCOPE", "").strip() or "GIGACHAT_API_PERS"
 _gigachat_default_url = (
     "https://api.aistudio.giga.chat/v1/chat/completions"
     if GIGACHAT_API_KEY and not GIGACHAT_AUTH_KEY

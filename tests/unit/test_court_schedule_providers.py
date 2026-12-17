@@ -11,7 +11,10 @@ from unittest.mock import MagicMock
 from django.test import SimpleTestCase
 
 from apps.courts.models import CourtScheduleProvider
-from apps.courts.schedule.detector import detect_schedule_sources_from_html
+from apps.courts.schedule.detector import (
+    detect_schedule_sources_for_url,
+    detect_schedule_sources_from_html,
+)
 from apps.courts.schedule.providers import get_provider
 from apps.courts.schedule.providers.base import (
     compute_continuous_durations,
@@ -21,6 +24,10 @@ from apps.courts.schedule.providers.base import (
 from apps.courts.schedule.providers.findsport import (
     FindSportProvider,
     extract_findsport_view_payload,
+)
+from apps.courts.schedule.providers.lundapadel import (
+    LundaPadelProvider,
+    _build_lunda_headers,
 )
 from apps.courts.schedule.providers.reservi import ReserviProvider
 from apps.courts.schedule.providers.vivacrm import (
@@ -762,3 +769,225 @@ class WidgetDetectorTestCase(SimpleTestCase):
         self.assertEqual(len(detected_inactive), 1)
         self.assertFalse(detected_inactive[0].supported)
         self.assertIn("Организация не активна", detected_inactive[0].note)
+
+    def test_detects_fitness1c_url_and_lundapadel_widget(self) -> None:
+        html = """
+        <a href="https://www.fitness1c.ru/club/da4f46db-b3d8-4ad8-b9de-d82e78c0b9a1?club_id=c2a84449-d62e-11e9-84ad-b8819891b422">
+          Записаться
+        </a>
+        <script>
+          window['params_5a3b8f2e-d47c-41e6-9f2a-7b8d34e1c0a9'] = {
+            sportTypes: "PADEL",
+            preferredClubs: ["664b1af9-3b28-4844-99ab-940a74148a6a"]
+          };
+        </script>
+        <script src="https://app.lundapadel.ru/booking-widget.js"></script>
+        """
+        detected = detect_schedule_sources_from_html(
+            html,
+            page_url="https://example.ru/",
+            fetch_linked_widgets=False,
+        )
+        by_key = {(d.provider, d.external_id): d for d in detected}
+        self.assertIn(
+            (CourtScheduleProvider.RESERVI, "da4f46db-b3d8-4ad8-b9de-d82e78c0b9a1"),
+            by_key,
+        )
+        self.assertEqual(
+            by_key[
+                (CourtScheduleProvider.RESERVI, "da4f46db-b3d8-4ad8-b9de-d82e78c0b9a1")
+            ].config,
+            {"club_id": "c2a84449-d62e-11e9-84ad-b8819891b422"},
+        )
+        self.assertIn(
+            (CourtScheduleProvider.LUNDAPADEL, "664b1af9-3b28-4844-99ab-940a74148a6a"),
+            by_key,
+        )
+        self.assertEqual(
+            by_key[
+                (
+                    CourtScheduleProvider.LUNDAPADEL,
+                    "664b1af9-3b28-4844-99ab-940a74148a6a",
+                )
+            ].config,
+            {"sport_type": "PADEL"},
+        )
+
+    def test_detect_for_url_follows_booking_subpage(self) -> None:
+        main_resp = _mock_response(
+            text='<html><body><a href="/about">О клубе</a><a href="/rent">Аренда кортов</a></body></html>'
+        )
+        main_resp.url = "https://club.example.ru/"
+        sub_resp = _mock_response(
+            text='<html><body><script src="https://w989354.yclients.com/widgetJS"></script></body></html>'
+        )
+        sub_resp.url = "https://club.example.ru/rent"
+
+        session = MagicMock()
+        session.headers = {}
+        session.get.side_effect = [main_resp, sub_resp]
+
+        detected = detect_schedule_sources_for_url(
+            "https://club.example.ru/",
+            session=session,
+        )
+        self.assertEqual(len(detected), 1)
+        self.assertEqual(detected[0].provider, CourtScheduleProvider.YCLIENTS)
+        self.assertEqual(detected[0].external_id, "989354")
+        self.assertEqual(session.get.call_count, 2)
+
+
+class LundaPadelProviderTestCase(SimpleTestCase):
+    """Тесты провайдера LundaPadel (app.lundapadel.ru/api/booking2/*)."""
+
+    def test_provider_is_registered_and_signs_headers(self) -> None:
+        provider = get_provider(CourtScheduleProvider.LUNDAPADEL)
+        self.assertIsInstance(provider, LundaPadelProvider)
+        headers = _build_lunda_headers("Thu, 17 Dec 2026 08:00:00 GMT")
+        self.assertEqual(headers["X-Date"], "Thu, 17 Dec 2026 08:00:00 GMT")
+        self.assertEqual(len(headers["X-Api-Token"]), 64)
+
+    def test_fetches_slots_and_probes_prices(self) -> None:
+        day = date(2026, 12, 18)
+        club_uid = "c731da55-110d-44ff-80b1-1f16f1ebfe79"
+        session = MagicMock()
+        session.post.side_effect = [
+            # 1. form-config
+            _mock_response(
+                json_data={
+                    "result": {
+                        "minDuration": 60,
+                        "sportTypes": {"TENNIS": "Теннис"},
+                        "courtClosureTypes": {"INDOOR": "В помещении"},
+                    }
+                }
+            ),
+            # 2. available-dates
+            _mock_response(
+                json_data={
+                    "result": {
+                        "dates": [
+                            {
+                                "date": "2026-12-18",
+                                "durations": [{"duration": 60, "clubUids": [club_uid]}],
+                            }
+                        ]
+                    }
+                }
+            ),
+            # 3. available-slots (08:00, 08:30, 09:00 -> шаг 30, 120 мин от 08:00)
+            _mock_response(
+                json_data={
+                    "result": {
+                        "clubSlots": [
+                            {
+                                "slotGroups": [
+                                    {
+                                        "slots": [
+                                            {
+                                                "slot": "2026-12-18T08:00:00",
+                                                "past": False,
+                                            },
+                                            {
+                                                "slot": "2026-12-18T08:30:00",
+                                                "past": False,
+                                            },
+                                            {
+                                                "slot": "2026-12-18T09:00:00",
+                                                "past": False,
+                                            },
+                                            {
+                                                "slot": "2026-12-18T07:00:00",
+                                                "past": True,
+                                            },
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                }
+            ),
+            # 4. offers probe 08:00
+            _mock_response(
+                json_data={
+                    "result": {
+                        "oneCourtOffers": [
+                            {
+                                "price": 2900,
+                                "categories": [
+                                    {
+                                        "categoryName": "Крытые одиночные корты",
+                                        "courtClosureType": "INDOOR",
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                }
+            ),
+            # 5. offers probe 08:30
+            _mock_response(
+                json_data={
+                    "result": {
+                        "oneCourtOffers": [
+                            {
+                                "price": 3100,
+                                "categories": [
+                                    {
+                                        "categoryName": "Крытые одиночные корты",
+                                        "courtClosureType": "INDOOR",
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                }
+            ),
+            # 6. offers probe 09:00
+            _mock_response(
+                json_data={
+                    "result": {
+                        "oneCourtOffers": [
+                            {
+                                "price": 3500,
+                                "categories": [
+                                    {
+                                        "categoryName": "Крытые одиночные корты",
+                                        "courtClosureType": "INDOOR",
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                }
+            ),
+        ]
+
+        source = SimpleNamespace(
+            external_id=club_uid,
+            config={"sport_type": "TENNIS"},
+            booking_url="",
+            court=SimpleNamespace(
+                website="https://lundatennis.ru/", venue_sport="tennis"
+            ),
+        )
+        slots = LundaPadelProvider().fetch_slots(source, day, day, session=session)
+        self.assertEqual(len(slots), 3)
+        self.assertEqual(
+            [
+                (
+                    s.start_minute,
+                    s.max_duration_minutes,
+                    s.price,
+                    s.is_indoor,
+                    s.court_label,
+                )
+                for s in slots
+            ],
+            [
+                (480, 120, Decimal("2900.00"), True, "Крытые одиночные корты"),
+                (510, 90, Decimal("3100.00"), True, "Крытые одиночные корты"),
+                (540, 60, Decimal("3500.00"), True, "Крытые одиночные корты"),
+            ],
+        )

@@ -11,7 +11,12 @@ from django.utils.text import slugify
 from apps.content.utils import generate_unique_slug
 from apps.core.sports import VenueSport
 
-from .models import Court, CourtApplication, CourtRating
+from .models import (
+    Court,
+    CourtApplication,
+    CourtDiscoveryCandidate,
+    CourtRating,
+)
 from .surfaces import (
     CourtSurface,
     PadelSurface,
@@ -350,6 +355,50 @@ class CourtAdminForm(forms.ModelForm):
         elif slug:
             cleaned_data["slug"] = slugify(slug, allow_unicode=True) or slug
         return cleaned_data
+
+
+class CourtDiscoveryCandidateAdminForm(forms.ModelForm):
+    """Форма редактирования кандидата автопоиска в админке с чекбоксами покрытий."""
+
+    indoor_surfaces = _surface_multiple_choice("Покрытие крытых кортов")
+    outdoor_surfaces = _surface_multiple_choice("Покрытие открытых кортов")
+    padel_surfaces = forms.MultipleChoiceField(
+        label="Покрытие падел-корта",
+        choices=PadelSurface.choices,
+        widget=SurfaceCheckboxSelectMultiple(),
+        required=False,
+    )
+
+    class Meta:
+        model = CourtDiscoveryCandidate
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance and self.instance.pk:
+            self.initial["indoor_surfaces"] = self.instance.indoor_surfaces or []
+            self.initial["outdoor_surfaces"] = self.instance.outdoor_surfaces or []
+            self.initial["padel_surfaces"] = self.instance.padel_surfaces or []
+
+    def clean_venue_sport(self) -> str:
+        """Пустой вид спорта площадки считать теннисом."""
+        return str(self.cleaned_data.get("venue_sport") or VenueSport.TENNIS)
+
+    def clean_indoor_surfaces(self) -> list[str]:
+        """Оставить только канонические коды крытых покрытий."""
+        return normalize_surface_codes(self.cleaned_data.get("indoor_surfaces"))
+
+    def clean_outdoor_surfaces(self) -> list[str]:
+        """Оставить только канонические коды открытых покрытий."""
+        return normalize_surface_codes(self.cleaned_data.get("outdoor_surfaces"))
+
+    def clean_padel_surfaces(self) -> list[str]:
+        """Оставить только канонические покрытия падела."""
+        return normalize_padel_surface_codes(self.cleaned_data.get("padel_surfaces"))
+
+    def clean_website(self) -> str:
+        """Нормализовать сайт без схемы."""
+        return _normalize_website(str(self.cleaned_data.get("website") or ""))
 
 
 class CourtApplicationAdminForm(forms.ModelForm):

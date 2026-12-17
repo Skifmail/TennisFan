@@ -11,13 +11,25 @@ from django.http import HttpResponseRedirect
 from django.urls import reverse
 from django.utils.html import format_html
 
-from .forms import CourtAdminForm, CourtApplicationAdminForm
+from .discovery.pipeline import (
+    import_candidate_to_court,
+    start_discovery_run_async,
+)
+from .forms import (
+    CourtAdminForm,
+    CourtApplicationAdminForm,
+    CourtDiscoveryCandidateAdminForm,
+)
 from .geocoder import _normalize_address_for_geocode, geocode_address
 from .models import (
     Court,
     CourtApplication,
     CourtApplicationStatus,
     CourtAvailabilitySlot,
+    CourtDiscoveryCandidate,
+    CourtDiscoveryCandidateStatus,
+    CourtDiscoveryRun,
+    CourtDiscoveryRunStatus,
     CourtPhoto,
     CourtRating,
     CourtScheduleSource,
@@ -775,3 +787,564 @@ class CourtAvailabilitySlotAdmin(admin.ModelAdmin):
     def has_add_permission(self, request) -> bool:
         """Слоты заполняются автоматически при синхронизации."""
         return False
+
+
+@admin.register(CourtDiscoveryRun)
+class CourtDiscoveryRunAdmin(admin.ModelAdmin):
+    """Запуск и история автоматического поиска кортов по городам."""
+
+    change_list_template = "admin/courts/courtdiscoveryrun/change_list.html"
+
+    list_display = (
+        "id",
+        "city",
+        "venue_sport",
+        "status_badge",
+        "progress_display",
+        "created_count",
+        "duplicate_count",
+        "use_llm",
+        "candidates_link",
+        "created_at",
+    )
+    list_filter = ("status", "venue_sport", "use_llm")
+    search_fields = ("city", "error_message")
+    readonly_fields = (
+        "status",
+        "total_found",
+        "processed_count",
+        "created_count",
+        "duplicate_count",
+        "error_message",
+        "started_by",
+        "created_at",
+        "finished_at",
+    )
+    fields = (
+        "city",
+        "venue_sport",
+        "max_results",
+        "use_llm",
+        "status",
+        "total_found",
+        "processed_count",
+        "created_count",
+        "duplicate_count",
+        "error_message",
+        "started_by",
+        "created_at",
+        "finished_at",
+    )
+
+    def get_urls(self):
+        from django.urls import path
+
+        urls = super().get_urls()
+        custom = [
+            path(
+                "start/",
+                self.admin_site.admin_view(self.start_search_view),
+                name="courts_courtdiscoveryrun_start",
+            ),
+        ]
+        return custom + urls
+
+    def changelist_view(self, request, extra_context=None):
+        """Передать на страницу запуска статус настройки Яндекс API и GigaChat."""
+        from apps.core.gigachat import GigaChatClient
+        from apps.core.sports import VenueSport
+        from apps.courts.discovery.yandex_search import get_yandex_search_api_key
+
+        ctx = dict(extra_context or {})
+        ctx["yandex_configured"] = bool(get_yandex_search_api_key())
+        ctx["gigachat_configured"] = GigaChatClient().is_configured
+        ctx["sport_choices"] = VenueSport.choices
+        ctx["has_running_runs"] = CourtDiscoveryRun.objects.filter(
+            status__in=[
+                CourtDiscoveryRunStatus.PENDING,
+                CourtDiscoveryRunStatus.RUNNING,
+            ]
+        ).exists()
+        return super().changelist_view(request, extra_context=ctx)
+
+    def start_search_view(self, request):
+        """Принять POST из формы быстрого запуска поиска по городу и стартовать в фоне."""
+        if request.method != "POST":
+            return HttpResponseRedirect(
+                reverse("admin:courts_courtdiscoveryrun_changelist")
+            )
+        city = (request.POST.get("city") or "").strip()
+        venue_sport = (request.POST.get("venue_sport") or "tennis").strip()
+        use_llm = request.POST.get("use_llm") in ("on", "1", "true", "True")
+        try:
+            max_results = max(5, min(100, int(request.POST.get("max_results") or 30)))
+        except ValueError:
+            max_results = 30
+
+        if not city:
+            messages.error(request, "Укажите город для автоматического поиска кортов.")
+            return HttpResponseRedirect(
+                reverse("admin:courts_courtdiscoveryrun_changelist")
+            )
+
+        run = CourtDiscoveryRun.objects.create(
+            city=city[:120],
+            venue_sport=venue_sport,
+            max_results=max_results,
+            use_llm=use_llm,
+            status=CourtDiscoveryRunStatus.PENDING,
+            started_by=request.user if request.user.is_authenticated else None,
+        )
+        start_discovery_run_async(run.pk)
+        messages.success(
+            request,
+            f"Автопоиск по городу «{run.city}» запущен в фоне (#{run.pk}). "
+            "Страница будет обновлять прогресс автоматически; по завершении откройте список кандидатов.",
+        )
+        return HttpResponseRedirect(
+            reverse("admin:courts_courtdiscoveryrun_changelist")
+        )
+
+    def save_model(self, request, obj, form, change):
+        """Если запуск создан через стандартную форму «Добавить», сразу запустить его в фоне."""
+        if not change and request.user.is_authenticated and not obj.started_by_id:
+            obj.started_by = request.user
+        super().save_model(request, obj, form, change)
+        if not change:
+            start_discovery_run_async(obj.pk)
+            messages.success(
+                request,
+                f"Автопоиск по городу «{obj.city}» запущен в фоне (#{obj.pk}).",
+            )
+
+    @admin.display(description="Статус")
+    def status_badge(self, obj: CourtDiscoveryRun) -> str:
+        colors = {
+            CourtDiscoveryRunStatus.PENDING: "#6c757d",
+            CourtDiscoveryRunStatus.RUNNING: "#0d6efd",
+            CourtDiscoveryRunStatus.COMPLETED: "#2e7d32",
+            CourtDiscoveryRunStatus.FAILED: "#d9534f",
+        }
+        return cast(
+            str,
+            format_html(
+                '<span style="background:{};color:#fff;padding:2px 8px;border-radius:4px;white-space:nowrap;">{}</span>',
+                colors.get(obj.status, "#777"),
+                obj.get_status_display(),
+            ),
+        )
+
+    @admin.display(description="Прогресс")
+    def progress_display(self, obj: CourtDiscoveryRun) -> str:
+        if not obj.total_found:
+            return "—"
+        return f"{obj.processed_count} / {obj.total_found}"
+
+    @admin.display(description="Кандидаты")
+    def candidates_link(self, obj: CourtDiscoveryRun) -> str:
+        url = (
+            reverse("admin:courts_courtdiscoverycandidate_changelist")
+            + f"?run__id__exact={obj.pk}"
+        )
+        return cast(
+            str,
+            format_html('<a href="{}">Открыть ({})</a>', url, obj.created_count),
+        )
+
+
+@admin.register(CourtDiscoveryCandidate)
+class CourtDiscoveryCandidateAdmin(admin.ModelAdmin):
+    """Просмотр, доработка и массовое добавление найденных автопоиском кортов."""
+
+    form = CourtDiscoveryCandidateAdminForm
+
+    class Media:
+        js = ("js/admin_court_surfaces.js",)
+        css = {"all": ("css/admin_court_surfaces.css",)}
+
+    list_display = (
+        "name",
+        "city",
+        "address",
+        "status_badge",
+        "completeness_badge",
+        "missing_summary",
+        "schedule_badge",
+        "photos_count_display",
+        "duplicate_link",
+        "imported_link",
+    )
+    list_filter = ("status", "run", "city", "venue_sport", "llm_used")
+    search_fields = ("name", "city", "address", "website", "phone")
+    raw_id_fields = ("duplicate_of", "imported_court", "run")
+    readonly_fields = (
+        "run",
+        "external_source",
+        "external_id",
+        "llm_used",
+        "completeness_report",
+        "photo_selector_widget",
+        "schedule_sources_preview",
+        "duplicate_of",
+        "imported_court",
+        "created_at",
+        "updated_at",
+    )
+    actions = [
+        "import_selected_candidates",
+        "mark_selected_rejected",
+    ]
+
+    fieldsets = (
+        (
+            "Сводка проверки",
+            {
+                "fields": (
+                    "run",
+                    "status",
+                    "llm_used",
+                    "duplicate_of",
+                    "imported_court",
+                    "completeness_report",
+                )
+            },
+        ),
+        (
+            "Основная информация",
+            {
+                "fields": (
+                    "name",
+                    "city",
+                    "address",
+                    "district",
+                    "region",
+                    "geo_area",
+                    "description",
+                )
+            },
+        ),
+        (
+            "Характеристики",
+            {
+                "fields": (
+                    "venue_sport",
+                    "courts_count",
+                    "has_lighting",
+                    "is_indoor",
+                    "indoor_surfaces",
+                    "is_outdoor",
+                    "outdoor_surfaces",
+                    "has_glass_walls",
+                    "padel_surfaces",
+                )
+            },
+        ),
+        (
+            "Особенности",
+            {
+                "fields": (
+                    "sells_balls",
+                    "sells_water",
+                    "multiple_payment_methods",
+                    "racket_rental",
+                    "has_parking",
+                    "racket_stringing",
+                    "has_training",
+                )
+            },
+        ),
+        (
+            "Контакты и цены",
+            {
+                "fields": (
+                    "phone",
+                    "working_hours",
+                    "whatsapp",
+                    "website",
+                    "latitude",
+                    "longitude",
+                    "price_per_hour",
+                    "rental_price_min",
+                    "rental_price_max",
+                )
+            },
+        ),
+        (
+            "Найденные фото (выбор перед добавлением)",
+            {
+                "fields": ("photo_selector_widget",),
+            },
+        ),
+        (
+            "Найденное онлайн-расписание",
+            {
+                "fields": ("schedule_sources_preview",),
+            },
+        ),
+    )
+
+    def save_model(self, request, obj: CourtDiscoveryCandidate, form, change) -> None:
+        """Сохранить выбор фото из чекбоксов и пересчитать полноту карточки."""
+        if change and request.POST.get("_photo_selector_present") == "1":
+            selected_urls = set(request.POST.getlist("selected_photo_urls"))
+            main_url = (request.POST.get("main_photo_url") or "").strip()
+            updated_photos: list[dict] = []
+            for item in obj.photo_candidates or []:
+                if not isinstance(item, dict) or not item.get("url"):
+                    continue
+                url = str(item["url"])
+                updated_photos.append(
+                    {
+                        **item,
+                        "selected": url in selected_urls,
+                        "is_main": url == main_url,
+                    }
+                )
+            obj.photo_candidates = updated_photos
+
+        obj.refresh_review_state()
+        super().save_model(request, obj, form, change)
+
+    @admin.display(description="Статус")
+    def status_badge(self, obj: CourtDiscoveryCandidate) -> str:
+        colors = {
+            CourtDiscoveryCandidateStatus.READY: "#2e7d32",
+            CourtDiscoveryCandidateStatus.NEEDS_REVIEW: "#f0ad4e",
+            CourtDiscoveryCandidateStatus.DUPLICATE: "#6f42c1",
+            CourtDiscoveryCandidateStatus.IMPORTED: "#0d6efd",
+            CourtDiscoveryCandidateStatus.REJECTED: "#6c757d",
+        }
+        return cast(
+            str,
+            format_html(
+                '<span style="background:{};color:#fff;padding:2px 8px;border-radius:4px;white-space:nowrap;">{}</span>',
+                colors.get(obj.status, "#777"),
+                obj.get_status_display(),
+            ),
+        )
+
+    @admin.display(description="Полнота")
+    def completeness_badge(self, obj: CourtDiscoveryCandidate) -> str:
+        filled, total, _, _ = obj.compute_completeness()
+        color = "#2e7d32" if filled >= 8 else ("#d9822b" if filled >= 5 else "#c9302c")
+        return cast(
+            str,
+            format_html(
+                '<strong style="color:{};">{}/{}</strong>',
+                color,
+                filled,
+                total,
+            ),
+        )
+
+    @admin.display(description="Что проверить / не найдено")
+    def missing_summary(self, obj: CourtDiscoveryCandidate) -> str:
+        missing = list(obj.missing_fields or [])
+        if not missing:
+            return cast(
+                str, format_html('<span style="color:#2e7d32;">Всё заполнено</span>')
+            )
+        preview = ", ".join(missing[:4])
+        if len(missing) > 4:
+            preview += f" (+{len(missing) - 4})"
+        return cast(str, format_html('<span style="color:#8a6d3b;">{}</span>', preview))
+
+    @admin.display(description="Расписание")
+    def schedule_badge(self, obj: CourtDiscoveryCandidate) -> str:
+        supported = obj.supported_schedule_sources()
+        if not supported:
+            return cast(str, format_html('<span style="color:#888;">Нет</span>'))
+        providers = sorted({str(s.get("provider", "")).upper() for s in supported})
+        label = ", ".join(providers)
+        if len(supported) > 1:
+            label += f" ({len(supported)})"
+        return cast(
+            str,
+            format_html(
+                '<span style="background:#1b5e20;color:#fff;padding:2px 6px;border-radius:4px;white-space:nowrap;">{}</span>',
+                label,
+            ),
+        )
+
+    @admin.display(description="Фото")
+    def photos_count_display(self, obj: CourtDiscoveryCandidate) -> str:
+        selected = len(obj.selected_photo_urls())
+        total = len(obj.photo_candidates or [])
+        if not total:
+            return "0"
+        return f"{selected}/{total}"
+
+    @admin.display(description="Дубль")
+    def duplicate_link(self, obj: CourtDiscoveryCandidate) -> str:
+        if not obj.duplicate_of_id:
+            return "—"
+        url = reverse("admin:courts_court_change", args=[obj.duplicate_of_id])
+        return cast(
+            str,
+            format_html(
+                '<a href="{}" target="_blank">{}</a>', url, obj.duplicate_of.name
+            ),
+        )
+
+    @admin.display(description="Корт на сайте")
+    def imported_link(self, obj: CourtDiscoveryCandidate) -> str:
+        if not obj.imported_court_id:
+            return "—"
+        url = reverse("admin:courts_court_change", args=[obj.imported_court_id])
+        return cast(
+            str,
+            format_html(
+                '<a href="{}" target="_blank">{}</a>', url, obj.imported_court.name
+            ),
+        )
+
+    @admin.display(description="Отчёт по данным")
+    def completeness_report(self, obj: CourtDiscoveryCandidate) -> str:
+        from django.utils.safestring import mark_safe
+
+        filled, total, missing, notes = obj.compute_completeness()
+        all_notes = list(dict.fromkeys([*(obj.review_notes or []), *notes]))
+        parts: list[str] = [
+            format_html(
+                "<div><strong>Заполнено: {} из {}</strong></div>", filled, total
+            )
+        ]
+        if missing:
+            parts.append(
+                format_html(
+                    "<div style='margin-top:6px;'><strong>Не найдено:</strong> {}</div>",
+                    ", ".join(missing),
+                )
+            )
+        if all_notes:
+            items = "".join(format_html("<li>{}</li>", n) for n in all_notes)
+            parts.append(
+                format_html(
+                    "<div style='margin-top:6px;'><strong>Рекомендации:</strong>"
+                    "<ul style='margin:4px 0 0 18px;'>{}</ul></div>",
+                    mark_safe(items),
+                )
+            )
+        return cast(str, mark_safe("".join(parts)))
+
+    @admin.display(description="Выберите фото для загрузки")
+    def photo_selector_widget(self, obj: CourtDiscoveryCandidate) -> str:
+        photos = [
+            p
+            for p in (obj.photo_candidates or [])
+            if isinstance(p, dict) and p.get("url")
+        ]
+        if not photos:
+            return "Фотографии на сайте клуба не найдены."
+
+        cards: list[str] = [
+            '<input type="hidden" name="_photo_selector_present" value="1">',
+            '<div style="display:flex;flex-wrap:wrap;gap:12px;">',
+        ]
+        for idx, item in enumerate(photos):
+            url = str(item["url"])
+            checked = "checked" if item.get("selected", True) else ""
+            is_main = (
+                "checked"
+                if item.get("is_main")
+                or (idx == 0 and not any(p.get("is_main") for p in photos))
+                else ""
+            )
+            cards.append(
+                format_html(
+                    '<div style="border:1px solid #ccc;border-radius:6px;padding:8px;width:190px;background:#fafafa;">'
+                    '<a href="{url}" target="_blank" rel="noopener noreferrer">'
+                    '<img src="{url}" alt="" style="width:172px;height:115px;object-fit:cover;border-radius:4px;display:block;margin-bottom:6px;">'
+                    "</a>"
+                    '<label style="display:block;font-size:12px;margin-bottom:4px;">'
+                    '<input type="checkbox" name="selected_photo_urls" value="{url}" {checked}> Загрузить</label>'
+                    '<label style="display:block;font-size:12px;">'
+                    '<input type="radio" name="main_photo_url" value="{url}" {is_main}> Главное фото</label>'
+                    "</div>",
+                    url=url,
+                    checked=checked,
+                    is_main=is_main,
+                )
+            )
+        cards.append("</div>")
+        from django.utils.safestring import mark_safe
+
+        return cast(str, mark_safe("".join(cards)))
+
+    @admin.display(description="Найденные виджеты расписания")
+    def schedule_sources_preview(self, obj: CourtDiscoveryCandidate) -> str:
+        sources = obj.detected_schedule_sources or []
+        if not sources:
+            return "Виджеты онлайн-расписания на сайте не найдены."
+        rows: list[str] = ["<ul style='margin:0;padding-left:18px;'>"]
+        for item in sources:
+            if not isinstance(item, dict):
+                continue
+            status_txt = (
+                "поддерживается ✓" if item.get("supported") else "не поддерживается"
+            )
+            rows.append(
+                format_html(
+                    "<li><strong>{}</strong> [<code>{}</code>] — {} ({})</li>",
+                    item.get("provider", ""),
+                    item.get("external_id", ""),
+                    status_txt,
+                    item.get("note", ""),
+                )
+            )
+        rows.append("</ul>")
+        from django.utils.safestring import mark_safe
+
+        return cast(str, mark_safe("".join(rows)))
+
+    @admin.action(description="Добавить выбранные корты на сайт (с фото и расписанием)")
+    def import_selected_candidates(self, request, queryset) -> None:
+        """Создать Court, скачать выбранные фото и подключить/синхронизировать расписание."""
+        eligible = queryset.exclude(
+            status__in=[
+                CourtDiscoveryCandidateStatus.IMPORTED,
+                CourtDiscoveryCandidateStatus.REJECTED,
+            ]
+        )
+        imported = 0
+        total_photos = 0
+        total_slots = 0
+        errors = 0
+
+        for candidate in eligible:
+            try:
+                _, photos_saved, slots_synced = import_candidate_to_court(
+                    candidate,
+                    download_photos=True,
+                    sync_schedule=True,
+                )
+                imported += 1
+                total_photos += photos_saved
+                total_slots += slots_synced
+            except Exception as exc:
+                logger.exception("Ошибка импорта кандидата #%s: %s", candidate.pk, exc)
+                errors += 1
+
+        if imported:
+            messages.success(
+                request,
+                f"Добавлено кортов на сайт: {imported} "
+                f"(загружено фото: {total_photos}, синхронизировано слотов расписания: {total_slots}).",
+            )
+        if errors:
+            messages.error(
+                request,
+                f"Не удалось добавить кандидатов: {errors}. Подробности в логе.",
+            )
+        if not imported and not errors:
+            messages.info(
+                request,
+                "Среди выбранных нет новых кандидатов (уже добавленные и отклонённые пропускаются).",
+            )
+
+    @admin.action(description="Отклонить выбранных кандидатов")
+    def mark_selected_rejected(self, request, queryset) -> None:
+        updated = queryset.exclude(
+            status=CourtDiscoveryCandidateStatus.IMPORTED
+        ).update(status=CourtDiscoveryCandidateStatus.REJECTED)
+        messages.success(request, f"Отклонено кандидатов: {updated}.")

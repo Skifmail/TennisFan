@@ -564,6 +564,35 @@ YANDEX_METRIKA_ID: Final = (
 YANDEX_MAPS_API_KEY = os.environ.get("YANDEX_MAPS_API_KEY", "")
 YANDEX_GEOCODER_API_KEY = os.environ.get("YANDEX_GEOCODER_API_KEY", "")
 YANDEX_GEOCODER_REFERER = os.environ.get("YANDEX_GEOCODER_REFERER", "")
+YANDEX_SEARCH_API_KEY = os.environ.get("YANDEX_SEARCH_API_KEY", "")
+
+# ------------------------------------------------------------------------------
+# GIGACHAT (Сбер / Cloud.ru — для автозаполнения кортов и будущего ИИ-помощника)
+# ------------------------------------------------------------------------------
+# Поддерживаются два режима:
+#   1. Прямой GigaChat API (developers.sber.ru): GIGACHAT_AUTH_KEY + GIGACHAT_SCOPE
+#   2. Прямой Bearer-ключ (Cloud.ru Evolution Foundation Models и т.п.):
+#      GIGACHAT_API_KEY + GIGACHAT_API_URL + GIGACHAT_MODEL
+GIGACHAT_AUTH_KEY = os.environ.get("GIGACHAT_AUTH_KEY", "").strip()
+GIGACHAT_API_KEY = os.environ.get("GIGACHAT_API_KEY", "").strip()
+GIGACHAT_SCOPE = os.environ.get("GIGACHAT_SCOPE", "GIGACHAT_API_PERS").strip()
+GIGACHAT_MODEL = os.environ.get("GIGACHAT_MODEL", "GigaChat").strip()
+GIGACHAT_OAUTH_URL = os.environ.get(
+    "GIGACHAT_OAUTH_URL",
+    "https://ngw.devices.sberbank.ru:9443/api/v2/oauth",
+).strip()
+GIGACHAT_API_URL = os.environ.get(
+    "GIGACHAT_API_URL",
+    "https://api.giga.chat/v1/chat/completions",
+).strip()
+GIGACHAT_CA_BUNDLE = os.environ.get("GIGACHAT_CA_BUNDLE", "").strip()
+_gigachat_verify_raw = os.environ.get("GIGACHAT_VERIFY_SSL", "").strip().lower()
+if _gigachat_verify_raw in ("1", "true", "yes"):
+    GIGACHAT_VERIFY_SSL: bool | str = GIGACHAT_CA_BUNDLE or True
+elif _gigachat_verify_raw in ("0", "false", "no"):
+    GIGACHAT_VERIFY_SSL = False
+else:
+    GIGACHAT_VERIFY_SSL = GIGACHAT_CA_BUNDLE or False
 
 # ------------------------------------------------------------------------------
 # CRON

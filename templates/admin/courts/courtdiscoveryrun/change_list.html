@@ -1,0 +1,96 @@
+{% extends "admin/change_list.html" %}
+{% load i18n %}
+
+{% block extrahead %}
+{{ block.super }}
+{% if has_running_runs %}
+<meta http-equiv="refresh" content="6">
+{% endif %}
+{% endblock %}
+
+{% block content_title %}
+<h1>Автоматический поиск и добавление кортов</h1>
+{% endblock %}
+
+{% block result_list %}
+<div style="margin: 0 0 20px; padding: 16px 20px; background: var(--darkened-bg, #f8f9fa); border: 1px solid var(--border-color, #ddd); border-radius: 6px; max-width: 960px;">
+    <h2 style="margin-top: 0; font-size: 16px;">Запустить поиск кортов и клубов по городу</h2>
+    <p style="margin: 6px 0 12px; color: var(--body-quiet-color, #555);">
+        Система найдёт клубы в городе через Яндекс Поиск по организациям, обойдёт их сайты,
+        соберёт фото и виджеты онлайн-расписания, составит описание и характеристики через GigaChat
+        и проверит дубли по базе. После проверки вы выберете, какие корты добавить на сайт.
+    </p>
+
+    <div style="margin-bottom: 12px; font-size: 13px;">
+        <strong>Статус интеграций:</strong>
+        {% if yandex_configured %}
+            <span style="color: #2e7d32; font-weight: 600;">Яндекс Поиск по организациям ✓</span>
+        {% else %}
+            <span style="color: #c9302c; font-weight: 600;">Яндекс API ключ не задан (YANDEX_GEOCODER_API_KEY / YANDEX_SEARCH_API_KEY)</span>
+        {% endif %}
+        &nbsp;|&nbsp;
+        {% if gigachat_configured %}
+            <span style="color: #2e7d32; font-weight: 600;">GigaChat ✓</span>
+        {% else %}
+            <span style="color: #b7791f; font-weight: 600;">GigaChat не настроен (GIGACHAT_AUTH_KEY / GIGACHAT_API_KEY) — поиск сработает без ИИ-описаний</span>
+        {% endif %}
+    </div>
+
+    <form method="post" action="{% url 'admin:courts_courtdiscoveryrun_start' %}" style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;">
+        {% csrf_token %}
+        <div>
+            <label for="id_discovery_city" style="display: block; font-weight: 600; margin-bottom: 4px;">Город:</label>
+            <input
+                type="text"
+                id="id_discovery_city"
+                name="city"
+                placeholder="Например: Казань, Сочи, Москва"
+                required
+                style="min-width: 240px; padding: 6px 10px;"
+            >
+        </div>
+        <div>
+            <label for="id_discovery_sport" style="display: block; font-weight: 600; margin-bottom: 4px;">Вид спорта:</label>
+            <select id="id_discovery_sport" name="venue_sport" style="padding: 6px 10px;">
+                {% for val, label in sport_choices %}
+                <option value="{{ val }}">{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="id_discovery_limit" style="display: block; font-weight: 600; margin-bottom: 4px;">Лимит:</label>
+            <input
+                type="number"
+                id="id_discovery_limit"
+                name="max_results"
+                value="30"
+                min="5"
+                max="100"
+                style="width: 80px; padding: 6px 8px;"
+            >
+        </div>
+        <div style="padding-bottom: 6px;">
+            <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600;">
+                <input type="checkbox" name="use_llm" value="1" {% if gigachat_configured %}checked{% endif %}>
+                Заполнять через GigaChat
+            </label>
+        </div>
+        <div>
+            <button
+                type="submit"
+                class="default"
+                style="background: #2e7d32; color: #fff; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-weight: 600;"
+            >
+                Найти корты
+            </button>
+        </div>
+    </form>
+
+    {% if has_running_runs %}
+    <p style="margin: 12px 0 0; color: #0d6efd; font-weight: 600;">
+        Идёт поиск в фоне… Страница автоматически обновляется каждые 6 секунд.
+    </p>
+    {% endif %}
+</div>
+{{ block.super }}
+{% endblock %}

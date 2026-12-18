@@ -35,6 +35,32 @@ _WA_LINK_RE = re.compile(
     re.IGNORECASE,
 )
 _WHITESPACE_RE = re.compile(r"\s+")
+_CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-zа-я0-9])(?=[A-ZА-Я])")
+_TOKEN_SPLIT_RE = re.compile(r"[^a-zа-я0-9]+")
+_REVIEW_TOKENS: frozenset[str] = frozenset(
+    {
+        "review",
+        "reviews",
+        "reviewed",
+        "rating",
+        "ratings",
+        "testimonial",
+        "testimonials",
+        "feedback",
+        "otzyv",
+    }
+)
+_REVIEW_ATTRS: tuple[str, ...] = (
+    "id",
+    "class",
+    "role",
+    "itemprop",
+    "itemtype",
+    "data-name",
+    "data-testid",
+    "aria-label",
+)
+_STRUCTURAL_TAGS: frozenset[str] = frozenset({"html", "body", "main"})
 
 
 @dataclass(slots=True)
@@ -67,13 +93,51 @@ def _fetch_html(session: requests.Session, url: str) -> tuple[str, str] | None:
     return resp.url, resp.text[:400_000]
 
 
+def _has_review_marker(value: str) -> bool:
+    """Проверить, содержит ли значение атрибута признак блока отзывов/рейтинга."""
+    if not value:
+        return False
+    spaced = _CAMEL_BOUNDARY_RE.sub(" ", value).lower()
+    tokens = [token for token in _TOKEN_SPLIT_RE.split(spaced) if token]
+    return any(
+        token in _REVIEW_TOKENS
+        or token.startswith("отзыв")
+        or token.startswith("рейтинг")
+        or token in ("оценка", "оценки", "оценок")
+        for token in tokens
+    )
+
+
+def _is_review_related_element(el: lxml_html.HtmlElement) -> bool:
+    """Определить, что элемент разметки относится к отзывам, оценкам или UGC."""
+    for attr in _REVIEW_ATTRS:
+        value = str(el.get(attr) or "").strip()
+        if value and _has_review_marker(value):
+            return True
+    return False
+
+
 def _extract_visible_text(doc: lxml_html.HtmlElement) -> str:
-    """Извлечь очищенный видимый текст со страницы (без script/style/nav/footer)."""
+    """Извлечь видимый официальный текст страницы.
+
+    Скрипты, стили и блоки отзывов/рейтингов пользователей исключаются:
+    отзывы не являются официальными фактами о клубе и не должны попадать
+    в описание кандидата.
+    """
     tree = lxml_html.fromstring(lxml_html.tostring(doc, encoding="unicode"))
     for tag in tree.xpath("//script|//style|//noscript|//svg|//template"):
         parent = tag.getparent()
         if parent is not None:
             parent.remove(tag)
+    for el in list(tree.iterdescendants()):
+        if not isinstance(el.tag, str):
+            continue
+        if el.tag.lower() in _STRUCTURAL_TAGS:
+            continue
+        if _is_review_related_element(el):
+            parent = el.getparent()
+            if parent is not None:
+                parent.remove(el)
     raw = " ".join(tree.itertext())
     return _WHITESPACE_RE.sub(" ", raw).strip()
 

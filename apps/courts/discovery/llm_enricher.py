@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -16,7 +17,7 @@ from apps.courts.surfaces import (
     normalize_surface_codes,
 )
 
-from .base import detect_sport_evidence
+from .base import detect_sport_evidence, is_placeholder_address
 
 _SYSTEM_PROMPT = """Ты помощник редактора каталога теннисных и падел-кортов TennisFan.
 Тебе даны данные организации из картографического справочника (2ГИС / Яндекс Карты) и текст с официального сайта клуба.
@@ -25,6 +26,7 @@ _SYSTEM_PROMPT = """Ты помощник редактора каталога т
 ПРАВИЛА:
 1. Ничего не выдумывай. Используй только факты из переданных данных. Если в данных нет информации о цене, количестве кортов, покрытии, парковке, прокате или услуге — ставь null (для чисел/строк) или false (для булевых флагов) и при необходимости добавь короткую заметку в review_notes.
 2. Поле description: напиши живое, грамотное, полезное описание клуба для игроков (2–4 предложения на русском) строго по переданным фактам. Не добавляй рекламных штампов вроде «уникальный», не упоминай сайт, отсутствие данных или контакты/телефоны в тексте. Не приписывай клубу удобства, покрытия, корты, услуги и цены, которых нет в данных. Если фактов мало, напиши 1–2 нейтральных фактических предложения по данным справочника (название, город, адрес, категории, часы), без недоказанных характеристик.
+   В тексте сайта могут встречаться отзывы, оценки, рейтинги и другой пользовательский контент (например, на сайтах-визитках Яндекс Карт) — полностью игнорируй их. Не пересказывай и не цитируй отзывы, не делай из них выводов о клубе, не пиши «в отзывах отмечают», «пользователи хвалят», «по отзывам», не упоминай рейтинг и число оценок.
 3. venue_sport: строго одно из "tennis", "padel", "both" и только на основе переданных данных. Не противоречь названию, категориям и тексту: если данных только о теннисе — "tennis", только о паделе — "padel", явно есть и теннис, и падел — "both".
 4. Покрытия теннисных кортов (indoor_surfaces и outdoor_surfaces): массивы строго из кодов "hard", "clay", "teraflex", "other".
 5. Покрытия падел-кортов (padel_surfaces): массив строго из кодов "artificial_grass", "mondo", "other".
@@ -55,6 +57,29 @@ _SYSTEM_PROMPT = """Ты помощник редактора каталога т
   "rental_price_max": null,
   "review_notes": ["что стоит проверить вручную"]
 }"""
+
+
+def _description_mentions_reviews(description: str) -> bool:
+    """Проверить, что описание опирается на отзывы, рейтинги или UGC.
+
+    Args:
+        description: Описание, сгенерированное моделью.
+
+    Returns:
+        bool: True, если текст пересказывает отзывы вместо официальных фактов.
+    """
+    text = (description or "").lower()
+    if not text:
+        return False
+    review_patterns = (
+        r"отзыв",
+        r"рейтинг",
+        r"\breviews?\b",
+        r"\bratings?\b",
+        r"(?:пользовател|посетител|гост|игрок|клиент)[а-яё]*\s+"
+        r"(?:отмечают|хвалят|советуют|пишут|говорят|оценивают)",
+    )
+    return any(re.search(pattern, text) for pattern in review_patterns)
 
 
 @dataclass(slots=True)
@@ -160,12 +185,14 @@ def build_directory_description(
     city_part = f" в городе {clean_city}" if clean_city else ""
     parts = [f"{clean_name} — площадка для игры в {sport_label}{city_part}."]
 
-    location = (address or "").strip()
+    location = "" if is_placeholder_address(address) else (address or "").strip()
     district_clean = (district or "").strip()
-    if district_clean and district_clean.lower() not in location.lower():
-        location = f"{location}, {district_clean}" if location else district_clean
     if location:
+        if district_clean and district_clean.lower() not in location.lower():
+            location = f"{location}, {district_clean}"
         parts.append(f"Адрес: {location}.")
+    elif district_clean:
+        parts.append(f"Район: {district_clean}.")
 
     hours = (working_hours or "").strip()
     if hours:
@@ -344,7 +371,14 @@ def enrich_court_with_gigachat(
         is_outdoor = True
 
     description = str(raw.get("description") or "").strip()[:3000]
-    if len(description) < 30:
+    mentions_reviews = _description_mentions_reviews(description)
+    if len(description) < 30 or mentions_reviews:
+        if mentions_reviews:
+            notes.append(
+                "Описание из GigaChat пересказывало отзывы — заменено "
+                "фактическим описанием из справочника."
+            )
+            notes = notes[:10]
         description = fallback_description
 
     return EnrichedCourtData(

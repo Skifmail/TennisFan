@@ -37,6 +37,23 @@ _VENUE_SUPPORTED_SPORTS: dict[str, frozenset[str]] = {
 
 _WA_DIGITS_RE = re.compile(r"\d+")
 
+# Служебные значения, которые справочники иногда возвращают вместо адреса.
+_PLACEHOLDER_ADDRESS_VALUES: frozenset[str] = frozenset(
+    {
+        "объект",
+        "объект не указан",
+        "без адреса",
+        "адрес не указан",
+        "адрес отсутствует",
+        "нет",
+        "не указан",
+        "n/a",
+        "-",
+        "—",
+        ".",
+    }
+)
+
 
 class OrgSearchError(RuntimeError):
     """Базовая ошибка запроса к внешнему API поиска организаций."""
@@ -71,15 +88,11 @@ def strip_city_prefix_from_address(full_address: str, city: str) -> str:
     parts = [p.strip() for p in raw.split(",") if p.strip()]
     city_low = (city or "").strip().lower()
     cleaned: list[str] = []
-    skip_until_after_city = False
     for idx, part in enumerate(parts):
         low = part.lower().removeprefix("г. ").removeprefix("город ").strip()
         if low == city_low:
             cleaned = parts[idx + 1 :]
-            skip_until_after_city = True
-            break
-    if skip_until_after_city and cleaned:
-        return ", ".join(cleaned)
+            return ", ".join(cleaned)
     filtered = [
         p
         for p in parts
@@ -89,6 +102,47 @@ def strip_city_prefix_from_address(full_address: str, city: str) -> str:
         and not p.lower().startswith("республика ")
     ]
     return ", ".join(filtered) if filtered else raw
+
+
+def is_placeholder_address(address: str) -> bool:
+    """Проверить, что адрес пустой или является служебной заглушкой справочника.
+
+    Args:
+        address: Значение адреса из справочника или карточки.
+
+    Returns:
+        bool: True, если в поле нет настоящего адреса.
+    """
+    normalized = (address or "").strip().strip(".,").lower()
+    return not normalized or normalized in _PLACEHOLDER_ADDRESS_VALUES
+
+
+def resolve_clean_address(
+    address: str,
+    *,
+    full_address: str = "",
+    city: str = "",
+) -> str:
+    """Вернуть настоящий адрес, заменив заглушку вроде «Объект» полным адресом.
+
+    Args:
+        address: Краткий адрес из справочника.
+        full_address: Полный адрес организации из того же ответа.
+        city: Город, который нужно убрать из начала полного адреса.
+
+    Returns:
+        str: Очищенный адрес или пустая строка, если реального адреса нет.
+    """
+    cleaned = (address or "").strip()
+    if not is_placeholder_address(cleaned):
+        return cleaned[:255]
+    full = (full_address or "").strip()
+    if not full:
+        return ""
+    stripped = strip_city_prefix_from_address(full, city).strip()
+    if is_placeholder_address(stripped):
+        return ""
+    return stripped[:255]
 
 
 def detect_sport_evidence(name: str, categories: list[str]) -> set[str]:

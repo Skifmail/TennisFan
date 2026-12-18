@@ -12,11 +12,13 @@ from django.http import HttpResponseRedirect
 from django.urls import reverse
 from django.utils.html import format_html
 
+from .discovery.base import DISCOVERY_MAX_START_PAGE, DISCOVERY_PAGE_SIZE
 from .discovery.pipeline import (
     get_default_discovery_provider,
     import_candidate_to_court,
     start_discovery_run_async,
 )
+from .discovery.twogis_search import TWOGIS_DEMO_MAX_PAGE
 from .forms import (
     CourtAdminForm,
     CourtApplicationAdminForm,
@@ -904,41 +906,85 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
         "provider_badge",
         "venue_sport",
         "status_badge",
+        "pagination_badge",
         "progress_display",
         "created_count",
+        "skipped_existing_count",
         "duplicate_count",
         "use_llm",
         "candidates_link",
         "created_at",
     )
-    list_filter = ("status", "provider", "venue_sport", "use_llm")
-    search_fields = ("city", "error_message")
+    list_filter = (
+        "status",
+        "provider",
+        "venue_sport",
+        "skip_existing",
+        "has_more_pages",
+        "use_llm",
+    )
+    search_fields = ("city", "error_message", "pagination_note")
     readonly_fields = (
         "status",
         "total_found",
         "processed_count",
         "created_count",
+        "skipped_existing_count",
         "duplicate_count",
+        "pages_fetched",
+        "last_page",
+        "next_page",
+        "has_more_pages",
+        "pagination_note",
         "error_message",
         "started_by",
         "created_at",
         "finished_at",
     )
-    fields = (
-        "city",
-        "provider",
-        "venue_sport",
-        "max_results",
-        "use_llm",
-        "status",
-        "total_found",
-        "processed_count",
-        "created_count",
-        "duplicate_count",
-        "error_message",
-        "started_by",
-        "created_at",
-        "finished_at",
+    fieldsets = (
+        (
+            "Параметры поиска",
+            {
+                "fields": (
+                    "city",
+                    "provider",
+                    "venue_sport",
+                    "max_results",
+                    "start_page",
+                    "skip_existing",
+                    "use_llm",
+                )
+            },
+        ),
+        (
+            "Результаты и пагинация",
+            {
+                "fields": (
+                    "status",
+                    "total_found",
+                    "processed_count",
+                    "created_count",
+                    "skipped_existing_count",
+                    "duplicate_count",
+                    "pages_fetched",
+                    "last_page",
+                    "next_page",
+                    "has_more_pages",
+                    "pagination_note",
+                    "error_message",
+                )
+            },
+        ),
+        (
+            "Служебная информация",
+            {
+                "fields": (
+                    "started_by",
+                    "created_at",
+                    "finished_at",
+                )
+            },
+        ),
     )
 
     def get_urls(self):
@@ -958,6 +1004,12 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
         """Передать на страницу запуска сводку CRM-шапки, статус API и параметры формы."""
         from apps.core.sports import VenueSport
 
+        continue_from_raw = (request.GET.get("continue_from") or "").strip()
+        if "continue_from" in request.GET:
+            mutable_get = request.GET.copy()
+            mutable_get.pop("continue_from", None)
+            request.GET = mutable_get
+
         ctx = dict(extra_context or {})
         nav = _build_discovery_nav_context()
         ctx["discovery_nav"] = nav
@@ -970,12 +1022,54 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
         ctx["default_provider"] = nav["default_provider"]
         ctx["sport_choices"] = VenueSport.choices
         ctx["has_running_runs"] = bool(nav["running_runs"])
+        ctx["discovery_page_size"] = DISCOVERY_PAGE_SIZE
+        ctx["discovery_max_start_page"] = DISCOVERY_MAX_START_PAGE
+        ctx["twogis_demo_max_page"] = TWOGIS_DEMO_MAX_PAGE
+
+        launch_form: dict[str, Any] = {
+            "city": "",
+            "provider": nav["default_provider"],
+            "venue_sport": VenueSport.TENNIS,
+            "max_results": 30,
+            "start_page": 1,
+            "skip_existing": True,
+            "use_llm": bool(nav["gigachat_configured"]),
+            "continued_from": None,
+        }
+        if continue_from_raw.isdigit():
+            source_run = CourtDiscoveryRun.objects.filter(
+                pk=int(continue_from_raw)
+            ).first()
+            if source_run is not None:
+                suggested_page = source_run.next_page or (
+                    (source_run.last_page + 1)
+                    if source_run.last_page > 0
+                    else (source_run.start_page + 1)
+                )
+                suggested_page = max(
+                    1, min(DISCOVERY_MAX_START_PAGE, int(suggested_page))
+                )
+                launch_form.update(
+                    {
+                        "city": source_run.city,
+                        "provider": source_run.provider,
+                        "venue_sport": source_run.venue_sport,
+                        "max_results": source_run.max_results,
+                        "start_page": suggested_page,
+                        "skip_existing": True,
+                        "use_llm": source_run.use_llm,
+                        "continued_from": source_run,
+                    }
+                )
+        ctx["launch_form"] = launch_form
         return super().changelist_view(request, extra_context=ctx)
 
     def get_changeform_initial_data(self, request):
         """Подставить активный источник поиска по умолчанию в стандартную форму добавления."""
         initial = super().get_changeform_initial_data(request)
         initial.setdefault("provider", get_default_discovery_provider())
+        initial.setdefault("start_page", 1)
+        initial.setdefault("skip_existing", True)
         return initial
 
     def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
@@ -999,10 +1093,21 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
         )
         venue_sport = (request.POST.get("venue_sport") or "tennis").strip()
         use_llm = request.POST.get("use_llm") in ("on", "1", "true", "True")
+        skip_existing = request.POST.get("skip_existing") in ("on", "1", "true", "True")
         try:
             max_results = max(5, min(100, int(request.POST.get("max_results") or 30)))
         except ValueError:
             max_results = 30
+        try:
+            start_page = max(
+                1,
+                min(
+                    DISCOVERY_MAX_START_PAGE,
+                    int(request.POST.get("start_page") or 1),
+                ),
+            )
+        except ValueError:
+            start_page = 1
 
         if not city:
             messages.error(request, "Укажите город для автоматического поиска кортов.")
@@ -1015,14 +1120,20 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
             provider=provider,
             venue_sport=venue_sport,
             max_results=max_results,
+            start_page=start_page,
+            skip_existing=skip_existing,
             use_llm=use_llm,
             status=CourtDiscoveryRunStatus.PENDING,
             started_by=request.user if request.user.is_authenticated else None,
         )
         start_discovery_run_async(run.pk)
+        mode_bits = [f"со стр. {run.start_page}"]
+        if run.skip_existing:
+            mode_bits.append("пропуск существующих")
         messages.success(
             request,
-            f"Автопоиск по городу «{run.city}» ({run.get_provider_display()}) запущен в фоне (#{run.pk}). "
+            f"Автопоиск по городу «{run.city}» ({run.get_provider_display()}, "
+            f"{', '.join(mode_bits)}) запущен в фоне (#{run.pk}). "
             "Страница будет обновлять прогресс автоматически; по завершении откройте список кандидатов.",
         )
         return HttpResponseRedirect(
@@ -1075,25 +1186,104 @@ class CourtDiscoveryRunAdmin(admin.ModelAdmin):
             ),
         )
 
+    @admin.display(description="Страницы / режим", ordering="start_page")
+    def pagination_badge(self, obj: CourtDiscoveryRun) -> str:
+        """Показать диапазон просмотренных страниц, режим пропуска и наличие продолжения."""
+        from django.utils.safestring import mark_safe
+
+        if obj.last_page and obj.last_page > obj.start_page:
+            page_label = f"Стр. {obj.start_page}–{obj.last_page}"
+        elif obj.last_page:
+            page_label = f"Стр. {obj.last_page}"
+        else:
+            page_label = f"Со стр. {obj.start_page}"
+
+        parts: list[str] = [
+            format_html(
+                '<span class="cd-pill cd-pill--neutral" title="{}">{}</span>',
+                obj.pagination_note or "1 страница = 10 организаций",
+                page_label,
+            )
+        ]
+        if obj.skip_existing:
+            parts.append(
+                format_html(
+                    '<span class="cd-pill cd-pill--blue" '
+                    'title="Уже существующие на сайте корты и прошлые кандидаты пропускались при поиске">'
+                    "{}</span>",
+                    "Без дублей",
+                )
+            )
+        if obj.has_more_pages and obj.next_page:
+            parts.append(
+                format_html(
+                    '<span class="cd-muted-text" title="{}">→ стр. {}</span>',
+                    obj.pagination_note
+                    or f"В источнике остались организации — можно продолжить со стр. {obj.next_page}",
+                    obj.next_page,
+                )
+            )
+        return cast(
+            str,
+            mark_safe(f'<span class="cd-inline-stack">{"".join(parts)}</span>'),
+        )
+
     @admin.display(description="Прогресс")
     def progress_display(self, obj: CourtDiscoveryRun) -> str:
         if not obj.total_found:
             return "—"
         return f"{obj.processed_count} / {obj.total_found}"
 
-    @admin.display(description="Кандидаты")
+    @admin.display(description="Кандидаты и продолжение")
     def candidates_link(self, obj: CourtDiscoveryRun) -> str:
+        from django.utils.safestring import mark_safe
+
         url = (
             reverse("admin:courts_courtdiscoverycandidate_changelist")
             + f"?run__id__exact={obj.pk}"
         )
-        return cast(
-            str,
+        buttons: list[str] = [
             format_html(
                 '<a href="{}" class="cd-btn cd-btn--sm">Открыть ({})</a>',
                 url,
                 obj.created_count,
-            ),
+            )
+        ]
+        if (
+            obj.status == CourtDiscoveryRunStatus.COMPLETED
+            and obj.has_more_pages
+            and obj.next_page
+        ):
+            continue_url = (
+                reverse("admin:courts_courtdiscoveryrun_changelist")
+                + f"?continue_from={obj.pk}"
+            )
+            buttons.append(
+                format_html(
+                    '<a href="{url}" class="cd-btn cd-btn--sm cd-btn--primary" '
+                    'data-cd-prefill-run="1" '
+                    'data-run-id="{run_id}" '
+                    'data-city="{city}" '
+                    'data-provider="{provider}" '
+                    'data-sport="{sport}" '
+                    'data-limit="{limit}" '
+                    'data-start-page="{next_page}" '
+                    'data-use-llm="{use_llm}" '
+                    'title="Заполнить форму запуска выше, чтобы продолжить этот поиск со стр. {next_page}">'
+                    "Со стр. {next_page} →</a>",
+                    url=continue_url,
+                    run_id=obj.pk,
+                    city=obj.city,
+                    provider=obj.provider,
+                    sport=obj.venue_sport,
+                    limit=obj.max_results,
+                    next_page=obj.next_page,
+                    use_llm="1" if obj.use_llm else "0",
+                )
+            )
+        return cast(
+            str,
+            mark_safe(f'<span class="cd-inline-stack">{"".join(buttons)}</span>'),
         )
 
 
@@ -1479,10 +1669,14 @@ class CourtDiscoveryCandidateAdmin(admin.ModelAdmin):
     @admin.action(description="Добавить выбранные корты на сайт (с фото и расписанием)")
     def import_selected_candidates(self, request, queryset) -> None:
         """Создать Court, скачать выбранные фото и подключить/синхронизировать расписание."""
+        skipped_duplicates = queryset.filter(
+            status=CourtDiscoveryCandidateStatus.DUPLICATE
+        ).count()
         eligible = queryset.exclude(
             status__in=[
                 CourtDiscoveryCandidateStatus.IMPORTED,
                 CourtDiscoveryCandidateStatus.REJECTED,
+                CourtDiscoveryCandidateStatus.DUPLICATE,
             ]
         )
         imported = 0
@@ -1510,15 +1704,21 @@ class CourtDiscoveryCandidateAdmin(admin.ModelAdmin):
                 f"Добавлено кортов на сайт: {imported} "
                 f"(загружено фото: {total_photos}, синхронизировано слотов расписания: {total_slots}).",
             )
+        if skipped_duplicates:
+            messages.warning(
+                request,
+                f"Пропущено дублей: {skipped_duplicates} — они уже совпадают с кортами на сайте. "
+                "Если нужно импортировать такой объект вручную, откройте его карточку и смените статус.",
+            )
         if errors:
             messages.error(
                 request,
                 f"Не удалось добавить кандидатов: {errors}. Подробности в логе.",
             )
-        if not imported and not errors:
+        if not imported and not errors and not skipped_duplicates:
             messages.info(
                 request,
-                "Среди выбранных нет новых кандидатов (уже добавленные и отклонённые пропускаются).",
+                "Среди выбранных нет новых кандидатов (уже добавленные, дубли и отклонённые пропускаются).",
             )
 
     @admin.action(description="Отклонить выбранных кандидатов")

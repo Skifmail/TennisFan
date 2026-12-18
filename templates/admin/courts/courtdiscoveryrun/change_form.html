@@ -17,6 +17,16 @@
                 <h2 class="cd-hero-name">Запуск #{{ original.pk }} — {{ original.city }}</h2>
                 <span class="cd-pill cd-pill--neutral">{{ original.get_provider_display }}</span>
                 <span class="cd-pill cd-pill--neutral">{{ original.get_venue_sport_display }}</span>
+                {% if original.last_page and original.last_page > original.start_page %}
+                    <span class="cd-pill cd-pill--neutral">Стр. {{ original.start_page }}–{{ original.last_page }}</span>
+                {% elif original.last_page %}
+                    <span class="cd-pill cd-pill--neutral">Стр. {{ original.last_page }}</span>
+                {% else %}
+                    <span class="cd-pill cd-pill--neutral">Со стр. {{ original.start_page }}</span>
+                {% endif %}
+                {% if original.skip_existing %}
+                    <span class="cd-pill cd-pill--blue">Пропуск существующих</span>
+                {% endif %}
                 {% if original.status == 'completed' %}
                     <span class="cd-pill cd-pill--green">{{ original.get_status_display }}</span>
                 {% elif original.status == 'running' %}
@@ -29,14 +39,24 @@
             </div>
             <p class="cd-hero-subtitle">
                 Найдено: {{ original.total_found }} · Обработано: {{ original.processed_count }} ·
-                Создано кандидатов: {{ original.created_count }} · Дублей: {{ original.duplicate_count }}
+                Создано кандидатов: {{ original.created_count }} · Пропущено существующих: {{ original.skipped_existing_count }} ·
+                Дублей: {{ original.duplicate_count }}
             </p>
+            {% if original.pagination_note %}
+            <p class="cd-hero-subtitle">{{ original.pagination_note }}</p>
+            {% endif %}
         </div>
         <div class="cd-actions-row">
             <a href="{% url 'admin:courts_courtdiscoverycandidate_changelist' %}?run__id__exact={{ original.pk }}"
                class="cd-btn cd-btn--sm cd-btn--primary">
                 Кандидаты запуска ({{ original.created_count }})
             </a>
+            {% if original.status == 'completed' and original.has_more_pages and original.next_page %}
+            <a href="{% url 'admin:courts_courtdiscoveryrun_changelist' %}?continue_from={{ original.pk }}"
+               class="cd-btn cd-btn--sm cd-btn--call">
+                Продолжить со стр. {{ original.next_page }} →
+            </a>
+            {% endif %}
             <a href="{% url 'admin:courts_courtdiscoveryrun_changelist' %}" class="cd-btn cd-btn--sm">
                 ← К запускам
             </a>

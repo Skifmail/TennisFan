@@ -17,6 +17,7 @@ from apps.core.gigachat import GigaChatClient, extract_json_object
 from apps.core.sports import VenueSport
 from apps.courts.discovery.base import (
     DiscoveredOrg,
+    OrgSearchStats,
     is_relevant_org,
     merge_photo_candidates,
 )
@@ -1419,6 +1420,319 @@ class CourtDiscoveryPipelineTestCase(TestCase):
             CourtDiscoveryProvider.YANDEX_SEARCH,
         )
 
+    @override_settings(TWOGIS_API_KEY="commercial-2gis-key")
+    def test_search_organizations_twogis_pagination_and_skip_existing(self) -> None:
+        clear_city_id_cache()
+        city_resp = MagicMock(status_code=200)
+        city_resp.json.return_value = {
+            "meta": {"code": 200},
+            "result": {
+                "total": 1,
+                "items": [
+                    {
+                        "id": "4504222397630222",
+                        "name": "Казань",
+                        "type": "adm_div",
+                        "subtype": "city",
+                    }
+                ],
+            },
+        }
+
+        def _make_branch(idx: int) -> dict:
+            return {
+                "id": f"branch-{idx}",
+                "type": "branch",
+                "name": f"Теннисный клуб #{idx}",
+                "address_name": f"ул. Спортивная, {idx}",
+                "rubrics": [{"name": "Теннисные корты"}],
+                "point": {"lat": 55.79 + idx * 0.001, "lon": 49.12},
+            }
+
+        page2_resp = MagicMock(status_code=200)
+        page2_resp.json.return_value = {
+            "meta": {"code": 200},
+            "result": {
+                "total": 35,
+                "items": [_make_branch(i) for i in range(11, 21)],
+            },
+        }
+        page3_resp = MagicMock(status_code=200)
+        page3_resp.json.return_value = {
+            "meta": {"code": 200},
+            "result": {
+                "total": 35,
+                "items": [_make_branch(i) for i in range(21, 31)],
+            },
+        }
+
+        existing_ids = {f"branch-{i}" for i in range(11, 18)}
+        stats = OrgSearchStats()
+        with patch(
+            "apps.courts.discovery.twogis_search.requests.get",
+            side_effect=[city_resp, page2_resp, page3_resp],
+        ) as mock_get:
+            orgs = search_organizations_twogis(
+                city="Казань",
+                venue_sport="tennis",
+                max_results=5,
+                start_page=2,
+                skip_predicate=lambda org: org.external_id in existing_ids,
+                stats=stats,
+            )
+
+        self.assertEqual(len(orgs), 5)
+        self.assertEqual(
+            [o.external_id for o in orgs],
+            ["branch-18", "branch-19", "branch-20", "branch-21", "branch-22"],
+        )
+        # Первый запрос после резолва города должен начинаться со стр. 2.
+        self.assertEqual(mock_get.call_args_list[1].kwargs["params"]["page"], 2)
+        self.assertEqual(mock_get.call_args_list[2].kwargs["params"]["page"], 3)
+        self.assertEqual(stats.start_page, 2)
+        self.assertEqual(stats.last_page, 3)
+        self.assertEqual(stats.pages_fetched, 2)
+        self.assertEqual(stats.skipped_existing, 7)
+        self.assertTrue(stats.has_more)
+        # Стр. 3 дочитана частично (взяли 2 из 10) — продолжать следует со стр. 3,
+        # чтобы при skip_existing не потерять оставшиеся 8 позиций страницы.
+        self.assertEqual(stats.next_page, 3)
+        self.assertIn("35", stats.note)
+
+    @override_settings(TWOGIS_API_KEY="demo-2gis-key")
+    def test_search_organizations_twogis_start_page_above_demo_limit_raises_clear_error(
+        self,
+    ) -> None:
+        clear_city_id_cache()
+        city_resp = MagicMock(status_code=200)
+        city_resp.json.return_value = {
+            "meta": {"code": 200},
+            "result": {
+                "total": 1,
+                "items": [
+                    {
+                        "id": "4504222397630333",
+                        "name": "Москва",
+                        "type": "adm_div",
+                        "subtype": "city",
+                    }
+                ],
+            },
+        }
+        demo_limit_resp = MagicMock(status_code=200)
+        demo_limit_resp.json.return_value = {
+            "meta": {
+                "code": 400,
+                "error": {"message": "Page parameter must be <= 5 for demo key"},
+            },
+        }
+
+        with (
+            patch(
+                "apps.courts.discovery.twogis_search.requests.get",
+                side_effect=[city_resp, demo_limit_resp],
+            ),
+            self.assertRaises(TwoGisSearchError) as ctx,
+        ):
+            search_organizations_twogis(
+                city="Москва",
+                venue_sport="tennis",
+                max_results=10,
+                start_page=6,
+            )
+
+        self.assertIn("1–5", str(ctx.exception))
+        self.assertIn("демо-ключа", str(ctx.exception))
+
+    @override_settings(
+        YANDEX_SEARCH_API_KEY="ya-search-key",
+        YANDEX_GEOCODER_API_KEY="",
+    )
+    def test_search_organizations_yandex_pagination_and_skip_existing(self) -> None:
+        def _make_feature(idx: int) -> dict:
+            return {
+                "geometry": {"coordinates": [37.6 + idx * 0.001, 55.75]},
+                "properties": {
+                    "name": f"Теннис Арена #{idx}",
+                    "CompanyMetaData": {
+                        "id": f"ya-{idx}",
+                        "name": f"Теннис Арена #{idx}",
+                        "address": f"Россия, Москва, ул. Теннисная, {idx}",
+                        "Categories": [{"name": "Теннисный клуб"}],
+                    },
+                },
+            }
+
+        resp = MagicMock(status_code=200)
+        resp.json.return_value = {
+            "properties": {"ResponseMetaData": {"SearchResponse": {"found": 90}}},
+            "features": [_make_feature(i) for i in range(21, 71)],
+        }
+
+        stats = OrgSearchStats()
+        skip_ids = {f"ya-{i}" for i in range(21, 31)}
+        with patch(
+            "apps.courts.discovery.yandex_search.requests.get",
+            return_value=resp,
+        ) as mock_get:
+            orgs = search_organizations_yandex(
+                city="Москва",
+                venue_sport="tennis",
+                max_results=10,
+                start_page=3,
+                skip_predicate=lambda org: org.external_id in skip_ids,
+                stats=stats,
+            )
+
+        self.assertEqual(len(orgs), 10)
+        self.assertEqual(orgs[0].external_id, "ya-31")
+        self.assertEqual(orgs[-1].external_id, "ya-40")
+        call_params = mock_get.call_args.kwargs["params"]
+        self.assertEqual(call_params["skip"], 20)
+        self.assertEqual(stats.start_page, 3)
+        self.assertEqual(stats.last_page, 4)
+        self.assertEqual(stats.skipped_existing, 10)
+        self.assertTrue(stats.has_more)
+        self.assertEqual(stats.next_page, 5)
+        self.assertEqual(stats.api_total, 90)
+
+    @override_settings(TWOGIS_API_KEY="commercial-2gis-key")
+    def test_execute_discovery_run_skips_existing_courts_and_prior_candidates(
+        self,
+    ) -> None:
+        clear_city_id_cache()
+        Court.objects.create(
+            name="Уже На Сайте Корт",
+            slug="uzhe-na-saite-kort",
+            city="Самара",
+            address="ул. Волжская, 10",
+            is_active=True,
+        )
+        prev_run = CourtDiscoveryRun.objects.create(
+            city="Самара",
+            provider=CourtDiscoveryProvider.TWOGIS,
+            venue_sport=VenueSport.TENNIS,
+            status=CourtDiscoveryRunStatus.COMPLETED,
+        )
+        CourtDiscoveryCandidate.objects.create(
+            run=prev_run,
+            external_source=CourtDiscoveryProvider.TWOGIS,
+            external_id="2gis-prior-rejected",
+            name="Прошлый Отклонённый Клуб",
+            city="Самара",
+            address="ул. Самарская, 20",
+            status=CourtDiscoveryCandidateStatus.REJECTED,
+        )
+
+        city_resp = MagicMock(status_code=200)
+        city_resp.json.return_value = {
+            "meta": {"code": 200},
+            "result": {
+                "total": 1,
+                "items": [
+                    {
+                        "id": "4504222397630444",
+                        "name": "Самара",
+                        "type": "adm_div",
+                        "subtype": "city",
+                    }
+                ],
+            },
+        }
+        page2_resp = MagicMock(status_code=200)
+        page2_resp.json.return_value = {
+            "meta": {"code": 200},
+            "result": {
+                "total": 30,
+                "items": [
+                    {
+                        "id": "2gis-existing-court",
+                        "type": "branch",
+                        "name": "Уже На Сайте Корт",
+                        "address_name": "ул. Волжская, 10",
+                        "rubrics": [{"name": "Теннисные корты"}],
+                        "contact_groups": [
+                            {"contacts": [{"type": "phone", "text": "+78461112233"}]}
+                        ],
+                    },
+                    {
+                        "id": "2gis-prior-rejected",
+                        "type": "branch",
+                        "name": "Прошлый Отклонённый Клуб",
+                        "address_name": "ул. Самарская, 20",
+                        "rubrics": [{"name": "Теннисные корты"}],
+                        "contact_groups": [
+                            {"contacts": [{"type": "phone", "text": "+78461112234"}]}
+                        ],
+                    },
+                    {
+                        "id": "2gis-fresh-1",
+                        "type": "branch",
+                        "name": "Свежий Теннисный Клуб 1",
+                        "address_name": "ул. Новая, 1",
+                        "rubrics": [{"name": "Теннисные корты"}],
+                        "contact_groups": [
+                            {"contacts": [{"type": "phone", "text": "+78461112235"}]}
+                        ],
+                    },
+                    {
+                        "id": "2gis-fresh-2",
+                        "type": "branch",
+                        "name": "Свежий Теннисный Клуб 2",
+                        "address_name": "ул. Новая, 2",
+                        "rubrics": [{"name": "Теннисные корты"}],
+                        "contact_groups": [
+                            {"contacts": [{"type": "phone", "text": "+78461112236"}]}
+                        ],
+                    },
+                ]
+                + [
+                    {
+                        "id": f"2gis-extra-{i}",
+                        "type": "branch",
+                        "name": f"Доп Теннис {i}",
+                        "address_name": f"ул. Доп, {i}",
+                        "rubrics": [{"name": "Теннисные корты"}],
+                        "contact_groups": [
+                            {"contacts": [{"type": "phone", "text": f"+7846111224{i}"}]}
+                        ],
+                    }
+                    for i in range(6)
+                ],
+            },
+        }
+
+        run = CourtDiscoveryRun.objects.create(
+            city="Самара",
+            provider=CourtDiscoveryProvider.TWOGIS,
+            venue_sport=VenueSport.TENNIS,
+            max_results=2,
+            start_page=2,
+            skip_existing=True,
+            use_llm=False,
+        )
+        with patch(
+            "apps.courts.discovery.twogis_search.requests.get",
+            side_effect=[city_resp, page2_resp],
+        ):
+            execute_discovery_run(run.pk)
+
+        run.refresh_from_db()
+        self.assertEqual(run.status, CourtDiscoveryRunStatus.COMPLETED)
+        self.assertEqual(run.skipped_existing_count, 2)
+        self.assertEqual(run.created_count, 2)
+        self.assertEqual(run.duplicate_count, 0)
+        self.assertEqual(run.pages_fetched, 1)
+        self.assertEqual(run.last_page, 2)
+        self.assertTrue(run.has_more_pages)
+        self.assertEqual(run.next_page, 2)
+        created_ids = list(
+            CourtDiscoveryCandidate.objects.filter(run=run).values_list(
+                "external_id", flat=True
+            )
+        )
+        self.assertEqual(sorted(created_ids), ["2gis-fresh-1", "2gis-fresh-2"])
+
 
 class CourtDiscoveryAdminTestCase(TestCase):
     """Тесты страниц автопоиска и массового импорта в Django Admin."""
@@ -1555,3 +1869,115 @@ class CourtDiscoveryAdminTestCase(TestCase):
             )
         self.assertEqual(action_resp.status_code, 302)
         mock_import.assert_called_once()
+
+    def test_admin_launch_pagination_skip_existing_hints_and_continue_prefill(
+        self,
+    ) -> None:
+        changelist_url = reverse("admin:courts_courtdiscoveryrun_changelist")
+        resp = self.client.get(changelist_url, secure=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'name="start_page"')
+        self.assertContains(resp, 'name="skip_existing"')
+        self.assertContains(resp, "cd-tip-btn")
+        self.assertContains(resp, "cd-help-box")
+        self.assertContains(resp, "cd-launch-preview")
+        self.assertContains(resp, "Пропускать уже существующие")
+
+        start_url = reverse("admin:courts_courtdiscoveryrun_start")
+        with patch("apps.courts.admin.start_discovery_run_async") as mock_async:
+            post_resp = self.client.post(
+                start_url,
+                {
+                    "city": "Казань",
+                    "provider": CourtDiscoveryProvider.YANDEX_SEARCH,
+                    "venue_sport": VenueSport.PADEL,
+                    "max_results": "25",
+                    "start_page": "3",
+                    "skip_existing": "1",
+                    "use_llm": "1",
+                },
+                secure=True,
+            )
+        self.assertEqual(post_resp.status_code, 302)
+        run = CourtDiscoveryRun.objects.get(city="Казань")
+        self.assertEqual(run.start_page, 3)
+        self.assertTrue(run.skip_existing)
+        self.assertEqual(run.max_results, 25)
+        mock_async.assert_called_once_with(run.pk)
+
+        run.status = CourtDiscoveryRunStatus.COMPLETED
+        run.last_page = 5
+        run.next_page = 6
+        run.has_more_pages = True
+        run.skipped_existing_count = 12
+        run.pagination_note = "Всего в источнике ~80 (≈8 стр.). Следующая страница: 6."
+        run.save()
+
+        list_after = self.client.get(changelist_url, secure=True)
+        self.assertEqual(list_after.status_code, 200)
+        self.assertContains(list_after, "Стр. 3–5")
+        self.assertContains(list_after, "Без дублей")
+        self.assertContains(list_after, "Со стр. 6 →")
+        self.assertContains(list_after, f"continue_from={run.pk}")
+
+        continue_resp = self.client.get(
+            f"{changelist_url}?continue_from={run.pk}", secure=True
+        )
+        self.assertEqual(continue_resp.status_code, 200)
+        self.assertContains(continue_resp, 'value="Казань"')
+        self.assertContains(continue_resp, 'value="6"')
+        self.assertContains(continue_resp, "Форма заполнена для продолжения запуска")
+
+        change_url = reverse("admin:courts_courtdiscoveryrun_change", args=[run.pk])
+        change_resp = self.client.get(change_url, secure=True)
+        self.assertEqual(change_resp.status_code, 200)
+        self.assertContains(change_resp, "Продолжить со стр. 6 →")
+        self.assertContains(change_resp, "Пропущено существующих: 12")
+        self.assertContains(change_resp, "Всего в источнике ~80")
+
+    def test_bulk_import_action_skips_duplicate_candidates(self) -> None:
+        existing_court = Court.objects.create(
+            name="Дублируемый Корт",
+            slug="dubliruemyj-kort",
+            city="Сочи",
+            address="ул. Морская, 1",
+            is_active=True,
+        )
+        run = CourtDiscoveryRun.objects.create(
+            city="Сочи",
+            venue_sport=VenueSport.TENNIS,
+            status=CourtDiscoveryRunStatus.COMPLETED,
+        )
+        dup_cand = CourtDiscoveryCandidate.objects.create(
+            run=run,
+            name="Дублируемый Корт",
+            city="Сочи",
+            address="ул. Морская, 1",
+            duplicate_of=existing_court,
+            status=CourtDiscoveryCandidateStatus.DUPLICATE,
+        )
+        ready_cand = CourtDiscoveryCandidate.objects.create(
+            run=run,
+            name="Новый Корт Сочи",
+            city="Сочи",
+            address="ул. Горная, 9",
+            status=CourtDiscoveryCandidateStatus.READY,
+        )
+
+        list_url = reverse("admin:courts_courtdiscoverycandidate_changelist")
+        with patch(
+            "apps.courts.admin.import_candidate_to_court",
+            return_value=(MagicMock(pk=99), 0, 0),
+        ) as mock_import:
+            action_resp = self.client.post(
+                list_url,
+                {
+                    "action": "import_selected_candidates",
+                    "_selected_action": [str(dup_cand.pk), str(ready_cand.pk)],
+                },
+                secure=True,
+            )
+
+        self.assertEqual(action_resp.status_code, 302)
+        mock_import.assert_called_once()
+        self.assertEqual(mock_import.call_args.args[0].pk, ready_cand.pk)

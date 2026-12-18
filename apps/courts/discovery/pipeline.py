@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 import threading
+from collections.abc import Callable
+from dataclasses import dataclass
 from decimal import Decimal
 from urllib.parse import urlparse
 
@@ -38,6 +40,7 @@ from config.validators import MAX_IMAGE_UPLOAD_BYTES
 from .base import (
     DiscoveredOrg,
     OrgSearchError,
+    OrgSearchStats,
     is_placeholder_address,
     merge_photo_candidates,
     resolve_clean_address,
@@ -79,55 +82,207 @@ def _norm_host(url: str) -> str:
     return parsed.netloc.lower().removeprefix("www.")
 
 
+@dataclass(slots=True)
+class _VenueFingerprint:
+    """Нормализованный «отпечаток» существующего корта или прошлого кандидата."""
+
+    name: str
+    city: str
+    address: str
+    host: str
+    latitude: float | None
+    longitude: float | None
+    court: Court | None = None
+
+
+def _matches_venue_fingerprint(
+    org: DiscoveredOrg,
+    *,
+    org_name: str,
+    org_city: str,
+    org_addr: str,
+    org_host: str,
+    fp: _VenueFingerprint,
+) -> bool:
+    """Проверить совпадение найденной организации с нормализованной записью каталога."""
+    if org_name and fp.name == org_name and (not fp.city or fp.city == org_city):
+        return True
+
+    if (
+        org_addr
+        and fp.address
+        and org_addr == fp.address
+        and (not fp.city or fp.city == org_city)
+    ):
+        return True
+
+    if (
+        org.latitude is not None
+        and org.longitude is not None
+        and fp.latitude is not None
+        and fp.longitude is not None
+    ):
+        dist = _haversine_meters(
+            org.latitude,
+            org.longitude,
+            fp.latitude,
+            fp.longitude,
+        )
+        if dist <= _DUPLICATE_DISTANCE_METERS:
+            if org_host and org_host == fp.host:
+                return True
+            if org_name and fp.name and (org_name in fp.name or fp.name in org_name):
+                return True
+            if dist <= 60.0:
+                return True
+
+    return False
+
+
+class _ExistingVenueIndex:
+    """Предзагруженный индекс существующих кортов и прошлых кандидатов автопоиска."""
+
+    def __init__(
+        self,
+        *,
+        court_entries: list[_VenueFingerprint],
+        candidate_entries: list[_VenueFingerprint],
+        candidate_external_keys: set[tuple[str, str]],
+    ) -> None:
+        self._court_entries = court_entries
+        self._candidate_entries = candidate_entries
+        self._candidate_external_keys = candidate_external_keys
+
+    @classmethod
+    def build(
+        cls,
+        *,
+        exclude_run_id: int | None = None,
+        include_candidates: bool = False,
+    ) -> _ExistingVenueIndex:
+        """Загрузить в память существующие корты и (опционально) прошлых кандидатов."""
+        court_entries: list[_VenueFingerprint] = []
+        for court in Court.objects.only(
+            "id", "name", "city", "address", "website", "latitude", "longitude"
+        ):
+            court_entries.append(
+                _VenueFingerprint(
+                    name=normalize_geo_text(court.name),
+                    city=normalize_geo_text(court.city),
+                    address=normalize_geo_text(court.address),
+                    host=_norm_host(court.website),
+                    latitude=(
+                        float(court.latitude) if court.latitude is not None else None
+                    ),
+                    longitude=(
+                        float(court.longitude) if court.longitude is not None else None
+                    ),
+                    court=court,
+                )
+            )
+
+        candidate_entries: list[_VenueFingerprint] = []
+        candidate_external_keys: set[tuple[str, str]] = set()
+        if include_candidates:
+            cand_qs = CourtDiscoveryCandidate.objects.only(
+                "external_source",
+                "external_id",
+                "name",
+                "city",
+                "address",
+                "website",
+                "latitude",
+                "longitude",
+            )
+            if exclude_run_id is not None:
+                cand_qs = cand_qs.exclude(run_id=exclude_run_id)
+            for cand in cand_qs:
+                ext_id = (cand.external_id or "").strip()
+                ext_src = (cand.external_source or "").strip()
+                if ext_id:
+                    candidate_external_keys.add((ext_src, ext_id))
+                candidate_entries.append(
+                    _VenueFingerprint(
+                        name=normalize_geo_text(cand.name),
+                        city=normalize_geo_text(cand.city),
+                        address=normalize_geo_text(cand.address),
+                        host=_norm_host(cand.website),
+                        latitude=(
+                            float(cand.latitude) if cand.latitude is not None else None
+                        ),
+                        longitude=(
+                            float(cand.longitude)
+                            if cand.longitude is not None
+                            else None
+                        ),
+                    )
+                )
+
+        return cls(
+            court_entries=court_entries,
+            candidate_entries=candidate_entries,
+            candidate_external_keys=candidate_external_keys,
+        )
+
+    def find_duplicate_court(self, org: DiscoveredOrg) -> Court | None:
+        """Найти совпадающий корт среди уже опубликованных в каталоге ``Court``."""
+        org_name = normalize_geo_text(org.name)
+        org_city = normalize_geo_text(org.city)
+        org_addr = normalize_geo_text(org.address)
+        org_host = _norm_host(org.website)
+
+        for fp in self._court_entries:
+            if _matches_venue_fingerprint(
+                org,
+                org_name=org_name,
+                org_city=org_city,
+                org_addr=org_addr,
+                org_host=org_host,
+                fp=fp,
+            ):
+                return fp.court
+        return None
+
+    def is_existing(self, org: DiscoveredOrg) -> bool:
+        """Проверить, есть ли организация уже на сайте или среди прошлых кандидатов."""
+        ext_id = (org.external_id or "").strip()
+        ext_src = (org.external_source or "").strip()
+        if ext_id and (ext_src, ext_id) in self._candidate_external_keys:
+            return True
+
+        org_name = normalize_geo_text(org.name)
+        org_city = normalize_geo_text(org.city)
+        org_addr = normalize_geo_text(org.address)
+        org_host = _norm_host(org.website)
+
+        for fp in self._court_entries:
+            if _matches_venue_fingerprint(
+                org,
+                org_name=org_name,
+                org_city=org_city,
+                org_addr=org_addr,
+                org_host=org_host,
+                fp=fp,
+            ):
+                return True
+
+        for fp in self._candidate_entries:
+            if _matches_venue_fingerprint(
+                org,
+                org_name=org_name,
+                org_city=org_city,
+                org_addr=org_addr,
+                org_host=org_host,
+                fp=fp,
+            ):
+                return True
+
+        return False
+
+
 def find_duplicate_court(org: DiscoveredOrg) -> Court | None:
     """Найти возможный дубль корта в существующем каталоге ``Court``."""
-    existing_courts: list[Court] = list(
-        Court.objects.only(
-            "id", "name", "city", "address", "website", "latitude", "longitude"
-        )
-    )
-    org_name = normalize_geo_text(org.name)
-    org_city = normalize_geo_text(org.city)
-    org_addr = normalize_geo_text(org.address)
-    org_host = _norm_host(org.website)
-
-    for court in existing_courts:
-        c_city = normalize_geo_text(court.city)
-        c_name = normalize_geo_text(court.name)
-        c_addr = normalize_geo_text(court.address)
-
-        if org_name and c_name == org_name and (not c_city or c_city == org_city):
-            return court
-
-        if (
-            org_addr
-            and c_addr
-            and org_addr == c_addr
-            and (not c_city or c_city == org_city)
-        ):
-            return court
-
-        if (
-            org.latitude is not None
-            and org.longitude is not None
-            and court.latitude is not None
-            and court.longitude is not None
-        ):
-            dist = _haversine_meters(
-                org.latitude,
-                org.longitude,
-                float(court.latitude),
-                float(court.longitude),
-            )
-            if dist <= _DUPLICATE_DISTANCE_METERS:
-                if org_host and org_host == _norm_host(court.website):
-                    return court
-                if org_name and (org_name in c_name or c_name in org_name):
-                    return court
-                if dist <= 60.0:
-                    return court
-
-    return None
+    return _ExistingVenueIndex.build(include_candidates=False).find_duplicate_court(org)
 
 
 def _resolve_region_and_geo_area(city: str) -> tuple[str, int | None]:
@@ -149,18 +304,29 @@ def get_default_discovery_provider() -> str:
     return str(CourtDiscoveryProvider.TWOGIS)
 
 
-def _search_organizations_for_run(run: CourtDiscoveryRun) -> list[DiscoveredOrg]:
+def _search_organizations_for_run(
+    run: CourtDiscoveryRun,
+    *,
+    skip_predicate: Callable[[DiscoveredOrg], bool] | None = None,
+    stats: OrgSearchStats | None = None,
+) -> list[DiscoveredOrg]:
     """Запросить организации у провайдера, выбранного для данного запуска."""
     if run.provider == CourtDiscoveryProvider.YANDEX_SEARCH:
         return search_organizations_yandex(
             city=run.city,
             venue_sport=run.venue_sport,
             max_results=run.max_results,
+            start_page=run.start_page,
+            skip_predicate=skip_predicate,
+            stats=stats,
         )
     return search_organizations_twogis(
         city=run.city,
         venue_sport=run.venue_sport,
         max_results=run.max_results,
+        start_page=run.start_page,
+        skip_predicate=skip_predicate,
+        stats=stats,
     )
 
 
@@ -239,17 +405,72 @@ def execute_discovery_run(run_id: int) -> CourtDiscoveryRun:
     run.error_message = ""
     run.save(update_fields=["status", "error_message"])
 
+    existing_index = _ExistingVenueIndex.build(
+        exclude_run_id=run.pk,
+        include_candidates=run.skip_existing,
+    )
+    search_stats = OrgSearchStats(start_page=run.start_page)
+
     try:
-        orgs = _search_organizations_for_run(run)
+        orgs = _search_organizations_for_run(
+            run,
+            skip_predicate=existing_index.is_existing if run.skip_existing else None,
+            stats=search_stats,
+        )
     except OrgSearchError as exc:
         run.status = CourtDiscoveryRunStatus.FAILED
         run.error_message = str(exc)
+        run.skipped_existing_count = search_stats.skipped_existing
+        run.pages_fetched = search_stats.pages_fetched
+        run.last_page = search_stats.last_page
+        run.next_page = None
+        run.has_more_pages = False
+        run.pagination_note = search_stats.note[:255]
         run.finished_at = timezone.now()
-        run.save(update_fields=["status", "error_message", "finished_at"])
+        run.save(
+            update_fields=[
+                "status",
+                "error_message",
+                "skipped_existing_count",
+                "pages_fetched",
+                "last_page",
+                "next_page",
+                "has_more_pages",
+                "pagination_note",
+                "finished_at",
+            ]
+        )
         return run
 
+    skipped_existing_count = search_stats.skipped_existing
+    if run.skip_existing:
+        # Страховочный фильтр на случай обхода skip_predicate (например, в моках/обёртках).
+        filtered_orgs: list[DiscoveredOrg] = []
+        for org in orgs:
+            if existing_index.is_existing(org):
+                skipped_existing_count += 1
+                continue
+            filtered_orgs.append(org)
+        orgs = filtered_orgs
+
     run.total_found = len(orgs)
-    run.save(update_fields=["total_found"])
+    run.skipped_existing_count = skipped_existing_count
+    run.pages_fetched = search_stats.pages_fetched
+    run.last_page = search_stats.last_page
+    run.next_page = search_stats.next_page
+    run.has_more_pages = search_stats.has_more
+    run.pagination_note = search_stats.note[:255]
+    run.save(
+        update_fields=[
+            "total_found",
+            "skipped_existing_count",
+            "pages_fetched",
+            "last_page",
+            "next_page",
+            "has_more_pages",
+            "pagination_note",
+        ]
+    )
 
     llm_client = GigaChatClient() if run.use_llm else None
     region, geo_area_id = _resolve_region_and_geo_area(run.city)
@@ -259,7 +480,7 @@ def execute_discovery_run(run_id: int) -> CourtDiscoveryRun:
 
     try:
         for idx, org in enumerate(orgs, start=1):
-            duplicate = find_duplicate_court(org)
+            duplicate = existing_index.find_duplicate_court(org)
             if duplicate is not None:
                 duplicate_count += 1
 

@@ -74,16 +74,36 @@
         </div>
         {% endif %}
 
-        <form id="cd-launch-form" method="post" action="{% url 'admin:courts_courtdiscoveryrun_start' %}">
+        {% if launch_form.continued_from %}
+        <div class="cd-info-banner" id="cd-continue-banner" role="status">
+            <span>
+                Форма заполнена для продолжения запуска <strong>#{{ launch_form.continued_from.pk }}</strong>
+                ({{ launch_form.continued_from.city }}) со <strong>стр. {{ launch_form.start_page }}</strong>
+                с пропуском уже существующих. Проверьте параметры и нажмите «Найти корты».
+            </span>
+        </div>
+        {% else %}
+        <div class="cd-info-banner" id="cd-continue-banner" role="status" hidden></div>
+        {% endif %}
+
+        <form id="cd-launch-form"
+              method="post"
+              action="{% url 'admin:courts_courtdiscoveryrun_start' %}"
+              data-page-size="{{ discovery_page_size }}"
+              data-max-start-page="{{ discovery_max_start_page }}"
+              data-twogis-demo-max-page="{{ twogis_demo_max_page }}">
             {% csrf_token %}
             <div class="cd-launch-grid">
                 <div class="cd-field">
-                    <label for="id_discovery_city">Город</label>
+                    <div class="cd-label-row">
+                        <label for="id_discovery_city">Город</label>
+                    </div>
                     <input
                         type="text"
                         id="id_discovery_city"
                         name="city"
                         class="city-autocomplete-input"
+                        value="{{ launch_form.city }}"
                         placeholder="Начните вводить город, например: Москва, Казань..."
                         autocomplete="off"
                         required
@@ -91,53 +111,171 @@
                 </div>
 
                 <div class="cd-field">
-                    <label for="id_discovery_provider">Источник</label>
+                    <div class="cd-label-row">
+                        <label for="id_discovery_provider">Источник</label>
+                        <span class="cd-tip">
+                            <button type="button" class="cd-tip-btn" aria-label="Подсказка об источниках поиска">?</button>
+                            <span class="cd-tip-popover" role="tooltip">
+                                <strong>2ГИС Places API</strong> ищет по рубрикам тенниса и падела (на демо-ключе доступны стр. 1–5 = до 50 орг., на коммерческом — до 50 стр.).
+                                <strong>Яндекс Поиск</strong> использует отдельный ключ YANDEX_SEARCH_API_KEY и позволяет листать выдачу глубже.
+                            </span>
+                        </span>
+                    </div>
                     <select id="id_discovery_provider" name="provider">
                         {% for val, label in provider_choices %}
-                        <option value="{{ val }}"{% if val == default_provider %} selected{% endif %}>{{ label }}</option>
+                        <option value="{{ val }}"{% if val == launch_form.provider %} selected{% endif %}>{{ label }}</option>
                         {% endfor %}
                     </select>
                 </div>
 
                 <div class="cd-field">
-                    <label for="id_discovery_sport">Вид спорта</label>
+                    <div class="cd-label-row">
+                        <label for="id_discovery_sport">Вид спорта</label>
+                    </div>
                     <select id="id_discovery_sport" name="venue_sport">
                         {% for val, label in sport_choices %}
-                        <option value="{{ val }}">{{ label }}</option>
+                        <option value="{{ val }}"{% if val == launch_form.venue_sport %} selected{% endif %}>{{ label }}</option>
                         {% endfor %}
                     </select>
                 </div>
 
                 <div class="cd-field">
-                    <label for="id_discovery_limit">Лимит</label>
+                    <div class="cd-label-row">
+                        <label for="id_discovery_limit">Лимит</label>
+                        <span class="cd-tip">
+                            <button type="button" class="cd-tip-btn" aria-label="Подсказка о лимите организаций">?</button>
+                            <span class="cd-tip-popover" role="tooltip">
+                                Сколько организаций максимум собрать за этот запуск (от 5 до 100).
+                                При включённой опции «Пропускать уже существующие» — сколько именно <strong>новых</strong> площадок набрать.
+                            </span>
+                        </span>
+                    </div>
                     <input
                         type="number"
                         id="id_discovery_limit"
                         name="max_results"
-                        value="30"
+                        value="{{ launch_form.max_results }}"
                         min="5"
                         max="100"
                     >
                 </div>
 
-                <label class="cd-toggle-chip" for="id_discovery_use_llm">
+                <div class="cd-field">
+                    <div class="cd-label-row">
+                        <label for="id_discovery_start_page">Страница с</label>
+                        <span class="cd-tip">
+                            <button type="button" class="cd-tip-btn" aria-label="Подсказка о пагинации и стартовой странице">?</button>
+                            <span class="cd-tip-popover" role="tooltip">
+                                С какой страницы выдачи начать поиск (<strong>1 стр. = {{ discovery_page_size }} организаций</strong>).
+                                Например: стр. 1 — с 1-й организации, стр. 4 — с 31-й.
+                                Удобно, чтобы добирать новые корты порциями или продолжать прошлый запуск с нужной страницы.
+                            </span>
+                        </span>
+                    </div>
                     <input
-                        type="checkbox"
-                        id="id_discovery_use_llm"
-                        name="use_llm"
-                        value="1"
-                        {% if gigachat_configured %}checked{% endif %}
+                        type="number"
+                        id="id_discovery_start_page"
+                        name="start_page"
+                        value="{{ launch_form.start_page }}"
+                        min="1"
+                        max="{{ discovery_max_start_page }}"
                     >
-                    <span>Заполнять через GigaChat</span>
-                </label>
+                </div>
 
                 <button type="submit" class="cd-btn cd-btn--call cd-launch-submit">
                     Найти корты
                 </button>
             </div>
-            <div class="cd-field-hint" style="margin-top: 0.45rem;">
-                Подсказки подтягиваются из справочника городов сайта (введите от 2 букв и выберите нужный населённый пункт).
+
+            <div class="cd-options-bar">
+                <div class="cd-toggle-wrap">
+                    <label class="cd-toggle-chip" for="id_discovery_skip_existing">
+                        <input
+                            type="checkbox"
+                            id="id_discovery_skip_existing"
+                            name="skip_existing"
+                            value="1"
+                            {% if launch_form.skip_existing %}checked{% endif %}
+                        >
+                        <span>Пропускать уже существующие</span>
+                    </label>
+                    <span class="cd-tip">
+                        <button type="button" class="cd-tip-btn" aria-label="Подсказка о пропуске уже существующих кортов">?</button>
+                        <span class="cd-tip-popover" role="tooltip">
+                            Не добавляет в запуск корты, уже опубликованные на сайте, и организации из прошлых запусков автопоиска (включая ожидающие проверки и отклонённые).
+                            Поиск автоматически пролистает выдачу дальше, чтобы добрать до лимита именно новые площадки.
+                            Если снять галочку — совпадения попадут в список кандидатов со статусом «Дубль» (без траты GigaChat).
+                        </span>
+                    </span>
+                </div>
+
+                <div class="cd-toggle-wrap">
+                    <label class="cd-toggle-chip" for="id_discovery_use_llm">
+                        <input
+                            type="checkbox"
+                            id="id_discovery_use_llm"
+                            name="use_llm"
+                            value="1"
+                            {% if launch_form.use_llm %}checked{% endif %}
+                        >
+                        <span>Заполнять через GigaChat</span>
+                    </label>
+                    <span class="cd-tip">
+                        <button type="button" class="cd-tip-btn" aria-label="Подсказка об использовании GigaChat">?</button>
+                        <span class="cd-tip-popover" role="tooltip">
+                            После обхода сайта клуба GigaChat составит аккуратное описание и извлечёт характеристики (покрытия, крытые/открытые корты, цены, парковка).
+                            Если отключить — сохранятся данные из справочника, найденные фото и виджеты расписания.
+                        </span>
+                    </span>
+                </div>
             </div>
+
+            <div id="cd-launch-preview" class="cd-launch-preview" aria-live="polite">
+                Поиск начнётся со <strong>стр. {{ launch_form.start_page }}</strong> (шаг — {{ discovery_page_size }} организаций на страницу),
+                {% if launch_form.skip_existing %}
+                    пропустит уже существующие на сайте и в прошлых запусках и постарается набрать до <strong>{{ launch_form.max_results }}</strong> новых площадок.
+                {% else %}
+                    загрузит до <strong>{{ launch_form.max_results }}</strong> организаций (совпадения с базой получат статус «Дубль»).
+                {% endif %}
+            </div>
+
+            <div class="cd-field-hint">
+                Подсказки городов подтягиваются из справочника сайта (введите от 2 букв и выберите нужный населённый пункт).
+            </div>
+
+            <details class="cd-help-box">
+                <summary class="cd-help-summary">
+                    <span class="cd-help-icon" aria-hidden="true">?</span>
+                    <span>Подсказка: как работают пропуск существующих, пагинация и лимиты источников</span>
+                </summary>
+                <div class="cd-help-grid">
+                    <div class="cd-help-card">
+                        <strong>1. Пропуск уже существующих</strong>
+                        <p>
+                            Сравнивает найденные организации с кортами на сайте (по названию, адресу и GPS-координатам) и с кандидатами прошлых запусков (включая внешний ID источника).
+                            Вместо того чтобы тратить лимит на повторные клубы, поиск листает выдачу дальше и набирает новые.
+                            Снимите галочку, если хотите увидеть полную выдачу источника вместе с пометками «Дубль».
+                        </p>
+                    </div>
+                    <div class="cd-help-card">
+                        <strong>2. Стартовая страница (пагинация)</strong>
+                        <p>
+                            Шаг единый для обоих источников: <strong>1 страница = {{ discovery_page_size }} организаций</strong>
+                            (стр. 1 → позиции 1–10, стр. 2 → 11–20, стр. 4 → 31–40).
+                            Если после запуска в источнике остались результаты, в таблице ниже появится кнопка
+                            <strong>«Со стр. N →»</strong> — она сама подставит нужную страницу и параметры.
+                        </p>
+                    </div>
+                    <div class="cd-help-card">
+                        <strong>3. Лимиты 2ГИС и Яндекс Поиска</strong>
+                        <p>
+                            Бесплатный демо-ключ <strong>2ГИС</strong> отдаёт только первые <strong>{{ twogis_demo_max_page }} страниц</strong> (до 50 организаций на запрос);
+                            запуск со стр. 6 и выше на демо-ключе 2ГИС отклонит.
+                            Коммерческий ключ 2ГИС и <strong>Яндекс Поиск</strong> позволяют листать до {{ discovery_max_start_page }} страниц (до 500 организаций).
+                        </p>
+                    </div>
+                </div>
+            </details>
         </form>
 
         {% if has_running_runs %}

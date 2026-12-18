@@ -6,6 +6,7 @@ import logging
 from typing import cast
 
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from apps.core.geo import GeoRegion
@@ -712,7 +713,30 @@ class CourtDiscoveryRun(models.Model):
     max_results = models.PositiveSmallIntegerField(
         "Лимит организаций",
         default=30,
-        help_text="Сколько организаций максимум обработать за один запуск (от 5 до 100).",
+        help_text=(
+            "Сколько организаций максимум собрать за один запуск (от 5 до 100). "
+            "При включённом пропуске существующих — сколько новых площадок набрать."
+        ),
+    )
+    start_page = models.PositiveSmallIntegerField(
+        "Стартовая страница",
+        default=1,
+        validators=[MinValueValidator(1), MaxValueValidator(50)],
+        help_text=(
+            "С какой страницы выдачи начать поиск (1 страница = 10 организаций). "
+            "Например: 1 — с начала выдачи, 4 — с 31-й организации. "
+            "На демо-ключе 2ГИС доступны страницы 1–5; на коммерческом ключе 2ГИС "
+            "и в Яндекс Поиске — дальше."
+        ),
+    )
+    skip_existing = models.BooleanField(
+        "Пропускать уже существующие",
+        default=False,
+        help_text=(
+            "Не добавлять в этот запуск корты, которые уже есть на сайте, и "
+            "организации из прошлых запусков автопоиска. Поиск автоматически "
+            "пролистает выдачу дальше, чтобы набрать до заданного лимита новых площадок."
+        ),
     )
     use_llm = models.BooleanField(
         "Использовать GigaChat",
@@ -730,6 +754,42 @@ class CourtDiscoveryRun(models.Model):
     processed_count = models.PositiveIntegerField("Обработано", default=0)
     created_count = models.PositiveIntegerField("Создано кандидатов", default=0)
     duplicate_count = models.PositiveIntegerField("Совпадений с базой", default=0)
+    skipped_existing_count = models.PositiveIntegerField(
+        "Пропущено существующих",
+        default=0,
+        help_text=(
+            "Сколько уже существующих на сайте кортов и прошлых кандидатов "
+            "было пропущено на этапе поиска."
+        ),
+    )
+    pages_fetched = models.PositiveSmallIntegerField(
+        "Загружено страниц",
+        default=0,
+        help_text="Сколько запросов/страниц выдачи просмотрено в этом запуске.",
+    )
+    last_page = models.PositiveSmallIntegerField(
+        "Последняя страница",
+        default=0,
+        help_text="Номер последней просмотренной логической страницы (1 стр. = 10 орг.).",
+    )
+    next_page = models.PositiveSmallIntegerField(
+        "Следующая страница",
+        null=True,
+        blank=True,
+        help_text="С какой страницы продолжить поиск в следующем запуске.",
+    )
+    has_more_pages = models.BooleanField(
+        "Есть ещё страницы",
+        default=False,
+        help_text="В источнике остались непросмотренные организации — можно продолжить.",
+    )
+    pagination_note = models.CharField(
+        "Примечание по выдаче",
+        max_length=255,
+        blank=True,
+        default="",
+        help_text="Пояснение о границах выдачи, числе страниц или лимите тарифа.",
+    )
     error_message = models.TextField("Ошибка", blank=True, default="")
     started_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

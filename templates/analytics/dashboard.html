@@ -1,0 +1,405 @@
+{% extends "base.html" %}
+{% load static analytics_tags %}
+
+{% block title %}Аналитика сайта{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/analytics-dashboard.css' %}?v=20261218-1">
+{% endblock %}
+
+{% block content %}
+<div class="club-dashboard-page-header">
+    <div class="container club-dashboard-shell">
+        <section class="club-dashboard-hero">
+            <div class="club-dashboard-hero__main">
+                <div class="club-dashboard-hero__eyebrow-row">
+                    <span class="club-dashboard-hero__eyebrow">Аналитика сайта</span>
+                    <span class="club-dashboard-hero__status-pill">Онлайн: {{ online.total }}</span>
+                </div>
+
+                <div class="club-dashboard-hero__identity">
+                    <div class="club-dashboard-hero__copy">
+                        <h1 class="page-title club-dashboard-page-header__title">Поведение посетителей</h1>
+                        <p class="club-dashboard-page-header__subtitle">Кто сейчас на сайте, что смотрит, сколько времени проводит и откуда приходит</p>
+                    </div>
+                </div>
+
+                <div class="club-dashboard-hero__actions">
+                    <a href="{% url 'platform_dashboard' %}" class="btn btn-ghost">Панель платформы</a>
+                    <a href="{% url 'admin:index' %}" class="btn btn-primary">Админка</a>
+                </div>
+            </div>
+
+            <aside class="club-dashboard-hero__side">
+                <div class="club-dashboard-hero__side-card">
+                    <div class="club-dashboard-hero__side-label">Онлайн сейчас</div>
+                    <div class="club-dashboard-hero__side-value">{{ online.total }}</div>
+                    <div class="club-dashboard-hero__side-meta">
+                        Авторизованные: {{ online.registered }} · Гости: {{ online.guests }}<br>
+                        Активность за последние {{ online_window_minutes }} мин.
+                    </div>
+                </div>
+                <div class="club-dashboard-hero__mini-stats">
+                    <div class="club-dashboard-hero__mini-stat">
+                        <span class="club-dashboard-hero__mini-value">{{ period_rows.0.stats.visitors }}</span>
+                        <span class="club-dashboard-hero__mini-label">уникальных сегодня</span>
+                    </div>
+                    <div class="club-dashboard-hero__mini-stat">
+                        <span class="club-dashboard-hero__mini-value">{{ period_rows.0.stats.pageviews }}</span>
+                        <span class="club-dashboard-hero__mini-label">просмотров сегодня</span>
+                    </div>
+                </div>
+            </aside>
+        </section>
+
+        <section class="club-dashboard-kpi-grid">
+            <article class="club-dashboard-kpi-card club-dashboard-kpi-card--accent">
+                <div class="club-dashboard-kpi-card__label">Онлайн сейчас</div>
+                <div class="club-dashboard-kpi-card__value">{{ online.total }}</div>
+                <div class="club-dashboard-kpi-card__delta">Авторизованные: {{ online.registered }} · Гости: {{ online.guests }}</div>
+                <div class="club-dashboard-kpi-card__meta">Активные за последние {{ online_window_minutes }} минут</div>
+            </article>
+            <article class="club-dashboard-kpi-card">
+                <div class="club-dashboard-kpi-card__label">Просмотры сегодня</div>
+                <div class="club-dashboard-kpi-card__value">{{ period_rows.0.stats.pageviews }}</div>
+                <div class="club-dashboard-kpi-card__delta">Уникальных: {{ period_rows.0.stats.visitors }}</div>
+                <div class="club-dashboard-kpi-card__meta">Событий интерфейса: {{ period_rows.0.stats.events }}</div>
+            </article>
+            <article class="club-dashboard-kpi-card">
+                <div class="club-dashboard-kpi-card__label">Уникальные сегодня</div>
+                <div class="club-dashboard-kpi-card__value">{{ period_rows.0.stats.visitors }}</div>
+                <div class="club-dashboard-kpi-card__delta">Авторизованные: {{ period_rows.0.stats.registered_visitors }}</div>
+                <div class="club-dashboard-kpi-card__meta">Гости без регистрации: {{ period_rows.0.stats.guest_visitors }}</div>
+            </article>
+            <article class="club-dashboard-kpi-card">
+                <div class="club-dashboard-kpi-card__label">Новые регистрации</div>
+                <div class="club-dashboard-kpi-card__value">{{ period_rows.0.stats.new_users }}</div>
+                <div class="club-dashboard-kpi-card__delta">За сегодня</div>
+                <div class="club-dashboard-kpi-card__meta">Всего пользователей, создавших аккаунт</div>
+            </article>
+            <article class="club-dashboard-kpi-card">
+                <div class="club-dashboard-kpi-card__label">Среднее время на сайте</div>
+                <div class="club-dashboard-kpi-card__value">{{ period_rows.0.stats.avg_duration_sec|duration_ru }}</div>
+                <div class="club-dashboard-kpi-card__delta">Оценка по активным сессиям</div>
+                <div class="club-dashboard-kpi-card__meta">От первого до последнего действия посетителя за сутки</div>
+            </article>
+        </section>
+
+        <section class="club-dashboard-panel analytics-panel">
+            <div class="club-dashboard-panel__header">
+                <div>
+                    <p class="club-dashboard-panel__eyebrow">Периоды</p>
+                    <h2 class="club-dashboard-panel__title">Сводка посещаемости</h2>
+                    <p class="club-dashboard-summary analytics-muted">
+                        Уникальные считаются по ключу посетителя: авторизованный — по аккаунту, гость — по анонимному cookie.
+                        Один человек может учитываться и как гость, и как авторизованный, если заходил в обоих статусах.
+                    </p>
+                </div>
+            </div>
+            <div class="analytics-table-wrap">
+                <table class="analytics-table">
+                    <thead>
+                        <tr>
+                            <th>Период</th>
+                            <th class="num">Просмотры</th>
+                            <th class="num">Уникальные</th>
+                            <th class="num">Авторизованные</th>
+                            <th class="num">Гости</th>
+                            <th class="num">Новые регистрации</th>
+                            <th class="num">События</th>
+                            <th class="num">Ср. время</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in period_rows %}
+                        <tr>
+                            <td>{{ row.label }}</td>
+                            <td class="num">{{ row.stats.pageviews }}</td>
+                            <td class="num">{{ row.stats.visitors }}</td>
+                            <td class="num">{{ row.stats.registered_visitors }}</td>
+                            <td class="num">{{ row.stats.guest_visitors }}</td>
+                            <td class="num">{{ row.stats.new_users }}</td>
+                            <td class="num">{{ row.stats.events }}</td>
+                            <td class="num">{{ row.stats.avg_duration_sec|duration_ru }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p class="analytics-note">
+                Дневные срезы пересчитываются каждые 10 минут. Сегодняшний день в сводке считается вживую.
+                {% if not period_rows.0.stats.pageviews %}Просмотров пока нет: данные появятся после визитов с согласием на cookie.{% endif %}
+            </p>
+        </section>
+
+        <section class="club-dashboard-panel analytics-panel">
+            <div class="club-dashboard-panel__header">
+                <div>
+                    <p class="club-dashboard-panel__eyebrow">Динамика</p>
+                    <h2 class="club-dashboard-panel__title">Уникальные посетители по дням</h2>
+                    <p class="club-dashboard-summary analytics-muted">Последние {{ chart_days }} дн. Наведите на столбец, чтобы увидеть просмотры.</p>
+                </div>
+            </div>
+            <div class="club-dashboard-chart club-dashboard-chart--soft club-dashboard-chart--finance club-dashboard-chart--finance-month" style="--finance-points: {{ chart_points|length }};">
+                {% for point in chart_points %}
+                <div class="club-dashboard-chart__item" title="{{ point.title }}">
+                    <div class="club-dashboard-chart__bar-wrap">
+                        <div class="club-dashboard-chart__bar" data-height="{{ point.height }}"></div>
+                    </div>
+                    <div class="club-dashboard-chart__value">{{ point.visitors }}</div>
+                    <div class="club-dashboard-chart__label">{{ point.label }}</div>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="club-dashboard-panel analytics-panel" id="online">
+            <div class="club-dashboard-panel__header">
+                <div>
+                    <p class="club-dashboard-panel__eyebrow">Прямой эфир</p>
+                    <h2 class="club-dashboard-panel__title">Кто сейчас на сайте</h2>
+                    <p class="club-dashboard-summary analytics-muted">
+                        Список обновляется при каждой загрузке страницы. Заголовок страницы приходит с heartbeat раз в минуту.
+                    </p>
+                </div>
+            </div>
+            {% if online.sessions %}
+            <div class="analytics-table-wrap">
+                <table class="analytics-table">
+                    <thead>
+                        <tr>
+                            <th>Посетитель</th>
+                            <th>Статус</th>
+                            <th>Где смотрит</th>
+                            <th class="num">На сайте</th>
+                            <th class="num">Без активности</th>
+                            <th>Устройство</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for session in online.sessions %}
+                        <tr>
+                            <td>
+                                <div class="analytics-online-name">
+                                    {% if session.user %}
+                                    <span>{{ session.user.get_display_name }}</span>
+                                    {% else %}
+                                    <span class="analytics-muted">Гость</span>
+                                    {% endif %}
+                                </div>
+                            </td>
+                            <td>
+                                {% if session.is_staff %}
+                                <span class="analytics-badge analytics-badge--staff">Сотрудник</span>
+                                {% elif session.user %}
+                                <span class="analytics-badge analytics-badge--user">Авторизован</span>
+                                {% else %}
+                                <span class="analytics-badge analytics-badge--guest">Гость</span>
+                                {% endif %}
+                            </td>
+                            <td class="analytics-table__path">
+                                {% if session.current_title %}{{ session.current_title }}{% else %}<span class="analytics-muted">без заголовка</span>{% endif %}
+                                <span class="analytics-table__sub">{{ session.current_path }}</span>
+                            </td>
+                            <td class="num">{{ session.duration_seconds|duration_ru }}</td>
+                            <td class="num">{{ session.idle_seconds|seconds_ago_ru }}</td>
+                            <td>{{ session.get_device_display }}</td>
+                            <td class="num">
+                                <a href="{% url 'platform_analytics' %}?visitor={{ session.visitor_key }}#visitor-history" class="analytics-history-link">История</a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if online.total > online.sessions|length %}
+            <p class="analytics-note">Показаны первые {{ online.sessions|length }} из {{ online.total }} активных сессий.</p>
+            {% endif %}
+            {% else %}
+            <p class="analytics-empty">Сейчас никого нет в окне активности ({{ online_window_minutes }} мин.).</p>
+            {% endif %}
+        </section>
+
+        <section class="club-dashboard-panel analytics-panel" id="visitor-history">
+            <div class="club-dashboard-panel__header">
+                <div>
+                    <p class="club-dashboard-panel__eyebrow">История просмотров</p>
+                    <h2 class="club-dashboard-panel__title">
+                        {% if history_rows.0.user %}{{ history_rows.0.user.get_display_name }}{% else %}Посетитель {{ history_key|default:"не выбран" }}{% endif %}
+                    </h2>
+                </div>
+            </div>
+            {% if history_key %}
+                {% if history_rows %}
+                <div class="analytics-table-wrap">
+                    <table class="analytics-table">
+                        <thead>
+                            <tr>
+                                <th>Время</th>
+                                <th>Страница</th>
+                                <th>Источник</th>
+                                <th>Устройство</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for view in history_rows %}
+                            <tr>
+                                <td>{{ view.created_at|date:"d.m.Y H:i:s" }}</td>
+                                <td class="analytics-table__path">
+                                    {{ view.path }}
+                                    {% if view.view_name %}<span class="analytics-table__sub">{{ view.view_name }}</span>{% endif %}
+                                </td>
+                                <td>{{ view.referer_host|default:"—" }}</td>
+                                <td>{{ view.get_device_display }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <p class="analytics-note">Последние {{ history_limit }} просмотров. Ссылку на эту историю можно открыть с экрана онлайна.</p>
+                {% else %}
+                <p class="analytics-empty">Просмотров для этого посетителя не найдено.</p>
+                {% endif %}
+            {% else %}
+            <p class="analytics-empty">Нажмите «История» в списке онлайна, чтобы посмотреть, какие страницы открывал посетитель.</p>
+            {% endif %}
+        </section>
+
+        <section class="club-dashboard-panel analytics-panel">
+            <div class="club-dashboard-panel__header">
+                <div>
+                    <p class="club-dashboard-panel__eyebrow">Разрезы</p>
+                    <h2 class="club-dashboard-panel__title">Страницы, источники, устройства и клики</h2>
+                    <p class="club-dashboard-summary analytics-muted">Период: {{ selected_label }}.</p>
+                </div>
+            </div>
+            <div class="analytics-filters">
+                {% for option in day_options %}
+                <a href="{% url 'platform_analytics' %}?days={{ option.days }}" class="analytics-filters__link {% if option.active %}analytics-filters__link--active{% endif %}">{{ option.label }}</a>
+                {% endfor %}
+            </div>
+
+            <div class="analytics-grid-2">
+                <div>
+                    <h3 class="club-dashboard-panel__title">Топ страниц</h3>
+                    {% if top_pages %}
+                    <div class="analytics-table-wrap">
+                        <table class="analytics-table">
+                            <thead>
+                                <tr>
+                                    <th>Страница</th>
+                                    <th class="num">Просмотры</th>
+                                    <th class="num">Уникальные</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for page in top_pages %}
+                                <tr>
+                                    <td class="analytics-table__path">{{ page.path }}</td>
+                                    <td class="num">{{ page.views }}</td>
+                                    <td class="num">{{ page.visitors }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <p class="analytics-empty">Нет данных за период.</p>
+                    {% endif %}
+                </div>
+
+                <div>
+                    <h3 class="club-dashboard-panel__title">Внешние источники</h3>
+                    {% if top_referers %}
+                    <div class="analytics-table-wrap">
+                        <table class="analytics-table">
+                            <thead>
+                                <tr>
+                                    <th>Сайт-источник</th>
+                                    <th class="num">Просмотры</th>
+                                    <th class="num">Уникальные</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for referer in top_referers %}
+                                <tr>
+                                    <td>{{ referer.host }}</td>
+                                    <td class="num">{{ referer.views }}</td>
+                                    <td class="num">{{ referer.visitors }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <p class="analytics-empty">Прямых внешних переходов за период не было.</p>
+                    {% endif %}
+                </div>
+
+                <div>
+                    <h3 class="club-dashboard-panel__title">Устройства</h3>
+                    {% if devices %}
+                    <div class="analytics-bars">
+                        {% for device in devices %}
+                        <div class="analytics-bars__row">
+                            <span class="analytics-bars__label">{{ device.label }}</span>
+                            <span class="analytics-muted">{{ device.views }} · {{ device.share }}%</span>
+                            <div class="analytics-bars__track">
+                                <div class="analytics-bars__fill" data-width="{{ device.share }}"></div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <p class="analytics-empty">Нет данных за период.</p>
+                    {% endif %}
+                </div>
+
+                <div>
+                    <h3 class="club-dashboard-panel__title">Клики и события интерфейса</h3>
+                    {% if top_events %}
+                    <div class="analytics-table-wrap">
+                        <table class="analytics-table">
+                            <thead>
+                                <tr>
+                                    <th>Событие</th>
+                                    <th class="num">Срабатываний</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for event in top_events %}
+                                <tr>
+                                    <td>{{ event.name }}</td>
+                                    <td class="num">{{ event.total }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <p class="analytics-empty">
+                        Событий пока нет. Добавьте элементам атрибут <code>data-analytics="имя_события"</code> —
+                        клики по ним появятся здесь (например, кнопки «Записаться», «Оплатить», баннеры).
+                    </p>
+                    {% endif %}
+                </div>
+            </div>
+        </section>
+    </div>
+</div>
+
+<script>
+    // Ширины полос устройств задаются из data-width, как высоты столбцов графика в main.js.
+    (function () {
+        'use strict';
+        var bars = document.querySelectorAll('.analytics-bars__fill[data-width]');
+        for (var i = 0; i < bars.length; i++) {
+            var value = parseFloat(bars[i].getAttribute('data-width') || '0');
+            if (Number.isFinite(value)) {
+                bars[i].style.width = Math.max(0, Math.min(100, value)) + '%';
+            }
+        }
+    })();
+</script>
+{% endblock %}

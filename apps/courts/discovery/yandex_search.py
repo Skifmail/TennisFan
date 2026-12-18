@@ -19,6 +19,7 @@ from .base import (
 from .base import (
     OrgSearchError,
     normalize_website_url,
+    resolve_clean_address,
 )
 from .base import (
     is_relevant_org as _is_relevant_org,
@@ -125,7 +126,16 @@ def _parse_feature(
         return None
 
     full_address = str(meta.get("address") or props.get("description") or "").strip()
-    address = _strip_city_prefix_from_address(full_address, default_city)
+    raw_address = (
+        _strip_city_prefix_from_address(full_address, default_city)
+        if full_address
+        else ""
+    )
+    address = resolve_clean_address(
+        raw_address,
+        full_address=full_address,
+        city=default_city,
+    )
 
     lon: float | None = None
     lat: float | None = None

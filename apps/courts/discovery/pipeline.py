@@ -38,7 +38,9 @@ from config.validators import MAX_IMAGE_UPLOAD_BYTES
 from .base import (
     DiscoveredOrg,
     OrgSearchError,
+    is_placeholder_address,
     merge_photo_candidates,
+    resolve_clean_address,
 )
 from .llm_enricher import build_directory_description, enrich_court_with_gigachat
 from .scraper import scrape_club_website
@@ -171,7 +173,8 @@ def _apply_yandex_maps_fallback(
 
     Вызывается только для организаций из 2ГИС, у которых API не вернул ни одного
     контакта (сайт/телефон/WhatsApp отсутствуют — типичная ситуация без права
-    ``contact_groups``). Найденные поля записываются в ``DiscoveredOrg`` и
+    ``contact_groups``), либо если вместо адреса вернулась служебная заглушка
+    вроде «Объект». Найденные поля записываются в ``DiscoveredOrg`` и
     сохраняются в ``raw_source_data`` кандидата.
 
     Args:
@@ -183,7 +186,13 @@ def _apply_yandex_maps_fallback(
     """
     if org.external_source != "2gis":
         return None
-    if org.website or org.phone or org.whatsapp:
+    org.address = resolve_clean_address(
+        org.address,
+        full_address=org.full_address,
+        city=org.city,
+    )
+    has_contacts = bool(org.website or org.phone or org.whatsapp)
+    if has_contacts and not is_placeholder_address(org.address):
         return None
     place = lookup_yandex_maps_place(
         name=org.name,
@@ -195,14 +204,20 @@ def _apply_yandex_maps_fallback(
     )
     if place is None:
         return None
-    if place.website:
+    if place.website and not org.website:
         org.website = place.website
-    if place.phone:
+    if place.phone and not org.phone:
         org.phone = place.phone
-    if place.whatsapp:
+    if place.whatsapp and not org.whatsapp:
         org.whatsapp = place.whatsapp
     if place.working_hours and not org.working_hours:
         org.working_hours = place.working_hours
+    if not org.address and place.matched_address:
+        org.address = resolve_clean_address(
+            "",
+            full_address=place.matched_address,
+            city=org.city,
+        )
     summary: dict[str, object] = {
         "matched_name": place.matched_name,
         "matched_address": place.matched_address,

@@ -20,6 +20,7 @@ from .base import (
     is_relevant_org,
     normalize_website_url,
     normalize_whatsapp_contact,
+    resolve_clean_address,
     strip_city_prefix_from_address,
 )
 
@@ -436,10 +437,15 @@ def _parse_twogis_item(
         item.get("full_address_name") or item.get("full_name") or ""
     ).strip()
     address_name = str(item.get("address_name") or "").strip()
-    address = (
+    raw_address = (
         strip_city_prefix_from_address(address_name, default_city)
         if address_name
-        else strip_city_prefix_from_address(full_address, default_city)
+        else ""
+    )
+    address = resolve_clean_address(
+        raw_address,
+        full_address=full_address,
+        city=default_city,
     )
     district = _extract_district(item.get("adm_div"))
     lat, lon = _extract_coords(item)

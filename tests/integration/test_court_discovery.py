@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from lxml import html as lxml_html
 from PIL import Image
 
 from apps.core.gigachat import GigaChatClient, extract_json_object
@@ -32,7 +33,10 @@ from apps.courts.discovery.pipeline import (
     get_default_discovery_provider,
     import_candidate_to_court,
 )
-from apps.courts.discovery.scraper import WebsiteScrapeResult
+from apps.courts.discovery.scraper import (
+    WebsiteScrapeResult,
+    _extract_visible_text,
+)
 from apps.courts.discovery.twogis_search import (
     TwoGisSearchError,
     _format_twogis_schedule,
@@ -175,6 +179,13 @@ class CourtDiscoveryPipelineTestCase(TestCase):
                 "Казань",
             ),
             "ул. Оренбургский тракт, 101",
+        )
+        self.assertEqual(
+            _strip_city_prefix_from_address(
+                "Россия, Краснодарский край, Сочи",
+                "Сочи",
+            ),
+            "",
         )
         feature = {
             "geometry": {"coordinates": [49.152345, 55.741234]},
@@ -903,6 +914,212 @@ class CourtDiscoveryPipelineTestCase(TestCase):
             sum(1 for item in selected if item["is_main"]),
             1,
         )
+
+    def test_scraper_excludes_review_blocks_from_visible_text(self) -> None:
+        doc = lxml_html.fromstring(
+            """
+            <html><body>
+              <nav>Меню: Каталог Отзывы Фото Контакты</nav>
+              <h1>Матчбол</h1>
+              <p>Теннисный клуб, Железнодорожная улица, 15.
+                 Ежедневно с 07:00 до 23:00.</p>
+              <section id="rating" data-name="block-rating">
+                <h2>Отзывы</h2>
+                <div class="Rating_review__abc" data-name="feedback-item">
+                  <div class="Rating_reviewName___mWsW">Илья К.</div>
+                  <p>Хорошее состояние покрытия, можно играть в плохую погоду.</p>
+                </div>
+              </section>
+              <div data-testid="reviews-list">
+                <p>Удобное расположение рядом с вокзалом.</p>
+              </div>
+              <footer>Контакты: +7 918 406 16 81</footer>
+            </body></html>
+            """
+        )
+        text = _extract_visible_text(doc)
+        self.assertIn("Матчбол", text)
+        self.assertIn("Железнодорожная улица", text)
+        self.assertIn("07:00 до 23:00", text)
+        self.assertNotIn("покрытия", text.lower())
+        self.assertNotIn("вокзалом", text.lower())
+        self.assertNotIn("Илья", text)
+        # Навигационная ссылка «Отзывы» остаётся текстом меню, но сам блок отзывов удалён.
+        self.assertNotIn("block-rating", text)
+
+    def test_enrich_rejects_review_based_description_and_uses_directory_facts(
+        self,
+    ) -> None:
+        fake_client = MagicMock(spec=GigaChatClient)
+        fake_client.is_configured = True
+        fake_client.chat_json.return_value = {
+            "description": (
+                "Теннисный клуб «Матчбол» расположен в Сочи, в жилом районе "
+                "Хоста, на Железнодорожной улице, 15. Работает ежедневно с "
+                "07:00 до 23:00. В отзывах отмечают хорошее состояние "
+                "покрытия и возможность играть в плохую погоду."
+            ),
+            "venue_sport": "tennis",
+            "courts_count": 1,
+            "is_outdoor": True,
+        }
+        enriched = enrich_court_with_gigachat(
+            name="Теннисный клуб «Матчбол»",
+            city="Сочи",
+            address="Железнодорожная улица, 15",
+            district="Хостинский район",
+            categories=["Теннисные корты"],
+            working_hours="ежедневно, 07:00–23:00",
+            website_title="Матчбол",
+            website_meta="",
+            website_text=(
+                "Теннисный клуб «Матчбол», Железнодорожная улица, 15. "
+                "Отзывы: хорошее состояние покрытия."
+            ),
+            default_sport="tennis",
+            client=fake_client,
+        )
+        self.assertTrue(enriched.llm_used)
+        self.assertIn("Матчбол", enriched.description)
+        self.assertIn("Железнодорожная улица, 15", enriched.description)
+        self.assertNotIn("отзыв", enriched.description.lower())
+        self.assertNotIn("покрытия", enriched.description.lower())
+        self.assertTrue(any("отзыв" in note.lower() for note in enriched.review_notes))
+        system_prompt = fake_client.chat_json.call_args.kwargs["system_prompt"]
+        self.assertIn("игнорируй", system_prompt.lower())
+        self.assertIn("отзыв", system_prompt.lower())
+
+    def test_directory_description_ignores_placeholder_address(self) -> None:
+        description = build_directory_description(
+            name="Теннисный клуб «Матчбол»",
+            city="Сочи",
+            address="Объект",
+            district="Хостинский район",
+            categories=["Теннисные корты"],
+            working_hours="ежедневно, 07:00–23:00",
+            venue_sport="tennis",
+        )
+        self.assertIn("Матчбол", description)
+        self.assertIn("Район: Хостинский район", description)
+        self.assertNotIn("Объект", description)
+
+    def test_twogis_placeholder_address_uses_full_address(self) -> None:
+        item = {
+            "id": "70000001079685467",
+            "type": "branch",
+            "name": "Матчбол",
+            "address_name": "Объект",
+            "full_address_name": (
+                "Россия, Краснодарский край, Сочи, жилой район Хоста, "
+                "Железнодорожная улица, 15"
+            ),
+            "adm_div": [{"name": "Хостинский район", "type": "district"}],
+            "rubrics": [{"name": "Теннисные корты"}],
+        }
+        org = _parse_twogis_item(item, default_city="Сочи", venue_sport="tennis")
+        assert org is not None
+        self.assertEqual(
+            org.address,
+            "жилой район Хоста, Железнодорожная улица, 15",
+        )
+        self.assertEqual(org.district, "Хостинский район")
+
+        placeholder_only = dict(
+            item,
+            full_address_name="Россия, Краснодарский край, Сочи, Объект",
+        )
+        org_placeholder = _parse_twogis_item(
+            placeholder_only,
+            default_city="Сочи",
+            venue_sport="tennis",
+        )
+        assert org_placeholder is not None
+        self.assertEqual(org_placeholder.address, "")
+        self.assertEqual(
+            org_placeholder.raw["full_address"],
+            "Россия, Краснодарский край, Сочи, Объект",
+        )
+
+    def test_scraper_does_not_remove_whole_page_if_root_has_review_class(self) -> None:
+        doc = lxml_html.fromstring(
+            """
+            <html><body class="page-with-reviews">
+              <h1>Матчбол</h1>
+              <p>Железнодорожная улица, 15, ежедневно 07:00–23:00.</p>
+              <div class="ReviewsList">
+                <p>В отзыве пользователь хвалит покрытие.</p>
+              </div>
+            </body></html>
+            """
+        )
+        text = _extract_visible_text(doc)
+        self.assertIn("Матчбол", text)
+        self.assertIn("Железнодорожная улица, 15", text)
+        self.assertNotIn("покрытие", text.lower())
+
+    def test_2gis_placeholder_address_is_repaired_from_yandex_maps_with_site(
+        self,
+    ) -> None:
+        run = CourtDiscoveryRun.objects.create(
+            city="Сочи",
+            provider=CourtDiscoveryProvider.TWOGIS,
+            venue_sport=VenueSport.TENNIS,
+            max_results=5,
+            use_llm=False,
+        )
+        org = DiscoveredOrg(
+            external_id="70000001079685467",
+            name="Теннисный клуб «Матчбол»",
+            city="Сочи",
+            address="Объект",
+            full_address="Россия, Краснодарский край, Сочи, Объект",
+            district="Хостинский район",
+            latitude=43.513271,
+            longitude=39.861113,
+            website="https://matchbol-zheleznodorozhnaja-ulitsa.clients.site/",
+            categories=["Теннисные корты"],
+            external_source="2gis",
+        )
+        yandex_place = YandexMapsPlace(
+            matched_name="Матчбол",
+            matched_address=(
+                "Краснодарский край, Сочи, жилой район Хоста, "
+                "Железнодорожная улица, 15"
+            ),
+            working_hours="ежедневно, 07:00–23:00",
+        )
+        scrape_res = WebsiteScrapeResult(
+            url="https://matchbol-zheleznodorozhnaja-ulitsa.clients.site/",
+            title="Матчбол",
+            combined_text="Теннисный клуб «Матчбол». Ежедневно с 07:00 до 23:00.",
+        )
+        with (
+            patch(
+                "apps.courts.discovery.pipeline.search_organizations_twogis",
+                return_value=[org],
+            ),
+            patch(
+                "apps.courts.discovery.pipeline.lookup_yandex_maps_place",
+                return_value=yandex_place,
+            ) as mock_lookup,
+            patch(
+                "apps.courts.discovery.pipeline.scrape_club_website",
+                return_value=scrape_res,
+            ),
+        ):
+            execute_discovery_run(run.pk)
+
+        mock_lookup.assert_called_once()
+        cand = CourtDiscoveryCandidate.objects.get(run=run)
+        self.assertEqual(
+            cand.address,
+            "жилой район Хоста, Железнодорожная улица, 15",
+        )
+        self.assertEqual(
+            cand.website,
+            "https://matchbol-zheleznodorozhnaja-ulitsa.clients.site/",
+        )
+        self.assertEqual(cand.district, "Хостинский район")
 
     def test_enrich_without_website_text_skips_llm_and_uses_directory_facts(
         self,

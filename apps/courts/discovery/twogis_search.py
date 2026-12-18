@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Callable
 from typing import Any
 
 import requests
@@ -14,9 +15,12 @@ from apps.core.geo import normalize_geo_text
 from apps.courts.geocoder import REQUEST_HEADERS
 
 from .base import (
+    DISCOVERY_MAX_START_PAGE,
+    DISCOVERY_PAGE_SIZE,
     SPORT_QUERIES,
     DiscoveredOrg,
     OrgSearchError,
+    OrgSearchStats,
     is_relevant_org,
     normalize_website_url,
     normalize_whatsapp_contact,
@@ -38,8 +42,9 @@ TWOGIS_SPORT_RUBRICS: dict[str, tuple[str, ...]] = {
 
 # Для демо-ключа 2ГИС максимальный page_size = 10 и максимальный page = 5;
 # значение 10 корректно работает и для демо-ключей, и для коммерческих подписок.
-TWOGIS_PAGE_SIZE = 10
+TWOGIS_PAGE_SIZE = DISCOVERY_PAGE_SIZE
 TWOGIS_DEMO_MAX_PAGE = 5
+TWOGIS_MAX_PAGE = DISCOVERY_MAX_START_PAGE
 
 # Запрашиваемые дополнительные поля 2ГИС Places API 3.0.
 # Поля без дополнительного разрешения (например, contact_groups на демо-ключе)
@@ -490,9 +495,26 @@ def search_organizations_twogis(
     city: str,
     venue_sport: str = "tennis",
     max_results: int = 30,
+    start_page: int = 1,
+    skip_predicate: Callable[[DiscoveredOrg], bool] | None = None,
+    stats: OrgSearchStats | None = None,
     api_key: str | None = None,
 ) -> list[DiscoveredOrg]:
-    """Найти теннисные/падел-клубы в городе через 2ГИС Places API (Catalog 3.0)."""
+    """Найти теннисные/падел-клубы в городе через 2ГИС Places API (Catalog 3.0).
+
+    Args:
+        city: Город поиска.
+        venue_sport: Вид спорта (``tennis``, ``padel``, ``both``).
+        max_results: Максимум новых организаций за запуск (1..100).
+        start_page: Стартовая страница выдачи (1-based, 1 стр. = 10 орг.).
+        skip_predicate: Опциональный фильтр — если возвращает True, организация
+            пропускается и не засчитывается в ``max_results``.
+        stats: Опциональный контейнер для возврата метаданных пагинации и пропусков.
+        api_key: Явный ключ 2ГИС (иначе берётся из настроек).
+
+    Returns:
+        list[DiscoveredOrg]: Найденные (и не пропущенные) организации.
+    """
     resolved_key = (api_key if api_key is not None else get_twogis_api_key()).strip()
     if not resolved_key:
         raise TwoGisSearchError(
@@ -509,7 +531,23 @@ def search_organizations_twogis(
     sport_key = venue_sport if venue_sport in TWOGIS_SPORT_RUBRICS else "tennis"
     queries = SPORT_QUERIES.get(sport_key, SPORT_QUERIES["tennis"])
     limit = max(1, min(int(max_results), 100))
-    max_pages = min(10, max(1, math.ceil(limit / TWOGIS_PAGE_SIZE) + 1))
+    first_page = max(1, min(int(start_page), TWOGIS_MAX_PAGE))
+    if skip_predicate is not None:
+        pages_budget = min(25, max(10, math.ceil(limit / TWOGIS_PAGE_SIZE) * 3 + 2))
+    else:
+        pages_budget = min(10, max(1, math.ceil(limit / TWOGIS_PAGE_SIZE) + 1))
+    end_page = min(TWOGIS_MAX_PAGE, first_page + pages_budget - 1)
+
+    search_stats = stats if stats is not None else OrgSearchStats()
+    search_stats.start_page = first_page
+    search_stats.last_page = 0
+    search_stats.next_page = None
+    search_stats.pages_fetched = 0
+    search_stats.has_more = False
+    search_stats.api_total = None
+    search_stats.skipped_existing = 0
+    search_stats.hit_page_limit = False
+    search_stats.note = ""
 
     seen_ids: set[str] = set()
     found: list[DiscoveredOrg] = []
@@ -519,9 +557,19 @@ def search_organizations_twogis(
         *,
         query_label: str,
         tolerate_bad_rubric: bool = False,
-    ) -> None:
-        """Запросить страницы 2ГИС по заданным параметрам и добавить подходящие клубы."""
-        for page in range(1, max_pages + 1):
+    ) -> bool:
+        """Запросить страницы 2ГИС по заданным параметрам и добавить подходящие клубы.
+
+        Returns:
+            bool: True, если 2ГИС вернул хотя бы одну организацию по этому запросу
+            (даже если все они были отфильтрованы или пропущены как существующие).
+        """
+        query_had_items = False
+        query_has_more = False
+        query_next_page: int | None = None
+        query_total_recorded = False
+
+        for page in range(first_page, end_page + 1):
             if len(found) >= limit:
                 break
 
@@ -537,6 +585,8 @@ def search_organizations_twogis(
             code, detail, items, total = _request_twogis_items(params)
             if code == 404:
                 # В 2ГИС meta.code=404 (itemNotFound) означает «ничего не найдено».
+                query_has_more = False
+                query_next_page = None
                 break
             if code != 200:
                 if tolerate_bad_rubric and page == 1 and code == 400:
@@ -547,16 +597,35 @@ def search_organizations_twogis(
                         query_label,
                         detail,
                     )
-                    return
+                    return False
                 # Демо-ключ 2ГИС ограничивает пагинацию 5 страницами (page <= 5).
-                # Если первые страницы уже получены, мягко завершаем текущий запрос.
+                # Если первые страницы уже получены, мягко завершаем текущий запрос;
+                # если запрос сразу стартовал с page > 5 и не получил ни одной страницы —
+                # сообщаем понятную причину пользователю.
                 if page > TWOGIS_DEMO_MAX_PAGE and code in (400, 403):
+                    search_stats.hit_page_limit = True
+                    search_stats.note = (
+                        f"Достигнут лимит страниц 2ГИС (после стр. {page - 1}): "
+                        f"демо-ключ отдаёт только первые {TWOGIS_DEMO_MAX_PAGE} страниц "
+                        f"(до {TWOGIS_DEMO_MAX_PAGE * TWOGIS_PAGE_SIZE} организаций)."
+                    )
                     logger.info(
                         "2ГИС Places API: достигнут лимит страниц ({}) для запроса '{}': {}",
                         page,
                         query_label,
                         detail,
                     )
+                    if page == first_page and search_stats.pages_fetched == 0:
+                        raise TwoGisSearchError(
+                            f"2ГИС Places API отклонил страницу {page} "
+                            f"(вероятно, ограничение демо-ключа: доступны только страницы "
+                            f"1–{TWOGIS_DEMO_MAX_PAGE}, до "
+                            f"{TWOGIS_DEMO_MAX_PAGE * TWOGIS_PAGE_SIZE} организаций). "
+                            "Для поиска дальше нужен коммерческий ключ 2ГИС или источник "
+                            f"«Яндекс Поиск». Ответ: {detail}"
+                        )
+                    query_has_more = False
+                    query_next_page = None
                     break
                 if code == 403:
                     raise TwoGisSearchError(
@@ -568,11 +637,22 @@ def search_organizations_twogis(
                     f"2ГИС Places API вернул ошибку {code}: {detail}"
                 )
 
+            search_stats.pages_fetched += 1
+            search_stats.last_page = max(search_stats.last_page, page)
+            if total > 0 and not query_total_recorded:
+                search_stats.api_total = (search_stats.api_total or 0) + total
+                query_total_recorded = True
+
             if not items:
+                query_has_more = False
+                query_next_page = None
                 break
 
+            query_had_items = True
+            page_fully_consumed = True
             for item in items:
                 if len(found) >= limit:
+                    page_fully_consumed = False
                     break
                 org = _parse_twogis_item(
                     item,
@@ -584,24 +664,60 @@ def search_organizations_twogis(
                 if org.external_id in seen_ids:
                     continue
                 seen_ids.add(org.external_id)
+                if skip_predicate is not None and skip_predicate(org):
+                    search_stats.skipped_existing += 1
+                    continue
                 found.append(org)
 
-            if len(items) < TWOGIS_PAGE_SIZE or (
-                total > 0 and page * TWOGIS_PAGE_SIZE >= total
-            ):
+            if not page_fully_consumed:
+                query_has_more = True
+                query_next_page = page
                 break
+
+            reached_end = len(items) < TWOGIS_PAGE_SIZE or (
+                total > 0 and page * TWOGIS_PAGE_SIZE >= total
+            )
+            if reached_end:
+                query_has_more = False
+                query_next_page = None
+                break
+
+            query_has_more = True
+            query_next_page = page + 1
+            if len(found) >= limit:
+                break
+
+        if (
+            query_has_more
+            and query_next_page is not None
+            and not search_stats.hit_page_limit
+        ):
+            if query_next_page <= TWOGIS_MAX_PAGE:
+                search_stats.has_more = True
+                if (
+                    search_stats.next_page is None
+                    or query_next_page < search_stats.next_page
+                ):
+                    search_stats.next_page = query_next_page
+            else:
+                search_stats.hit_page_limit = True
+                search_stats.note = f"Достигнут максимальный предел пагинации ({TWOGIS_MAX_PAGE} страниц)."
+
+        return query_had_items
 
     if city_id:
         # Основной путь: точный поиск по рубрикам теннисных/падел-кортов в городе.
+        rubric_had_items = False
         for rubric_id in TWOGIS_SPORT_RUBRICS[sport_key]:
             if len(found) >= limit:
                 break
-            collect_pages(
+            had_items = collect_pages(
                 {"city_id": city_id, "rubric_id": rubric_id},
                 query_label=f"rubric_id={rubric_id}",
                 tolerate_bad_rubric=True,
             )
-        if not found:
+            rubric_had_items = rubric_had_items or had_items
+        if not found and not rubric_had_items and first_page == 1:
             # Рубрики не дали результатов или не поддерживаются — пробуем текстовые запросы.
             logger.info(
                 "2ГИС Places API: рубрики не дали результатов для '{}', "
@@ -625,11 +741,39 @@ def search_organizations_twogis(
                 query_label=query,
             )
 
+    if not search_stats.note:
+        if search_stats.has_more and search_stats.next_page is not None:
+            if search_stats.api_total:
+                approx_pages = math.ceil(search_stats.api_total / TWOGIS_PAGE_SIZE)
+                search_stats.note = (
+                    f"Всего в источнике ~{search_stats.api_total} "
+                    f"(≈{approx_pages} стр.). Следующая страница: {search_stats.next_page}."
+                )
+            else:
+                search_stats.note = (
+                    f"В источнике остались результаты — можно продолжить со стр. "
+                    f"{search_stats.next_page}."
+                )
+        elif search_stats.pages_fetched > 0:
+            search_stats.note = (
+                "Выдача источника по этому запросу просмотрена до конца."
+            )
+        elif first_page > 1:
+            search_stats.note = (
+                f"Начиная со стр. {first_page} источник не вернул организаций — "
+                "возможно, выдача закончилась раньше."
+            )
+
     logger.info(
-        "2ГИС Places API: город={} city_id={} спорт={} найдено={}",
+        "2ГИС Places API: город={} city_id={} спорт={} стр={}..{} "
+        "найдено={} пропущено={} след_стр={}",
         clean_city,
         city_id or "-",
         sport_key,
+        first_page,
+        search_stats.last_page or first_page,
         len(found),
+        search_stats.skipped_existing,
+        search_stats.next_page or "-",
     )
     return found

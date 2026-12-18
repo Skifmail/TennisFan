@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+from collections.abc import Callable
 from typing import Any
 
 import requests
@@ -11,15 +13,18 @@ from loguru import logger
 from apps.courts.geocoder import REQUEST_HEADERS, _request_yandex
 
 from .base import (
+    DISCOVERY_MAX_START_PAGE,
+    DISCOVERY_PAGE_SIZE,
+    OrgSearchError,
+    OrgSearchStats,
+    normalize_website_url,
+    resolve_clean_address,
+)
+from .base import (
     SPORT_QUERIES as _SPORT_QUERIES,
 )
 from .base import (
     DiscoveredOrg as DiscoveredOrg,
-)
-from .base import (
-    OrgSearchError,
-    normalize_website_url,
-    resolve_clean_address,
 )
 from .base import (
     is_relevant_org as _is_relevant_org,
@@ -30,6 +35,10 @@ from .base import (
 
 YANDEX_ORG_SEARCH_URL = "https://search-maps.yandex.ru/v1/"
 DEFAULT_TIMEOUT = 15
+YANDEX_PAGE_STEP = DISCOVERY_PAGE_SIZE
+YANDEX_MAX_RESULTS_PER_REQUEST = 50
+YANDEX_MAX_PAGE = DISCOVERY_MAX_START_PAGE
+YANDEX_MAX_SKIP = YANDEX_MAX_PAGE * YANDEX_PAGE_STEP
 
 
 class YandexOrgSearchError(OrgSearchError):
@@ -190,11 +199,30 @@ def search_organizations_yandex(
     city: str,
     venue_sport: str = "tennis",
     max_results: int = 30,
+    start_page: int = 1,
+    skip_predicate: Callable[[DiscoveredOrg], bool] | None = None,
+    stats: OrgSearchStats | None = None,
     api_key: str | None = None,
     geocoder_api_key: str | None = None,
     referer: str | None = None,
 ) -> list[DiscoveredOrg]:
-    """Найти теннисные/падел-клубы в городе через Yandex Search API."""
+    """Найти теннисные/падел-клубы в городе через Yandex Search API.
+
+    Args:
+        city: Город поиска.
+        venue_sport: Вид спорта (``tennis``, ``padel``, ``both``).
+        max_results: Максимум новых организаций за запуск (1..100).
+        start_page: Стартовая логическая страница (1-based, 1 стр. = 10 орг.).
+        skip_predicate: Опциональный фильтр — если возвращает True, организация
+            пропускается и не засчитывается в ``max_results``.
+        stats: Опциональный контейнер для возврата метаданных пагинации и пропусков.
+        api_key: Явный ключ API Поиска по организациям.
+        geocoder_api_key: Явный ключ Геокодера для bbox города.
+        referer: HTTP Referer для ключей с ограничением по домену.
+
+    Returns:
+        list[DiscoveredOrg]: Найденные (и не пропущенные) организации.
+    """
     resolved_key = (
         api_key if api_key is not None else get_yandex_search_api_key()
     ).strip()
@@ -233,6 +261,23 @@ def search_organizations_yandex(
     )
     queries = _SPORT_QUERIES.get(venue_sport, _SPORT_QUERIES["tennis"])
     limit = max(1, min(int(max_results), 100))
+    first_page = max(1, min(int(start_page), YANDEX_MAX_PAGE))
+    start_skip = (first_page - 1) * YANDEX_PAGE_STEP
+    max_scan_items = (
+        min(250, max(100, limit * 3)) if skip_predicate is not None else max(100, limit)
+    )
+    max_skip = min(YANDEX_MAX_SKIP, start_skip + max_scan_items)
+
+    search_stats = stats if stats is not None else OrgSearchStats()
+    search_stats.start_page = first_page
+    search_stats.last_page = 0
+    search_stats.next_page = None
+    search_stats.pages_fetched = 0
+    search_stats.has_more = False
+    search_stats.api_total = None
+    search_stats.skipped_existing = 0
+    search_stats.hit_page_limit = False
+    search_stats.note = ""
 
     headers = dict(REQUEST_HEADERS)
     if resolved_referer:
@@ -244,9 +289,17 @@ def search_organizations_yandex(
     for query in queries:
         if len(found) >= limit:
             break
-        skip = 0
-        per_page = min(50, limit)
-        while len(found) < limit and skip < 100:
+        skip = start_skip
+        per_page = (
+            YANDEX_MAX_RESULTS_PER_REQUEST
+            if skip_predicate is not None
+            else min(YANDEX_MAX_RESULTS_PER_REQUEST, limit)
+        )
+        query_has_more = False
+        query_next_page: int | None = None
+        query_total_recorded = False
+
+        while len(found) < limit and skip < max_skip:
             params: dict[str, str | int] = {
                 "apikey": resolved_key,
                 "text": f"{query} {clean_city}",
@@ -294,13 +347,34 @@ def search_organizations_yandex(
                     "Yandex Search API вернул невалидный JSON."
                 ) from exc
 
+            search_stats.pages_fetched += 1
+            resp_meta = (
+                data.get("properties", {})
+                .get("ResponseMetaData", {})
+                .get("SearchResponse", {})
+            )
+            raw_found = resp_meta.get("found") if isinstance(resp_meta, dict) else None
+            if (
+                isinstance(raw_found, int)
+                and raw_found > 0
+                and not query_total_recorded
+            ):
+                search_stats.api_total = max(search_stats.api_total or 0, raw_found)
+                query_total_recorded = True
+
             features = data.get("features") or []
             if not features:
+                query_has_more = False
+                query_next_page = None
                 break
 
+            consumed_in_batch = 0
+            batch_fully_consumed = True
             for feature in features:
                 if len(found) >= limit:
+                    batch_fully_consumed = False
                     break
+                consumed_in_batch += 1
                 org = _parse_feature(
                     feature,
                     default_city=clean_city,
@@ -311,16 +385,93 @@ def search_organizations_yandex(
                 if org.external_id in seen_ids:
                     continue
                 seen_ids.add(org.external_id)
+                if skip_predicate is not None and skip_predicate(org):
+                    search_stats.skipped_existing += 1
+                    continue
                 found.append(org)
 
-            if len(features) < per_page:
+            next_offset = skip + consumed_in_batch
+            if consumed_in_batch > 0:
+                touched_last_page = max(
+                    first_page, math.ceil(next_offset / YANDEX_PAGE_STEP)
+                )
+                search_stats.last_page = max(search_stats.last_page, touched_last_page)
+
+            if not batch_fully_consumed:
+                next_logical_page = (next_offset // YANDEX_PAGE_STEP) + 1
+                if next_logical_page <= YANDEX_MAX_PAGE:
+                    query_has_more = True
+                    query_next_page = next_logical_page
+                else:
+                    search_stats.hit_page_limit = True
+                    query_has_more = False
+                    query_next_page = None
                 break
-            skip += per_page
+
+            reached_end = len(features) < per_page or (
+                isinstance(raw_found, int)
+                and raw_found > 0
+                and skip + len(features) >= raw_found
+            )
+            if reached_end:
+                query_has_more = False
+                query_next_page = None
+                break
+
+            skip += len(features)
+            next_logical_page = (skip // YANDEX_PAGE_STEP) + 1
+            if next_logical_page > YANDEX_MAX_PAGE:
+                search_stats.hit_page_limit = True
+                query_has_more = False
+                query_next_page = None
+                break
+            query_has_more = True
+            query_next_page = next_logical_page
+
+        if query_has_more and query_next_page is not None:
+            search_stats.has_more = True
+            if (
+                search_stats.next_page is None
+                or query_next_page < search_stats.next_page
+            ):
+                search_stats.next_page = query_next_page
+
+    if not search_stats.note:
+        if search_stats.hit_page_limit:
+            search_stats.note = (
+                f"Достигнут максимальный предел пагинации ({YANDEX_MAX_PAGE} страниц)."
+            )
+        elif search_stats.has_more and search_stats.next_page is not None:
+            if search_stats.api_total:
+                approx_pages = math.ceil(search_stats.api_total / YANDEX_PAGE_STEP)
+                search_stats.note = (
+                    f"Всего в источнике ~{search_stats.api_total} "
+                    f"(≈{approx_pages} стр.). Следующая страница: {search_stats.next_page}."
+                )
+            else:
+                search_stats.note = (
+                    f"В источнике остались результаты — можно продолжить со стр. "
+                    f"{search_stats.next_page}."
+                )
+        elif search_stats.pages_fetched > 0:
+            search_stats.note = (
+                "Выдача источника по этому запросу просмотрена до конца."
+            )
+        elif first_page > 1:
+            search_stats.note = (
+                f"Начиная со стр. {first_page} источник не вернул организаций — "
+                "возможно, выдача закончилась раньше."
+            )
 
     logger.info(
-        "Yandex Org Search: город={} спорт={} найдено={}",
+        "Yandex Org Search: город={} спорт={} стр={}..{} "
+        "найдено={} пропущено={} след_стр={}",
         clean_city,
         venue_sport,
+        first_page,
+        search_stats.last_page or first_page,
         len(found),
+        search_stats.skipped_existing,
+        search_stats.next_page or "-",
     )
     return found

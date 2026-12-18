@@ -55,8 +55,41 @@ _PLACEHOLDER_ADDRESS_VALUES: frozenset[str] = frozenset(
 )
 
 
+# Единый размер логической страницы пагинации (1 стр. = 10 организаций)
+# и верхний предел стартовой страницы для всех провайдеров автопоиска.
+DISCOVERY_PAGE_SIZE = 10
+DISCOVERY_MAX_START_PAGE = 50
+
+
 class OrgSearchError(RuntimeError):
     """Базовая ошибка запроса к внешнему API поиска организаций."""
+
+
+@dataclass(slots=True)
+class OrgSearchStats:
+    """Метаданные пагинации и пропуска уже существующих за один поиск.
+
+    Attributes:
+        start_page: Стартовая логическая страница (1-based, 1 стр. = 10 орг.).
+        last_page: Последняя затронутая логическая страница (0, если ничего не загружено).
+        next_page: Рекомендуемая стартовая страница для продолжения, либо None.
+        pages_fetched: Количество выполненных постраничных запросов к API.
+        has_more: Есть ли в справочнике ещё непросмотренные организации.
+        api_total: Общее число результатов по оценке API (если провайдер вернул его).
+        skipped_existing: Сколько организаций пропущено фильтром существующих.
+        hit_page_limit: Упёрлись ли в ограничение пагинации тарифа/API.
+        note: Человекочитаемое пояснение по границам выдачи.
+    """
+
+    start_page: int = 1
+    last_page: int = 0
+    next_page: int | None = None
+    pages_fetched: int = 0
+    has_more: bool = False
+    api_total: int | None = None
+    skipped_existing: int = 0
+    hit_page_limit: bool = False
+    note: str = ""
 
 
 @dataclass(slots=True)

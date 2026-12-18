@@ -61,6 +61,13 @@ x-app-env: &app-env
   S3_REGION: ${S3_REGION:-ru-1}
   # ID счётчика Яндекс.Метрики. Пусто/0 — счётчик выключен.
   YANDEX_METRIKA_ID: ${YANDEX_METRIKA_ID:-}
+  # Собственная аналитика посещаемости (apps.analytics). Все параметры опциональны.
+  ANALYTICS_ENABLED: ${ANALYTICS_ENABLED:-True}
+  ANALYTICS_REQUIRE_CONSENT: ${ANALYTICS_REQUIRE_CONSENT:-True}
+  ANALYTICS_TRACK_STAFF: ${ANALYTICS_TRACK_STAFF:-False}
+  ANALYTICS_ONLINE_WINDOW_SECONDS: ${ANALYTICS_ONLINE_WINDOW_SECONDS:-300}
+  ANALYTICS_RETENTION_DAYS: ${ANALYTICS_RETENTION_DAYS:-90}
+  ANALYTICS_PRESENCE_RETENTION_HOURS: ${ANALYTICS_PRESENCE_RETENTION_HOURS:-48}
   # Социальный вход: без явного проброса контейнер не увидит переменные из .env.
   SOCIAL_YANDEX_ENABLED: ${SOCIAL_YANDEX_ENABLED:-False}
   SOCIAL_YANDEX_CLIENT_ID: ${SOCIAL_YANDEX_CLIENT_ID:-}

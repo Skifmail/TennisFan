@@ -139,6 +139,7 @@ INSTALLED_APPS = [
     "axes",
     # Local apps
     "apps.core",
+    "apps.analytics",
     "apps.users",
     "apps.notifications",
     "apps.tournaments",
@@ -190,6 +191,8 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "apps.notifications.middleware.PushDeviceLifetimeMiddleware",
     "apps.subscriptions.middleware.FreeSubscriptionMiddleware",
+    # После аутентификации: пишет просмотры страниц согласившихся посетителей.
+    "apps.analytics.middleware.AnalyticsMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "apps.core.middleware.AdminNoCacheMiddleware",
@@ -726,7 +729,38 @@ CRONJOBS = [
         "django.core.management.call_command",
         ["cleanup_notification_history"],
     ),
+    (
+        "45 4 * * *",
+        "django.core.management.call_command",
+        ["analytics_prune"],
+    ),
 ]
+
+# ------------------------------------------------------------------------------
+# АНАЛИТИКА ПОСЕЩЕНИЙ
+# ------------------------------------------------------------------------------
+# Сбор просмотров и присутствия. В тестах выключен, чтобы не писать в БД.
+ANALYTICS_ENABLED = (
+    os.environ.get("ANALYTICS_ENABLED", "True").lower() == "true" and not TESTING
+)
+# Записывать аналитику только после согласия на cookie (cookie_consent=true).
+ANALYTICS_REQUIRE_CONSENT = (
+    os.environ.get("ANALYTICS_REQUIRE_CONSENT", "True").lower() == "true"
+)
+# Учитывать ли просмотры сотрудников в статистике.
+ANALYTICS_TRACK_STAFF = (
+    os.environ.get("ANALYTICS_TRACK_STAFF", "False").lower() == "true"
+)
+# Окно «онлайн сейчас»: сколько секунд после последнего действия считать активным.
+ANALYTICS_ONLINE_WINDOW_SECONDS = int(
+    os.environ.get("ANALYTICS_ONLINE_WINDOW_SECONDS", "300")
+)
+# Сколько дней хранить сырые просмотры и события (дневные срезы остаются навсегда).
+ANALYTICS_RETENTION_DAYS = int(os.environ.get("ANALYTICS_RETENTION_DAYS", "90"))
+# Сколько часов хранить записи присутствия для расчёта среднего времени сессии.
+ANALYTICS_PRESENCE_RETENTION_HOURS = int(
+    os.environ.get("ANALYTICS_PRESENCE_RETENTION_HOURS", "48")
+)
 
 # Окно актуальности кэша онлайн-расписания кортов (в минутах).
 # Слоты, обновлённые раньше этого порога, скрываются на витрине.

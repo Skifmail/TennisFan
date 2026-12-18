@@ -28,8 +28,17 @@ RUN set -eux; \
         fonts-dejavu-core; \
     rm -rf /var/lib/apt/lists/*
 
+# Зависимости Python.
+# У files.pythonhosted.org (CDN Fastly) с части VPS отдельные IP отдают данные
+# по 20-200 КБ/с, из-за чего pip install может идти десятки минут. Поэтому по
+# умолчанию берём зеркало PyPI; хэши из requirements.lock проверяются и через
+# зеркало. Переопределение: --build-arg PIP_INDEX_URL=https://pypi.org/simple/
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
 COPY requirements.txt requirements.lock ./
-RUN pip install --no-cache-dir --root-user-action=ignore --require-hashes -r requirements.lock
+RUN pip install --no-cache-dir --root-user-action=ignore --require-hashes \
+        --index-url "${PIP_INDEX_URL}" \
+        --timeout 60 --retries 10 \
+        -r requirements.lock
 
 # Удаляем gcc после установки зависимостей
 RUN apt-get purge -y gcc && apt-get autoremove -y

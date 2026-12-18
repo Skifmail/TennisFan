@@ -285,3 +285,40 @@ python manage.py set_telegram_webhooks
 - Логи и мониторинг смотрите во вкладках **Logs** и **Monitoring** по каждому сервису в Dokploy.
 
 Если что-то пойдёт не так, в первую очередь проверьте логи **web** и **db** и список переменных окружения (нет ли опечаток и пустых значений для обязательных ключей).
+
+---
+
+## 11. Долгая сборка и медленные загрузки при деплое
+
+Сборка может идти 20–40 минут, хотя сервер и канал в порядке. Причины обычно не в CPU (на сборке он почти простаивает), а в сети до CDN:
+
+- **Slow start у конкретных IP `files.pythonhosted.org`.** Это CDN Fastly с несколькими адресами; часть из них отдаёт пакеты по 20–200 КБ/с вместо 5–10 МБ/с. В логах сборки это выглядит как «ползёт по 45 КБ/с» на отдельных пакетах.
+- **Нестабильный DNS внутри build-контейнера.** Docker по умолчанию пробрасывает `8.8.8.8`/`8.8.4.4`; из России Google DNS периодически теряет пакеты, и pip получает «Temporary failure in name resolution».
+- **Периодические задержки до GitHub.** Dokploy клонирует репозиторий с `--depth 1`, но канал до `codeload.github.com`/`github.com` изредка проседает — тогда клонирование занимает десятки минут.
+
+Что уже сделано в репозитории:
+
+- В `Dockerfile` установка зависимостей идёт через зеркало PyPI (`PIP_INDEX_URL`, по умолчанию `https://mirrors.aliyun.com/pypi/simple/`), с `--timeout 60 --retries 10`. Хэши из `requirements.lock` проверяются и через зеркало. Вернуть оригинальный PyPI можно сборкой с `--build-arg PIP_INDEX_URL=https://pypi.org/simple/`.
+- Для Debian уже используется зеркало Яндекса (`DEBIAN_MIRROR`).
+
+Что можно дополнительно сделать на сервере (по желанию):
+
+```bash
+# 1) Резолверы вместо Google DNS для Docker (затем перезапуск dockerd)
+sudo tee /etc/docker/daemon.json <<'EOF'
+{ "dns": ["77.88.8.8", "77.88.8.1", "1.1.1.1"] }
+EOF
+sudo systemctl restart docker
+
+# 2) BBR как алгоритм управления перегрузкой (лучше держит каналы с потерями)
+echo 'net.ipv4.tcp_congestion_control = bbr' | sudo tee /etc/sysctl.d/99-bbr.conf
+sudo sysctl --system
+```
+
+Проверить скорость конкретного адреса CDN можно так:
+
+```bash
+curl -4 -L -o /dev/null --resolve files.pythonhosted.org:443:151.101.0.223 \
+  -w 'speed=%{speed_download} B/s\n' \
+  'https://files.pythonhosted.org/packages/5e/fa/9d178231a76bcfbf70335e39dabdb7ab78ab31ed8b88592c2e984fc7f506/django-6.1.4-py3-none-any.whl'
+```

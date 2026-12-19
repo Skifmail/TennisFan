@@ -14,9 +14,10 @@ from apps.tournaments.models import Tournament, TournamentStatus
 from apps.tournaments.postpayment import (
     PostpaymentWindowError,
     finalize_postpayment_window,
-    get_pending_postpayment_invoices,
     get_pending_postpayment_users,
     get_postpayment_progress,
+    is_postpayment_decision_required,
+    mark_postpayment_decision_required,
     open_postpayment_window,
     send_1h_reminders,
     settle_postpayment_with_available_fancoin,
@@ -129,9 +130,11 @@ class Command(BaseCommand):
             )
 
         processed = 0
+        decisions_notified = 0
         tournaments = (
             Tournament.objects.filter(
                 postpayment_window_started_at__isnull=False,
+                bracket_generated=False,
             )
             .exclude(
                 status__in=(TournamentStatus.CANCELLED, TournamentStatus.COMPLETED),
@@ -143,16 +146,15 @@ class Command(BaseCommand):
             sync_postpayment_invoices_deadline(tournament)
             progress = get_postpayment_progress(tournament)
             is_completed = bool(progress["completed"])
-            has_expired_pending = (
-                get_pending_postpayment_invoices(tournament)
-                .filter(
-                    due_at__lte=now,
-                )
-                .exists()
-            )
-            if is_completed or has_expired_pending:
-                finalize_postpayment_window(tournament)
-                processed += 1
+            pending_users = get_pending_postpayment_users(tournament)
+            if is_completed or not pending_users:
+                ok, _msg = finalize_postpayment_window(tournament)
+                if ok:
+                    processed += 1
+                continue
+            if is_postpayment_decision_required(tournament, now=now):
+                if mark_postpayment_decision_required(tournament):
+                    decisions_notified += 1
 
         self.stdout.write(
             self.style.SUCCESS(
@@ -161,6 +163,7 @@ class Command(BaseCommand):
                 f"reminders={reminders_sent}, "
                 f"preopen_notified={preopen_notified}, "
                 f"finalized={processed}, "
+                f"decisions_notified={decisions_notified}, "
                 f"auto_opened={auto_opened}, "
                 f"blocked_underfill={blocked_underfill}"
             )

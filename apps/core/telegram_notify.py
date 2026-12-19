@@ -764,6 +764,77 @@ def notify_tournament_postpayment_preopen_reminder(
     return send_admin_message(text)
 
 
+def _tournament_manage_url(tournament) -> str:
+    """Сформировать абсолютную ссылку на страницу управления турниром ``tournament_manage``."""
+    from django.conf import settings
+    from django.urls import reverse
+
+    base = (getattr(settings, "SITE_URL", None) or "").rstrip("/")
+    slug = getattr(tournament, "slug", "")
+    if slug:
+        try:
+            path = str(reverse("tournament_manage", kwargs={"slug": slug}))
+            return f"{base}{path}" if base else path
+        except Exception:
+            pass
+    return _tournament_admin_action_url(tournament)
+
+
+def notify_tournament_postpayment_decision_required(
+    tournament,
+    *,
+    paid_count: int,
+    unpaid_names: list[str],
+    onsite_expected_count: int = 0,
+    total_participants: int = 0,
+    min_required: int | None = None,
+) -> bool:
+    """Уведомить администратора об истечении срока постоплаты и ожидании ручного решения.
+
+    Args:
+        tournament: Турнир с истёкшим окном постоплаты.
+        paid_count (int): Число оплативших или покрытых участников.
+        unpaid_names (list[str]): Имена участников, не оплативших онлайн-счёт.
+        onsite_expected_count (int): Число участников с выбранной оплатой на корте.
+        total_participants (int): Текущий размер состава (участников или команд).
+        min_required (int | None): Минимальный порог (предупреждение, не автоотмена).
+
+    Returns:
+        bool: ``True``, если уведомление отправлено хотя бы в один канал.
+    """
+    name = _escape(getattr(tournament, "name", "") or "—")
+    manage_url = _tournament_manage_url(tournament)
+    unit = (
+        "команд" if getattr(tournament, "is_doubles", lambda: False)() else "участников"
+    )
+    unpaid_preview = ", ".join(_escape(item) for item in unpaid_names[:10])
+    if len(unpaid_names) > 10:
+        unpaid_preview += f" и ещё {len(unpaid_names) - 10}"
+    underfill_line = ""
+    if min_required and total_participants < min_required:
+        underfill_line = (
+            f"\n⚠️ Состав ниже минимума: {total_participants} из {min_required} {unit} "
+            "(автоотмена не выполняется).\n"
+        )
+    onsite_line = (
+        f"Ожидается оплата на корте: {onsite_expected_count}\n"
+        if onsite_expected_count
+        else ""
+    )
+    text = (
+        "⏳ <b>Срок постоплаты истёк — требуется решение</b>\n\n"
+        f"Турнир: {name}\n"
+        f"Оплатили / покрыто: {paid_count}\n"
+        f"{onsite_line}"
+        f"Не оплатили ({len(unpaid_names)}): {unpaid_preview or '—'}\n"
+        f"{underfill_line}\n"
+        "Игроки не удалены и турнир не отменён автоматически. "
+        "Примите оплату на корте, исключите неоплативших, запустите турнир с текущим составом или отмените его:\n"
+        f"{manage_url}"
+    )
+    return send_admin_message(text)
+
+
 def notify_tournament_postpayment_window_cancelled(
     tournament,
     *,

@@ -237,12 +237,8 @@ def cancel_tournament(
     ]
 
     tournament.status = TournamentStatus.CANCELLED
-    tournament.postpayment_window_started_at = None
-    tournament.save(
-        update_fields=["status", "postpayment_window_started_at", "updated_at"]
-    )
+    tournament.save(update_fields=["status", "updated_at"])
     original.status = tournament.status
-    original.postpayment_window_started_at = None
     tournament.postpayment_invoices.filter(
         status__in=(
             TournamentPostpaymentInvoice.Status.PENDING,
@@ -624,6 +620,25 @@ def reopen_tournament(
     tournament.registration_deadline = deadline
     tournament.insufficient_participants_notified_at = None
     result = _save_registration_window(tournament, original)
+    if tournament.postpayment_decision_required_at is not None:
+        tournament.postpayment_decision_required_at = None
+        tournament.save(
+            update_fields=["postpayment_decision_required_at", "updated_at"]
+        )
+        original.postpayment_decision_required_at = None
+    # Если при отмене все активные счета были отменены (PENDING нет), а старое окно
+    # осталось в истории — сбрасываем postpayment_window_started_at, чтобы возобновлённый
+    # турнир мог снова открыть постоплату в новом цикле. Если же PENDING-счёт ещё есть
+    # (например, окно не закрывалось), сохраняем прежний снимок окна.
+    if (
+        tournament.postpayment_window_started_at is not None
+        and not tournament.postpayment_invoices.filter(
+            status=TournamentPostpaymentInvoice.Status.PENDING
+        ).exists()
+    ):
+        tournament.postpayment_window_started_at = None
+        tournament.save(update_fields=["postpayment_window_started_at", "updated_at"])
+        original.postpayment_window_started_at = None
 
     if notify:
         transaction.on_commit(lambda: _notify_tournament_reopened(tournament))

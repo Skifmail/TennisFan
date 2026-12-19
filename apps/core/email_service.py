@@ -549,6 +549,7 @@ def send_tournament_postpayment_opened_email(
     amount: str,
     due_at: str,
     payment_url: str,
+    onsite_url: str = "",
 ) -> bool:
     """Отправить письмо об открытии окна постоплаты со ссылкой на оплату.
 
@@ -558,6 +559,7 @@ def send_tournament_postpayment_opened_email(
         amount (str): Сумма взноса.
         due_at (str): Срок оплаты (локальное время, строка).
         payment_url (str): Абсолютная ссылка на оплату.
+        onsite_url (str): Ссылка на подтверждение оплаты на корте (если разрешена).
 
     Returns:
         bool: ``True``, если письмо отправлено.
@@ -574,6 +576,7 @@ def send_tournament_postpayment_opened_email(
             "amount": amount,
             "due_at": due_at,
             "payment_url": payment_url,
+            "onsite_url": onsite_url,
             "base_url": _get_site_base_url(),
         },
         recipient=email,
@@ -588,6 +591,7 @@ def send_tournament_postpayment_1h_reminder_email(
     *,
     due_at: str,
     payment_url: str,
+    onsite_url: str = "",
 ) -> bool:
     """Отправить письмо-напоминание за 1 час до конца постоплаты.
 
@@ -596,6 +600,7 @@ def send_tournament_postpayment_1h_reminder_email(
         tournament (Tournament): Турнир.
         due_at (str): Срок оплаты (локальное время, строка).
         payment_url (str): Абсолютная ссылка на оплату.
+        onsite_url (str): Ссылка на подтверждение оплаты на корте (если разрешена).
 
     Returns:
         bool: ``True``, если письмо отправлено.
@@ -611,6 +616,7 @@ def send_tournament_postpayment_1h_reminder_email(
             "tournament": tournament,
             "due_at": due_at,
             "payment_url": payment_url,
+            "onsite_url": onsite_url,
             "base_url": _get_site_base_url(),
         },
         recipient=email,
@@ -626,6 +632,7 @@ def send_tournament_postpayment_resend_email(
     amount: str,
     due_at: str,
     payment_url: str,
+    onsite_url: str = "",
 ) -> bool:
     """Повторно отправить письмо со ссылкой на оплату постоплаты.
 
@@ -635,6 +642,7 @@ def send_tournament_postpayment_resend_email(
         amount (str): Сумма взноса.
         due_at (str): Срок оплаты (локальное время, строка).
         payment_url (str): Абсолютная ссылка на оплату.
+        onsite_url (str): Ссылка на подтверждение оплаты на корте (если разрешена).
 
     Returns:
         bool: ``True``, если письмо отправлено.
@@ -651,6 +659,7 @@ def send_tournament_postpayment_resend_email(
             "amount": amount,
             "due_at": due_at,
             "payment_url": payment_url,
+            "onsite_url": onsite_url,
             "base_url": _get_site_base_url(),
         },
         recipient=email,

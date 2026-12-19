@@ -140,11 +140,21 @@ def build_tournaments_dashboard_context() -> dict[str, Any]:
         .order_by("postpayment_window_started_at")[:8]
     )
 
-    pending_invoices_total = TournamentPostpaymentInvoice.objects.filter(
-        tournament__club__isnull=True,
-        tournament__postpayment_window_started_at__isnull=False,
-        status=TournamentPostpaymentInvoice.Status.PENDING,
-    ).count()
+    pending_invoices_total = (
+        TournamentPostpaymentInvoice.objects.filter(
+            tournament__club__isnull=True,
+            tournament__postpayment_window_started_at__isnull=False,
+            tournament__bracket_generated=False,
+            status=TournamentPostpaymentInvoice.Status.PENDING,
+        )
+        .exclude(
+            tournament__status__in=(
+                TournamentStatus.CANCELLED,
+                TournamentStatus.COMPLETED,
+            )
+        )
+        .count()
+    )
 
     # Турниры, требующие внимания: прошёл дедлайн без сетки, недобор или скоро постоплата
     attention_candidates = list(
@@ -261,11 +271,21 @@ def tournaments_workspace_nav(
             or user.has_perm(f"tournaments.change_{model_lower}")
         )
 
-    pending_invoices = TournamentPostpaymentInvoice.objects.filter(
-        tournament__club__isnull=True,
-        tournament__postpayment_window_started_at__isnull=False,
-        status=TournamentPostpaymentInvoice.Status.PENDING,
-    ).count()
+    pending_invoices = (
+        TournamentPostpaymentInvoice.objects.filter(
+            tournament__club__isnull=True,
+            tournament__postpayment_window_started_at__isnull=False,
+            tournament__bracket_generated=False,
+            status=TournamentPostpaymentInvoice.Status.PENDING,
+        )
+        .exclude(
+            tournament__status__in=(
+                TournamentStatus.CANCELLED,
+                TournamentStatus.COMPLETED,
+            )
+        )
+        .count()
+    )
     pending_proposals = MatchResultProposal.objects.filter(
         status=Match.ProposalStatus.PENDING
     ).count()

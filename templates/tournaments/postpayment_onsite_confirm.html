@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% load humanize %}
+
+{% block title %}Оплата на корте — {{ tournament.name }}{% endblock %}
+
+{% block content %}
+<div class="container" style="max-width: 600px; padding-top: var(--spacing-2xl);">
+    <div class="card">
+        <div class="card-header" style="padding: var(--spacing-lg) var(--spacing-2xl);">
+            <h1 class="card-title" style="margin: 0;">Оплатить на корте</h1>
+        </div>
+        <div class="card-body" style="padding: var(--spacing-2xl);">
+            <h2 class="mb-2" style="font-size: 1.25rem; margin-bottom: var(--spacing-md);">{{ tournament.name }}</h2>
+            <p class="text-secondary" style="margin-bottom: var(--spacing-xl);">
+                Вы переключите способ оплаты взноса на оплату на корте. Выставленный онлайн-счёт будет отменён, а оплату примет и подтвердит организатор на месте.
+            </p>
+
+            <div class="order-details" style="margin-bottom: var(--spacing-xl); padding: var(--spacing-lg); background: var(--color-bg-elevated); border-radius: var(--radius-md);">
+                <ul style="list-style: none; padding: 0; margin: 0;">
+                    <li style="display: flex; justify-content: space-between; margin-bottom: var(--spacing-md); border-bottom: 1px solid var(--color-border-light); padding-bottom: var(--spacing-md);">
+                        <span class="text-secondary">Турнир</span>
+                        <span style="font-weight: 500;">{{ tournament.name }}</span>
+                    </li>
+                    {% if tournament.start_date %}
+                    <li style="display: flex; justify-content: space-between; margin-bottom: var(--spacing-md); border-bottom: 1px solid var(--color-border-light); padding-bottom: var(--spacing-md);">
+                        <span class="text-secondary">Дата</span>
+                        <span style="font-weight: 500;">{{ tournament.start_date|date:"d.m.Y" }}</span>
+                    </li>
+                    {% endif %}
+                    <li style="display: flex; justify-content: space-between; margin-top: var(--spacing-md); font-size: 1.1em; font-weight: bold;">
+                        <span>К оплате на корте</span>
+                        <span style="color: var(--color-primary);">{{ amount|floatformat:0 }} ₽</span>
+                    </li>
+                </ul>
+            </div>
+
+            <form method="post" action="{% url 'tournament_postpayment_onsite' slug=tournament.slug %}">
+                {% csrf_token %}
+                {% if invoice_id %}
+                <input type="hidden" name="invoice" value="{{ invoice_id }}">
+                {% endif %}
+                <button type="submit" class="btn btn-primary w-100" style="margin-bottom: var(--spacing-md);">
+                    Подтвердить оплату на корте
+                </button>
+            </form>
+
+            {% if payment_url %}
+            <div class="text-center" style="margin-bottom: var(--spacing-sm);">
+                <a href="{{ payment_url }}" class="text-secondary" style="font-size: 0.9em;">Оплатить онлайн вместо этого</a>
+            </div>
+            {% endif %}
+            <div class="text-center">
+                <a href="{% url 'tournament_detail' slug=tournament.slug %}" class="text-secondary" style="font-size: 0.9em;">← Вернуться к турниру</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

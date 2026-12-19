@@ -24,9 +24,11 @@
             <div style="display:flex; align-items:center; flex-wrap:wrap; gap:0.45rem;">
                 <h2 class="tws-lifecycle-title">Операционное управление турниром</h2>
                 <span class="tws-pill {{ lifecycle_panel.status_pill_class }}">{{ lifecycle_panel.status_label }}</span>
-                {% if lifecycle_panel.window_open %}
+                {% if lifecycle_panel.decision_required %}
+                <span class="tws-pill tws-pill--red">Постоплата: требуется решение</span>
+                {% elif lifecycle_panel.window_open %}
                 <span class="tws-pill tws-pill--blue">Постоплата открыта</span>
-                {% elif lifecycle_panel.allow_postpayment and not lifecycle_panel.bracket_generated %}
+                {% elif lifecycle_panel.allow_postpayment and not lifecycle_panel.bracket_generated and lifecycle_panel.status != "cancelled" and lifecycle_panel.status != "completed" %}
                 <span class="tws-pill tws-pill--neutral">Постоплата включена ({{ lifecycle_panel.deadline_hours }} ч)</span>
                 {% endif %}
                 {% if lifecycle_panel.bracket_generated %}
@@ -48,7 +50,12 @@
         </div>
     </div>
 
-    {% if lifecycle_panel.window_open %}
+    {% if lifecycle_panel.decision_required %}
+    <div class="tws-lifecycle-alert tws-lifecycle-alert--warn">
+        <strong>Срок постоплаты истёк ({{ lifecycle_panel.window_ends_at|date:"d.m.Y H:i" }}), но остались неоплатившие участники ({{ lifecycle_panel.progress.pending }}).</strong>
+        Участники не удалены и турнир не отменён автоматически. Вы можете запустить турнир с текущим составом, отметить оплату на корте, исключить неоплативших{% if lifecycle_panel.manage_url %} на <a href="{{ lifecycle_panel.manage_url }}">странице управления турниром</a>{% endif %} или отменить турнир вручную.
+    </div>
+    {% elif lifecycle_panel.window_open %}
     <div class="tws-lifecycle-alert tws-lifecycle-alert--info">
         <strong>Окно постоплаты активно:</strong> открыто {{ lifecycle_panel.window_started_at|date:"d.m.Y H:i" }}, оплатить до <strong>{{ lifecycle_panel.window_ends_at|date:"d.m.Y H:i" }}</strong>.
         Счетов всего: {{ lifecycle_panel.progress.total }}, оплачено ₽: <strong>{{ lifecycle_panel.progress.paid }}</strong>, ожидают оплату ₽: <strong>{{ lifecycle_panel.progress.pending }}</strong>.

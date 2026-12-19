@@ -1050,3 +1050,77 @@ def send_tournament_auto_cancelled_to_club(tournament) -> None:
                     "send_tournament_auto_cancelled tg failed | member=%s",
                     member.pk,
                 )
+
+
+def send_tournament_postpayment_decision_to_club(
+    tournament,
+    *,
+    paid_count: int,
+    unpaid_names: list[str],
+    onsite_expected_count: int = 0,
+) -> None:
+    """Уведомить админов/менеджеров клуба об истечении срока постоплаты.
+
+    Args:
+        tournament: Клубный турнир с истёкшим сроком постоплаты.
+        paid_count (int): Число оплативших или покрытых участников.
+        unpaid_names (list[str]): Имена неоплативших участников.
+        onsite_expected_count (int): Число участников с выбранной оплатой на корте.
+    """
+    club = getattr(tournament, "club", None)
+    if club is None:
+        return
+
+    config = _get_club_config(club)
+    manage_path = _club_tournament_manage_path(tournament)
+    manage_url = _club_tournament_manage_url(tournament)
+    tournament_name = getattr(tournament, "name", "") or "—"
+    unpaid_preview = ", ".join(unpaid_names[:10])
+    if len(unpaid_names) > 10:
+        unpaid_preview += f" и ещё {len(unpaid_names) - 10}"
+
+    for member in _get_club_managers_and_admins(club):
+        ms = _get_member_settings(member.user, club)
+        if _should_send_telegram(config, ms):
+            safe_name = escape(str(tournament_name))
+            safe_unpaid = escape(unpaid_preview) if unpaid_preview else "—"
+            onsite_line = (
+                f"Оплата на корте (ожидается): {onsite_expected_count}\n"
+                if onsite_expected_count
+                else ""
+            )
+            text = (
+                f"⏳ <b>Срок постоплаты истёк — требуется решение</b>\n\n"
+                f"Турнир: {safe_name}\n"
+                f"Оплатили / покрыто: {paid_count}\n"
+                f"{onsite_line}"
+                f"Не оплатили ({len(unpaid_names)}): {safe_unpaid}\n\n"
+                "Игроки не удалены и турнир не отменён автоматически. "
+                "Примите решение на странице управления турниром."
+            )
+            if manage_url:
+                text += f"\n\nУправление: {manage_url}"
+            try:
+                _send_club_telegram(member.user, text)
+            except Exception:
+                logger.exception(
+                    "send_tournament_postpayment_decision tg failed | member=%s",
+                    member.pk,
+                )
+        try:
+            from apps.notifications.services import create_notification
+
+            create_notification(
+                user=member.user,
+                message=(
+                    f"Срок постоплаты турнира «{tournament_name}» истёк: "
+                    f"не оплатили {len(unpaid_names)}. Примите решение в управлении турниром."
+                ),
+                url=manage_path,
+                event_key="club.tournament_insufficient",
+            )
+        except Exception:
+            logger.exception(
+                "send_tournament_postpayment_decision inbox failed | member=%s",
+                member.pk,
+            )

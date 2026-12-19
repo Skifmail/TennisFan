@@ -84,10 +84,24 @@
                 <button type="submit" class="btn btn-primary btn-pay w-100" style="margin-bottom: var(--spacing-md);" data-loading-text="Переход к оплате...">
                     {% if external_amount_due <= 0 %}Оплатить с баланса{% else %}Оплатить{% endif %}
                 </button>
-                <div class="text-center">
-                    <a href="javascript:history.back()" class="text-secondary" style="font-size: 0.9em;">← Назад</a>
-                </div>
             </form>
+            {% if can_switch_to_onsite and onsite_switch_url %}
+            <form action="{{ onsite_switch_url }}" method="post" style="margin-bottom: var(--spacing-md);">
+                {% csrf_token %}
+                {% if invoice_id %}
+                    <input type="hidden" name="invoice" value="{{ invoice_id }}">
+                {% endif %}
+                <button type="submit" class="btn btn-outline w-100">
+                    Оплатить на корте
+                </button>
+                <p class="text-secondary text-center" style="font-size: 0.85em; margin-top: var(--spacing-xs); margin-bottom: 0;">
+                    Онлайн-счёт будет отменён, взнос оплатите организатору на месте.
+                </p>
+            </form>
+            {% endif %}
+            <div class="text-center">
+                <a href="javascript:history.back()" class="text-secondary" style="font-size: 0.9em;">← Назад</a>
+            </div>
         </div>
     </div>
 </div>

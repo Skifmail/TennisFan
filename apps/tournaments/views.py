@@ -90,9 +90,13 @@ from .entry_payment import (
     create_entry_refund_request,
     get_registration_closed_reason,
     get_registration_payment_options,
+    get_tournament_entry_amount,
+    has_onsite_payment,
+    has_received_entry_payment,
     lock_registration_payment_users,
     receive_postpayment_on_court,
     resolve_registration_payment_method,
+    switch_postpayment_to_onsite,
     user_is_registered,
 )
 from .fan import _is_fan
@@ -133,6 +137,7 @@ from .models import (
     TournamentOnsitePayment,
     TournamentPhoto,
     TournamentPlayerResult,
+    TournamentPostpaymentInvoice,
     TournamentStatus,
     TournamentTeam,
     TournamentType,
@@ -164,6 +169,8 @@ from .postpayment import (
     get_pending_postpayment_invoices,
     get_pending_postpayment_users,
     get_postpayment_progress,
+    is_postpayment_decision_required,
+    notify_postpayment_switched_to_onsite,
     open_postpayment_window,
     tournament_allows_postpayment_registration,
 )
@@ -1413,6 +1420,47 @@ def tournament_detail(request, slug):
     withdrawn_player_ids = get_withdrawn_player_ids(tournament)
     withdrawn_team_ids = get_withdrawn_team_ids(tournament)
 
+    user_pending_postpayment_invoice: TournamentPostpaymentInvoice | None = None
+    user_can_switch_postpayment_to_onsite = False
+    user_postpayment_payment_url = ""
+    if (
+        request.user.is_authenticated
+        and user_is_registered
+        and tournament.allow_postpayment
+        and not tournament.bracket_generated
+        and tournament.status
+        not in (TournamentStatus.CANCELLED, TournamentStatus.COMPLETED)
+    ):
+        user_obj = cast(User, request.user)
+        user_settled = (
+            has_received_entry_payment(tournament, user_obj)
+            or tournament.registration_coverages.filter(user=user_obj).exists()
+            or has_onsite_payment(tournament, user_obj)
+        )
+        if not user_settled:
+            user_pending_postpayment_invoice = (
+                tournament.postpayment_invoices.filter(
+                    user=user_obj,
+                    status=TournamentPostpaymentInvoice.Status.PENDING,
+                )
+                .order_by("-pk")
+                .first()
+            )
+            if (
+                user_pending_postpayment_invoice is not None
+                and tournament.postpayment_window_started_at is not None
+            ):
+                user_postpayment_payment_url = (
+                    f"{reverse('payment_preview')}"
+                    f"?type=tournament&id={tournament.pk}"
+                    f"&invoice={user_pending_postpayment_invoice.pk}"
+                )
+            if tournament.allow_onsite_payment and (
+                user_pending_postpayment_invoice is not None
+                or tournament.postpayment_window_started_at is None
+            ):
+                user_can_switch_postpayment_to_onsite = True
+
     context = {
         "tournament": tournament,
         "allowed_categories_sorted": sorted(
@@ -1452,6 +1500,9 @@ def tournament_detail(request, slug):
         "solo_teams": solo_teams,
         "can_join_team": can_join_team,
         "user_is_registered": user_is_registered,
+        "user_pending_postpayment_invoice": user_pending_postpayment_invoice,
+        "user_postpayment_payment_url": user_postpayment_payment_url,
+        "user_can_switch_postpayment_to_onsite": user_can_switch_postpayment_to_onsite,
         "can_register": can_register,
         "club_plan_error": club_plan_error,
         "registration_closed": registration_closed,
@@ -2174,7 +2225,9 @@ def tournament_manage(
     )
     payment_rows = (
         build_participant_payment_statuses(tournament)
-        if tournament.entry_fee or context["onsite_payments"]
+        if tournament.entry_fee
+        or context["onsite_payments"]
+        or tournament.postpayment_window_started_at is not None
         else []
     )
     context["payment_rows"] = payment_rows
@@ -2185,10 +2238,169 @@ def tournament_manage(
         "danger": sum(1 for row in payment_rows if row.status_tone == "danger"),
         "neutral": sum(1 for row in payment_rows if row.status_tone == "neutral"),
     }
+    postpayment_decision_required = is_postpayment_decision_required(tournament)
+    unpaid_decision_rows = [
+        row
+        for row in payment_rows
+        if row.pending_invoice_id is not None or row.status_tone == "danger"
+    ]
+    onsite_expected_count = sum(
+        1 for row in payment_rows if row.expected_onsite_id is not None
+    )
+    current_fill = tournament.get_current_fill_count()
+    min_fill_required = tournament.get_min_fill_required()
+    context["postpayment_decision_required"] = postpayment_decision_required
+    context["postpayment_decision_summary"] = {
+        "paid_count": context["payment_summary"]["success"],
+        "onsite_expected_count": onsite_expected_count,
+        "unpaid_count": len(unpaid_decision_rows),
+        "unpaid_names": [row.display_name for row in unpaid_decision_rows],
+        "current_fill": current_fill,
+        "min_required": min_fill_required,
+        "below_minimum": bool(min_fill_required and current_fill < min_fill_required),
+        "unit": "команд" if tournament.is_doubles() else "участников",
+        "window_ends_at": tournament.get_postpayment_window_ends_at(),
+    }
+    context["can_start_with_current_roster"] = bool(
+        postpayment_decision_required
+        and not tournament.bracket_generated
+        and tournament.status
+        not in (TournamentStatus.CANCELLED, TournamentStatus.COMPLETED)
+        and current_fill >= 2
+    )
     if tournament.club_id:
         context["club"] = tournament.club
         context["is_club_panel"] = True
     return render(request, "tournaments/manage.html", context)
+
+
+@login_required
+def tournament_postpayment_onsite(request: HttpRequest, slug: str) -> HttpResponse:
+    """GET — подтверждение, POST — переключение постоплаты на оплату на корте."""
+    tournament = get_object_or_404(Tournament, slug=slug)
+    user = cast(User, request.user)
+    invoice_raw = (
+        request.POST.get("invoice") or request.GET.get("invoice") or ""
+    ).strip()
+    invoice_id: int | None = None
+    if invoice_raw:
+        try:
+            invoice_id = int(invoice_raw)
+        except (TypeError, ValueError):
+            messages.error(request, "Ссылка на смену способа оплаты недействительна.")
+            return redirect("tournament_detail", slug=slug)
+
+    if request.method == "POST":
+        try:
+            payment = switch_postpayment_to_onsite(
+                tournament, user, invoice_id=invoice_id
+            )
+        except RegistrationPaymentError as exc:
+            messages.error(request, str(exc))
+            return redirect("tournament_detail", slug=slug)
+        notify_postpayment_switched_to_onsite(tournament, user, payment.amount)
+        messages.success(
+            request,
+            "Способ оплаты изменён на «Оплата на корте». Онлайн-счёт отменён — "
+            "организатор подтвердит получение взноса на месте.",
+        )
+        # Если все оставшиеся участники оплатили или выбрали оплату на корте —
+        # автоматически пробуем финализировать окно постоплаты (без автоотмены).
+        tournament.refresh_from_db()
+        if (
+            tournament.postpayment_window_started_at is not None
+            and tournament.status
+            not in (TournamentStatus.CANCELLED, TournamentStatus.COMPLETED)
+            and not tournament.bracket_generated
+            and not get_pending_postpayment_invoices(tournament).exists()
+            and not get_pending_postpayment_users(tournament)
+        ):
+            finalize_postpayment_window(tournament)
+        return redirect("tournament_detail", slug=slug)
+
+    if tournament.status in (TournamentStatus.CANCELLED, TournamentStatus.COMPLETED):
+        messages.error(
+            request, "Турнир отменён или завершён — изменить способ оплаты нельзя."
+        )
+        return redirect("tournament_detail", slug=slug)
+    if tournament.bracket_generated:
+        messages.error(request, "Турнир уже запущен — изменить способ оплаты нельзя.")
+        return redirect("tournament_detail", slug=slug)
+    if not tournament.allow_onsite_payment or not tournament.allow_postpayment:
+        messages.error(request, "Оплата на корте недоступна для этого турнира.")
+        return redirect("tournament_detail", slug=slug)
+    if not user_is_registered(tournament, user):
+        messages.error(request, "Вы не зарегистрированы в этом турнире.")
+        return redirect("tournament_detail", slug=slug)
+    if has_received_entry_payment(tournament, user):
+        messages.info(request, "Взнос уже оплачен.")
+        return redirect("tournament_detail", slug=slug)
+    if tournament.registration_coverages.filter(user=user).exists():
+        messages.info(request, "Участие уже покрыто тарифом или FT.")
+        return redirect("tournament_detail", slug=slug)
+    if has_onsite_payment(tournament, user):
+        messages.info(request, "Для вас уже выбрана оплата на корте.")
+        return redirect("tournament_detail", slug=slug)
+
+    invoice_qs = tournament.postpayment_invoices.filter(user=user)
+    invoice: TournamentPostpaymentInvoice | None = None
+    if invoice_id is not None:
+        invoice = invoice_qs.filter(pk=invoice_id).first()
+        if invoice is None:
+            messages.error(request, "Счёт постоплаты не найден.")
+            return redirect("tournament_detail", slug=slug)
+        if invoice.status == TournamentPostpaymentInvoice.Status.PAID:
+            messages.info(request, "Этот счёт уже оплачен.")
+            return redirect("tournament_detail", slug=slug)
+        if invoice.status not in (
+            TournamentPostpaymentInvoice.Status.PENDING,
+            TournamentPostpaymentInvoice.Status.EXPIRED,
+        ):
+            messages.error(request, "Счёт постоплаты уже закрыт.")
+            return redirect("tournament_detail", slug=slug)
+    else:
+        invoice = (
+            invoice_qs.filter(
+                status__in=(
+                    TournamentPostpaymentInvoice.Status.PENDING,
+                    TournamentPostpaymentInvoice.Status.EXPIRED,
+                )
+            )
+            .order_by("-pk")
+            .first()
+        )
+        if invoice is None and tournament.postpayment_window_started_at is not None:
+            messages.error(request, "Активный счёт постоплаты не найден.")
+            return redirect("tournament_detail", slug=slug)
+
+    amount = (
+        invoice.amount
+        if invoice is not None
+        else get_tournament_entry_amount(tournament, user)
+    )
+    payment_url = ""
+    if (
+        invoice is not None
+        and invoice.status == TournamentPostpaymentInvoice.Status.PENDING
+        and tournament.postpayment_window_started_at is not None
+    ):
+        payment_url = (
+            f"{reverse('payment_preview')}"
+            f"?type=tournament&id={tournament.pk}&invoice={invoice.pk}"
+        )
+
+    return render(
+        request,
+        "tournaments/postpayment_onsite_confirm.html",
+        {
+            "tournament": tournament,
+            "invoice": invoice,
+            "invoice_id": invoice.pk if invoice is not None else "",
+            "amount": amount,
+            "payment_url": payment_url,
+            **_get_club_panel_context_for_tournament(request, tournament),
+        },
+    )
 
 
 @login_required
@@ -2308,14 +2520,31 @@ def tournament_manage_generate_bracket(request: HttpRequest, slug: str) -> HttpR
         return redirect("tournament_manage", slug=slug)
     if tournament.postpayment_window_started_at is not None:
         progress = get_postpayment_progress(tournament)
-        if bool(progress["completed"]) or not pending_users:
-            ok, msg = finalize_postpayment_window(tournament)
+        force_start_with_current_roster = request.POST.get(
+            "allow_unpaid"
+        ) == "1" and is_postpayment_decision_required(tournament)
+        if (
+            bool(progress["completed"])
+            or not pending_users
+            or force_start_with_current_roster
+        ):
+            ok, msg = finalize_postpayment_window(
+                tournament,
+                allow_unpaid=force_start_with_current_roster,
+            )
             if ok:
                 messages.success(request, msg)
             else:
                 messages.warning(request, msg)
             if ok and tournament.uses_manual_pairing():
                 return redirect("tournament_manage_pairs", slug=slug)
+        elif is_postpayment_decision_required(tournament):
+            messages.warning(
+                request,
+                "Срок постоплаты истёк, но есть неоплатившие участники. "
+                "Примите оплату на корте, исключите их или подтвердите запуск "
+                "турнира с текущим составом.",
+            )
         else:
             messages.info(
                 request,
@@ -2505,14 +2734,19 @@ def tournament_manage_pairs_start(request, slug):
         tournament.save(update_fields=["pairing_mode", "updated_at"])
     if tournament.postpayment_window_started_at is not None:
         progress = get_postpayment_progress(tournament)
-        if not bool(progress["completed"]):
+        force_start_with_current_roster = request.POST.get(
+            "allow_unpaid"
+        ) == "1" and is_postpayment_decision_required(tournament)
+        if not bool(progress["completed"]) and not force_start_with_current_roster:
             messages.info(
                 request,
                 "Сначала завершите окно постоплаты: турнир запустится "
-                "после оплаты или истечения срока.",
+                "после оплаты или после явного запуска с текущим составом.",
             )
             return redirect("tournament_manage", slug=slug)
-        ok, msg = finalize_postpayment_window(tournament)
+        ok, msg = finalize_postpayment_window(
+            tournament, allow_unpaid=force_start_with_current_roster
+        )
         if ok:
             messages.success(request, msg)
             return redirect("tournament_manage_pairs", slug=slug)
@@ -3486,6 +3720,15 @@ def tournament_manage_remove_participant(
             _notify_removed_participant_refund(request, user, tournament, refund)
         else:
             _notify_removed_participant_no_refund(request, user, tournament)
+
+    if (
+        tournament.postpayment_decision_required_at is not None
+        and not is_postpayment_decision_required(tournament)
+    ):
+        tournament.postpayment_decision_required_at = None
+        tournament.save(
+            update_fields=["postpayment_decision_required_at", "updated_at"]
+        )
 
     messages.success(request, "Участник(и) удалены из турнира.")
     return redirect("tournament_manage", slug=slug)

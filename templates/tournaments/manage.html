@@ -158,6 +158,21 @@
                                     </div>
                                 </details>
                                 {% endif %}
+                                {% if postpayment_decision_required and not tournament.bracket_generated and tournament.status != 'completed' and row.status_tone == 'danger' %}
+                                    {% if is_doubles_tvd and row.team_id %}
+                                    <form method="post" action="{% url 'tournament_manage_remove_participant' slug=tournament.slug %}" onsubmit="return confirm('Исключить команду участника «{{ row.display_name|escapejs }}» из турнира?');">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="team_id" value="{{ row.team_id }}">
+                                        <button class="btn btn-sm btn-danger payments-action" type="submit">Исключить</button>
+                                    </form>
+                                    {% elif not is_doubles_tvd and row.player_id %}
+                                    <form method="post" action="{% url 'tournament_manage_remove_participant' slug=tournament.slug %}" onsubmit="return confirm('Исключить участника «{{ row.display_name|escapejs }}» из турнира?');">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="player_id" value="{{ row.player_id }}">
+                                        <button class="btn btn-sm btn-danger payments-action" type="submit">Исключить</button>
+                                    </form>
+                                    {% endif %}
+                                {% endif %}
                             {% endif %}
                         </td>
                     </tr>

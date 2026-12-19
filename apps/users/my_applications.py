@@ -94,6 +94,9 @@ class TournamentApplication:
     cancel_refund_summary: str
     can_withdraw: bool
     withdraw_block_reason: str
+    postpayment_payment_url: str = ""
+    can_switch_to_onsite: bool = False
+    onsite_switch_url: str = ""
 
 
 _POSTPAYMENT_STATUS_LABELS: dict[str, str] = {
@@ -286,6 +289,46 @@ def build_tournament_applications(player: Player) -> list[TournamentApplication]
         preview = (
             get_registration_refund_preview(tournament, player) if can_cancel else None
         )
+        coverage = coverages.get(tournament.pk)
+        onsite = onsite_payments.get(tournament.pk)
+        invoice = invoices.get(tournament.pk)
+        has_entry_paid = user.pk in get_paid_entry_user_ids(tournament)
+        postpayment_payment_url = ""
+        can_switch_to_onsite = False
+        onsite_switch_url = ""
+        if (
+            not is_withdrawn
+            and tournament.allow_postpayment
+            and not tournament.bracket_generated
+            and tournament.status
+            not in (TournamentStatus.CANCELLED, TournamentStatus.COMPLETED)
+            and coverage is None
+            and onsite is None
+            and not has_entry_paid
+        ):
+            if (
+                invoice is not None
+                and invoice.status == TournamentPostpaymentInvoice.Status.PENDING
+                and tournament.postpayment_window_started_at is not None
+            ):
+                postpayment_payment_url = (
+                    f"{reverse('payment_preview')}"
+                    f"?type=tournament&id={tournament.pk}&invoice={invoice.pk}"
+                )
+            if tournament.allow_onsite_payment and (
+                (
+                    invoice is not None
+                    and invoice.status == TournamentPostpaymentInvoice.Status.PENDING
+                )
+                or tournament.postpayment_window_started_at is None
+            ):
+                can_switch_to_onsite = True
+                onsite_switch_url = reverse(
+                    "tournament_postpayment_onsite",
+                    kwargs={"slug": tournament.slug},
+                )
+                if invoice is not None:
+                    onsite_switch_url = f"{onsite_switch_url}?invoice={invoice.pk}"
         rows.append(
             TournamentApplication(
                 tournament=tournament,
@@ -296,10 +339,10 @@ def build_tournament_applications(player: Player) -> list[TournamentApplication]
                 status_tone=status_tone,
                 payment_label=_payment_label(
                     tournament,
-                    coverages.get(tournament.pk),
-                    onsite_payments.get(tournament.pk),
-                    invoices.get(tournament.pk),
-                    user.pk in get_paid_entry_user_ids(tournament),
+                    coverage,
+                    onsite,
+                    invoice,
+                    has_entry_paid,
                 ),
                 can_cancel=can_cancel,
                 cancel_block_reason=cancel_block or "",
@@ -309,6 +352,9 @@ def build_tournament_applications(player: Player) -> list[TournamentApplication]
                 ),
                 can_withdraw=withdraw_block is None,
                 withdraw_block_reason=withdraw_block or "",
+                postpayment_payment_url=postpayment_payment_url,
+                can_switch_to_onsite=can_switch_to_onsite,
+                onsite_switch_url=onsite_switch_url,
             )
         )
 

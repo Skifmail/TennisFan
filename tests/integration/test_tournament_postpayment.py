@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from unittest.mock import patch
 
 from django.contrib import admin
+from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -15,11 +16,15 @@ from apps.subscriptions.models import (
     UserSubscription,
 )
 from apps.tournaments.admin import TournamentAdmin
+from apps.tournaments.cancel import cancel_tournament, reopen_tournament
 from apps.tournaments.models import (
     Tournament,
+    TournamentEntryPayment,
+    TournamentOnsitePayment,
     TournamentPostpaymentCallLog,
     TournamentPostpaymentInvoice,
     TournamentRegistrationCoverage,
+    TournamentStatus,
 )
 from apps.tournaments.postpayment import (
     _SUBSCRIPTION_SLOT_COVERAGE,
@@ -28,11 +33,13 @@ from apps.tournaments.postpayment import (
     build_participant_payment_statuses,
     finalize_postpayment_window,
     get_pending_postpayment_users,
+    is_postpayment_decision_required,
     mark_postpayment_call,
     mark_registration_covered,
     open_postpayment_window,
     phone_to_tel_href,
     resend_postpayment_payment_link,
+    send_1h_reminders,
     settle_postpayment_with_available_fancoin,
     sync_postpayment_invoices_deadline,
     tournament_needs_fancoin_settlement,
@@ -474,3 +481,296 @@ class TournamentPostpaymentServiceTestCase(TestCase):
 
         self.assertIn(f'href="{profile_url}"', html)
         self.assertIn("В профиль →", html)
+
+    def test_cron_expired_deadline_does_not_remove_or_cancel_and_notifies_admin_once(
+        self,
+    ) -> None:
+        """По истечении дедлайна cron не удаляет игроков, не отменяет турнир и уведомляет админа один раз."""
+        self.tournament.min_participants = 4
+        self.tournament.save(update_fields=["min_participants"])
+        with (
+            patch("apps.tournaments.postpayment.send_to_user_by_user"),
+            patch(
+                "apps.tournaments.postpayment.notify_tournament_postpayment_window_opened"
+            ),
+            patch("apps.core.email_service.send_tournament_postpayment_opened_email"),
+        ):
+            open_postpayment_window(self.tournament, force=True)
+        self.tournament.postpayment_window_started_at = timezone.now() - timedelta(
+            hours=13
+        )
+        self.tournament.save(update_fields=["postpayment_window_started_at"])
+        self.tournament.postpayment_invoices.update(
+            due_at=timezone.now() - timedelta(hours=1)
+        )
+        TournamentEntryPayment.objects.create(
+            tournament=self.tournament, user=self.user
+        )
+        self.tournament.postpayment_invoices.filter(user=self.user).update(
+            status=TournamentPostpaymentInvoice.Status.PAID
+        )
+
+        with patch(
+            "apps.tournaments.postpayment.notify_tournament_postpayment_decision_required"
+        ) as notify_mock:
+            with self.captureOnCommitCallbacks(execute=True):
+                call_command("process_tournament_postpayment_window")
+            with self.captureOnCommitCallbacks(execute=True):
+                call_command("process_tournament_postpayment_window")
+
+        notify_mock.assert_called_once()
+        self.tournament.refresh_from_db()
+        self.assertEqual(self.tournament.status, TournamentStatus.UPCOMING)
+        self.assertFalse(self.tournament.bracket_generated)
+        self.assertEqual(self.tournament.participants.count(), 2)
+        self.assertIsNotNone(self.tournament.postpayment_decision_required_at)
+        self.assertTrue(is_postpayment_decision_required(self.tournament))
+        unpaid_invoice = self.tournament.postpayment_invoices.get(user=self.user2)
+        self.assertEqual(
+            unpaid_invoice.status, TournamentPostpaymentInvoice.Status.PENDING
+        )
+
+    def test_cancel_tournament_preserves_postpayment_window_started_at_until_reopen(
+        self,
+    ) -> None:
+        """Отмена турнира не обнуляет postpayment_window_started_at; сброс только при reopen."""
+        with (
+            patch("apps.tournaments.postpayment.send_to_user_by_user"),
+            patch(
+                "apps.tournaments.postpayment.notify_tournament_postpayment_window_opened"
+            ),
+            patch("apps.core.email_service.send_tournament_postpayment_opened_email"),
+        ):
+            open_postpayment_window(self.tournament, force=True)
+        started_at = self.tournament.postpayment_window_started_at
+        self.assertIsNotNone(started_at)
+
+        with patch("apps.tournaments.cancel.send_to_user_by_user"):
+            cancel_tournament(self.tournament)
+        self.tournament.refresh_from_db()
+        self.assertEqual(self.tournament.status, TournamentStatus.CANCELLED)
+        self.assertEqual(self.tournament.postpayment_window_started_at, started_at)
+
+        new_deadline = timezone.now() + timedelta(days=2)
+        reopen_tournament(
+            self.tournament,
+            start_date=(new_deadline + timedelta(days=1)).date(),
+            registration_deadline=new_deadline,
+        )
+        self.tournament.refresh_from_db()
+        self.assertEqual(self.tournament.status, TournamentStatus.UPCOMING)
+        self.assertIsNone(self.tournament.postpayment_window_started_at)
+        self.assertIsNone(self.tournament.postpayment_decision_required_at)
+
+    def test_postpayment_emails_include_onsite_link_only_when_allowed(self) -> None:
+        """Ссылку на оплату на корте получают письма только при allow_onsite_payment=True."""
+        self.tournament.allow_onsite_payment = True
+        self.tournament.save(update_fields=["allow_onsite_payment"])
+        with (
+            patch("apps.tournaments.postpayment.send_to_user_by_user"),
+            patch(
+                "apps.tournaments.postpayment.notify_tournament_postpayment_window_opened"
+            ),
+            patch(
+                "apps.core.email_service.send_tournament_postpayment_opened_email",
+                return_value=True,
+            ) as open_email,
+        ):
+            open_postpayment_window(self.tournament)
+        self.assertTrue(
+            open_email.call_args.kwargs["onsite_url"].endswith(
+                f"{reverse('tournament_postpayment_onsite', kwargs={'slug': self.tournament.slug})}"
+                f"?invoice={self.tournament.postpayment_invoices.get(user=open_email.call_args.args[0]).id}"
+            )
+        )
+
+        invoice = self.tournament.postpayment_invoices.get(user=self.user)
+        invoice.due_at = timezone.now() + timedelta(minutes=30)
+        invoice.save(update_fields=["due_at"])
+        with (
+            patch("apps.tournaments.postpayment.send_to_user_by_user"),
+            patch(
+                "apps.core.email_service.send_tournament_postpayment_1h_reminder_email",
+                return_value=True,
+            ) as rem_email,
+        ):
+            send_1h_reminders()
+        self.assertIn("/postpayment/onsite/", rem_email.call_args.kwargs["onsite_url"])
+
+        self.tournament.allow_onsite_payment = False
+        self.tournament.save(update_fields=["allow_onsite_payment"])
+        with (
+            patch("apps.tournaments.postpayment.send_to_user_by_user"),
+            patch(
+                "apps.core.email_service.send_tournament_postpayment_resend_email",
+                return_value=True,
+            ) as resend_email,
+        ):
+            ok, _ = resend_postpayment_payment_link(self.tournament, self.user)
+        self.assertTrue(ok)
+        self.assertEqual(resend_email.call_args.kwargs["onsite_url"], "")
+
+    def test_postpayment_onsite_switch_requires_auth_confirm_post_and_auto_starts_when_last(
+        self,
+    ) -> None:
+        """Переключение на оплату на корте: GET не меняет БД, POST переводит в EXPECTED и при 100% закрытии запускает сетку."""
+        self.tournament.allow_onsite_payment = True
+        self.tournament.save(update_fields=["allow_onsite_payment"])
+        with (
+            patch("apps.tournaments.postpayment.send_to_user_by_user"),
+            patch(
+                "apps.tournaments.postpayment.notify_tournament_postpayment_window_opened"
+            ),
+            patch("apps.core.email_service.send_tournament_postpayment_opened_email"),
+        ):
+            open_postpayment_window(self.tournament, force=True)
+
+        # Первый игрок уже оплатил
+        TournamentEntryPayment.objects.create(
+            tournament=self.tournament, user=self.user
+        )
+        self.tournament.postpayment_invoices.filter(user=self.user).update(
+            status=TournamentPostpaymentInvoice.Status.PAID
+        )
+        inv2 = self.tournament.postpayment_invoices.get(user=self.user2)
+        switch_url = reverse(
+            "tournament_postpayment_onsite", kwargs={"slug": self.tournament.slug}
+        )
+
+        # Без авторизации — редирект на логин
+        anon_resp = self.client.get(f"{switch_url}?invoice={inv2.pk}", secure=True)
+        self.assertEqual(anon_resp.status_code, 302)
+        self.assertIn("/login", anon_resp["Location"])
+
+        # С авторизацией GET показывает страницу подтверждения и не меняет состояние
+        self.client.force_login(self.user2)
+        get_resp = self.client.get(f"{switch_url}?invoice={inv2.pk}", secure=True)
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertContains(get_resp, "Подтвердить оплату на корте")
+        inv2.refresh_from_db()
+        self.assertEqual(inv2.status, TournamentPostpaymentInvoice.Status.PENDING)
+        self.assertFalse(
+            TournamentOnsitePayment.objects.filter(
+                tournament=self.tournament, user=self.user2
+            ).exists()
+        )
+
+        # На странице турнира и в «Моих заявках» отображается кнопка «Оплатить на корте»
+        detail_resp = self.client.get(
+            reverse("tournament_detail", kwargs={"slug": self.tournament.slug}),
+            secure=True,
+        )
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertContains(detail_resp, "Оплатить на корте")
+        apps_resp = self.client.get(reverse("my_applications"), secure=True)
+        self.assertEqual(apps_resp.status_code, 200)
+        self.assertContains(apps_resp, "Оплатить на корте")
+
+        # POST переключает на EXPECTED, отменяет онлайн-инвойс и (т.к. все закрыты) запускает турнир
+        with (
+            patch("apps.tournaments.postpayment.send_to_user_by_user"),
+            patch("apps.tournaments.views._tournament_manual_generate") as gen_mock,
+        ):
+            gen_mock.return_value = (True, "Сетка сформирована", 1)
+            post_resp = self.client.post(
+                switch_url, {"invoice": str(inv2.pk)}, secure=True
+            )
+        self.assertEqual(post_resp.status_code, 302)
+        inv2.refresh_from_db()
+        self.assertEqual(inv2.status, TournamentPostpaymentInvoice.Status.CANCELLED)
+        onsite = TournamentOnsitePayment.objects.get(
+            tournament=self.tournament, user=self.user2
+        )
+        self.assertEqual(onsite.status, TournamentOnsitePayment.Status.EXPECTED)
+        self.assertEqual(onsite.amount, inv2.amount)
+        gen_mock.assert_called_once()
+
+    def test_postpayment_onsite_switch_rejected_when_disabled_or_already_paid(
+        self,
+    ) -> None:
+        """Нельзя переключиться на оплату на корте, если она выключена или взнос уже оплачен."""
+        self.tournament.allow_onsite_payment = False
+        self.tournament.save(update_fields=["allow_onsite_payment"])
+        with (
+            patch("apps.tournaments.postpayment.send_to_user_by_user"),
+            patch(
+                "apps.tournaments.postpayment.notify_tournament_postpayment_window_opened"
+            ),
+            patch("apps.core.email_service.send_tournament_postpayment_opened_email"),
+        ):
+            open_postpayment_window(self.tournament, force=True)
+        inv = self.tournament.postpayment_invoices.get(user=self.user)
+        switch_url = reverse(
+            "tournament_postpayment_onsite", kwargs={"slug": self.tournament.slug}
+        )
+        self.client.force_login(self.user)
+        resp = self.client.post(switch_url, {"invoice": str(inv.pk)}, secure=True)
+        self.assertEqual(resp.status_code, 302)
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, TournamentPostpaymentInvoice.Status.PENDING)
+        self.assertFalse(TournamentOnsitePayment.objects.exists())
+
+        # Включаем оплату на корте, но взнос уже оплачен
+        self.tournament.allow_onsite_payment = True
+        self.tournament.save(update_fields=["allow_onsite_payment"])
+        TournamentEntryPayment.objects.create(
+            tournament=self.tournament, user=self.user
+        )
+        resp2 = self.client.post(switch_url, {"invoice": str(inv.pk)}, secure=True)
+        self.assertEqual(resp2.status_code, 302)
+        self.assertFalse(TournamentOnsitePayment.objects.exists())
+
+    def test_manage_page_shows_decision_banner_and_allows_start_with_current_roster(
+        self,
+    ) -> None:
+        """На manage.html показывается баннер решения и работает запуск с текущим составом ниже минимума."""
+        staff = User.objects.create_user(
+            email="staff-postpay@test.local", password="x", is_staff=True
+        )
+        self.tournament.min_participants = 4
+        self.tournament.allow_onsite_payment = True
+        self.tournament.save(update_fields=["min_participants", "allow_onsite_payment"])
+        with (
+            patch("apps.tournaments.postpayment.send_to_user_by_user"),
+            patch(
+                "apps.tournaments.postpayment.notify_tournament_postpayment_window_opened"
+            ),
+            patch("apps.core.email_service.send_tournament_postpayment_opened_email"),
+        ):
+            open_postpayment_window(self.tournament, force=True)
+        self.tournament.postpayment_window_started_at = timezone.now() - timedelta(
+            hours=13
+        )
+        self.tournament.save(update_fields=["postpayment_window_started_at"])
+        self.tournament.postpayment_invoices.update(
+            due_at=timezone.now() - timedelta(hours=1)
+        )
+
+        self.client.force_login(staff)
+        manage_url = reverse("tournament_manage", kwargs={"slug": self.tournament.slug})
+        resp = self.client.get(manage_url, secure=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(
+            resp, "Срок постоплаты истёк — требуется решение организатора"
+        )
+        self.assertContains(resp, "Запустить турнир с текущим составом")
+        self.assertContains(resp, "Исключить")
+        self.assertContains(resp, "ниже минимума (4)")
+
+        # Админ явно запускает турнир с текущим составом (даже при неоплативших и ниже минимума)
+        gen_url = reverse(
+            "tournament_manage_generate_bracket",
+            kwargs={"slug": self.tournament.slug},
+        )
+        with patch("apps.tournaments.views._tournament_manual_generate") as gen_mock:
+            gen_mock.return_value = (True, "Сетка сформирована", 1)
+            post_resp = self.client.post(gen_url, {"allow_unpaid": "1"}, secure=True)
+        self.assertEqual(post_resp.status_code, 302)
+        gen_mock.assert_called_once()
+        # Неоплаченные счета после старта отменяются
+        self.assertEqual(
+            self.tournament.postpayment_invoices.filter(
+                status=TournamentPostpaymentInvoice.Status.CANCELLED
+            ).count(),
+            2,
+        )

@@ -523,6 +523,110 @@ def receive_postpayment_on_court(
 
 
 @transaction.atomic
+def switch_postpayment_to_onsite(
+    tournament: Tournament,
+    user: User,
+    *,
+    invoice_id: int | None = None,
+) -> TournamentOnsitePayment:
+    """Переключить участника с онлайн-постоплаты на оплату на корте (EXPECTED).
+
+    Атомарно отменяет ожидающий/просроченный инвойс постоплаты и создаёт запись
+    ``TournamentOnsitePayment`` со статусом ``EXPECTED`` (деньги ещё не получены).
+
+    Args:
+        tournament (Tournament): Турнир.
+        user (User): Участник, переключающий способ оплаты.
+        invoice_id (int | None): Необязательный ID конкретного инвойса для проверки.
+
+    Returns:
+        TournamentOnsitePayment: Созданное ожидание оплаты на корте.
+
+    Raises:
+        RegistrationPaymentError: Если переключение недоступно или оплата уже закрыта.
+    """
+    tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+    if tournament.status in (TournamentStatus.CANCELLED, TournamentStatus.COMPLETED):
+        raise RegistrationPaymentError(
+            "Турнир отменён или завершён — изменить способ оплаты нельзя."
+        )
+    if tournament.bracket_generated:
+        raise RegistrationPaymentError(
+            "Турнир уже запущен — изменить способ оплаты нельзя."
+        )
+    if not tournament.allow_onsite_payment:
+        raise RegistrationPaymentError("Оплата на корте для этого турнира не включена.")
+    if not tournament.allow_postpayment:
+        raise RegistrationPaymentError(
+            "Переключение доступно только для турниров с постоплатой."
+        )
+    if not user_is_registered(tournament, user):
+        raise RegistrationPaymentError("Вы не зарегистрированы в этом турнире.")
+    if has_received_entry_payment(tournament, user):
+        raise RegistrationPaymentError(
+            "Взнос уже оплачен. Повторная оплата или смена способа не требуется."
+        )
+    if tournament.registration_coverages.filter(user=user).exists():
+        raise RegistrationPaymentError(
+            "Участие уже покрыто тарифом или FT. Оплата на корте не требуется."
+        )
+    if has_onsite_payment(tournament, user):
+        raise RegistrationPaymentError("Для вас уже выбрана оплата на корте.")
+
+    invoices_qs = tournament.postpayment_invoices.select_for_update().filter(user=user)
+    invoice: TournamentPostpaymentInvoice | None
+    if invoice_id is not None:
+        invoice = invoices_qs.filter(pk=invoice_id).first()
+        if invoice is None:
+            raise RegistrationPaymentError("Счёт постоплаты не найден.")
+        if invoice.status == TournamentPostpaymentInvoice.Status.PAID:
+            raise RegistrationPaymentError("Этот счёт уже оплачен.")
+        if invoice.status not in (
+            TournamentPostpaymentInvoice.Status.PENDING,
+            TournamentPostpaymentInvoice.Status.EXPIRED,
+        ):
+            raise RegistrationPaymentError(
+                "Счёт постоплаты уже закрыт и недоступен для переключения."
+            )
+    else:
+        invoice = (
+            invoices_qs.filter(
+                status__in=(
+                    TournamentPostpaymentInvoice.Status.PENDING,
+                    TournamentPostpaymentInvoice.Status.EXPIRED,
+                )
+            )
+            .order_by("-pk")
+            .first()
+        )
+        if invoice is None and tournament.postpayment_window_started_at is not None:
+            raise RegistrationPaymentError("Активный счёт постоплаты не найден.")
+
+    amount = (
+        invoice.amount
+        if invoice is not None
+        else get_tournament_entry_amount(tournament, user)
+    )
+    if invoice is not None:
+        invoice.status = TournamentPostpaymentInvoice.Status.CANCELLED
+        invoice.save(update_fields=["status"])
+    payment = TournamentOnsitePayment.objects.create(
+        tournament=tournament,
+        user=user,
+        amount=amount,
+        status=TournamentOnsitePayment.Status.EXPECTED,
+    )
+    logger.info(
+        "Постоплата переключена на оплату на корте: tournament_id={}, user_id={}, payment_id={}, invoice_id={}",
+        tournament.pk,
+        user.pk,
+        payment.pk,
+        invoice.pk if invoice is not None else None,
+    )
+    return cast(TournamentOnsitePayment, payment)
+
+
+@transaction.atomic
 def close_expected_onsite_payments(
     tournament: Tournament,
     *,

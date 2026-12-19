@@ -87,6 +87,16 @@
                     <a href="{% url 'tournament_detail' slug=row.tournament.slug %}" class="btn btn-outline btn-sm">
                         Открыть турнир
                     </a>
+                    {% if row.postpayment_payment_url %}
+                    <a href="{{ row.postpayment_payment_url }}" class="btn btn-primary btn-sm">
+                        Оплатить взнос
+                    </a>
+                    {% endif %}
+                    {% if row.can_switch_to_onsite and row.onsite_switch_url %}
+                    <a href="{{ row.onsite_switch_url }}" class="btn btn-outline btn-sm">
+                        Оплатить на корте
+                    </a>
+                    {% endif %}
                     {% if row.can_cancel %}
                     <form action="{% url 'my_application_cancel_tournament' slug=row.tournament.slug %}"
                           method="post"

@@ -432,10 +432,10 @@ def test_unpaid_solo_doubles_player_is_in_the_payment_ledger(player: Player) -> 
 
 
 @pytest.mark.parametrize("paid_position", [1, 2])
-def test_expiry_preserves_paid_doubles_partner(
+def test_expiry_does_not_auto_remove_doubles_members(
     player: Player, paid_position: int
 ) -> None:
-    """Просрочка одного игрока оставляет оплаченного партнёра в прежней команде."""
+    """Просрочка счёта не удаляет игроков автоматически: оба игрока и оплата на корте сохраняются."""
     tournament = _cup(variant="doubles", allow_postpayment=True)
     partner = _ready_player("expiry-partner")
     team = TournamentTeam.objects.create(
@@ -453,15 +453,17 @@ def test_expiry_preserves_paid_doubles_partner(
         amount=1000,
         due_at=timezone.now() - timedelta(minutes=1),
     )
-    assert _remove_unpaid_players(tournament) == 1
+    assert _remove_unpaid_players(tournament) == 0
     team.refresh_from_db()
     invoice.refresh_from_db()
     payment.refresh_from_db()
-    assert team.player1_id == paid_player.pk
-    assert team.player2_id is None
+    assert team.player1_id == player.pk
+    assert team.player2_id == partner.pk
     assert payment.status == "expected"
-    assert invoice.status == "expired"
-    assert get_pending_postpayment_users(tournament) == []
+    assert invoice.status == "pending"
+    assert [u.pk for u in get_pending_postpayment_users(tournament)] == [
+        unpaid_player.user.pk
+    ]
 
 
 @pytest.mark.parametrize("received", [False, True])
@@ -824,17 +826,19 @@ def test_selected_onsite_amount_uses_subscription_discount(
     assert tournament.onsite_payments.get().amount == Decimal("800.00")
 
 
-@pytest.mark.parametrize("window", ["not_started", "ended", "not_registered"])
+@pytest.mark.parametrize(
+    "window", ["not_started", "cancelled_tournament", "not_registered"]
+)
 def test_invoice_cannot_bypass_actual_postpayment_window(
     client: Client, player: Player, window: str
 ) -> None:
-    """Даже действующий ID счёта не открывает окно и не восстанавливает снятого игрока."""
+    """Даже действующий ID счёта не открывает окно, не обходит отмену и не восстанавливает снятого игрока."""
     tournament = _cup(allow_postpayment=True, postpayment_deadline_hours=1)
     if window != "not_started":
-        tournament.postpayment_window_started_at = timezone.now() - timedelta(
-            hours=2 if window == "ended" else 0
-        )
-        tournament.save(update_fields=["postpayment_window_started_at"])
+        tournament.postpayment_window_started_at = timezone.now()
+        if window == "cancelled_tournament":
+            tournament.status = "cancelled"
+        tournament.save(update_fields=["postpayment_window_started_at", "status"])
     if window != "not_registered":
         tournament.participants.add(player)
     invoice = TournamentPostpaymentInvoice.objects.create(
@@ -856,6 +860,30 @@ def test_invoice_cannot_bypass_actual_postpayment_window(
     assert not PaymentRecord.objects.exists()
     invoice.refresh_from_db()
     assert invoice.status == "pending"
+
+
+def test_overdue_pending_invoice_remains_payable_until_admin_decision(
+    client: Client, player: Player
+) -> None:
+    """После истечения срока постоплаты PENDING-инвойс остаётся доступным для оплаты до решения админа."""
+    tournament = _cup(
+        allow_postpayment=True,
+        postpayment_deadline_hours=1,
+    )
+    tournament.postpayment_window_started_at = timezone.now() - timedelta(hours=2)
+    tournament.save(update_fields=["postpayment_window_started_at"])
+    tournament.participants.add(player)
+    invoice = TournamentPostpaymentInvoice.objects.create(
+        tournament=tournament,
+        user=player.user,
+        amount=700,
+        due_at=timezone.now() - timedelta(hours=1),
+    )
+    data = {"type": "tournament", "id": tournament.pk, "invoice": invoice.pk}
+    preview = client.get(reverse("payment_preview"), data, secure=True)
+    assert preview.status_code == 200
+    assert preview.context["can_switch_to_onsite"] is True
+    assert "Оплатить на корте" in preview.content.decode("utf-8")
 
 
 @override_settings(YOOKASSA_SHOP_ID="test-shop", YOOKASSA_SECRET_KEY="test-secret")

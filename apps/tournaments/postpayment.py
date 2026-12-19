@@ -14,6 +14,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.telegram_notify import (
+    notify_tournament_postpayment_decision_required,
     notify_tournament_postpayment_window_cancelled,
     notify_tournament_postpayment_window_opened,
 )
@@ -22,7 +23,6 @@ from apps.subscriptions.fancoin import TOURNAMENT_REGISTRATION_COST
 from apps.subscriptions.models import FancoinTransaction
 from apps.telegram_bot.notifications import send_to_user_by_user
 
-from .cancel import cancel_tournament
 from .entry_payment import (
     active_onsite_payments,
     get_paid_entry_user_ids,
@@ -78,6 +78,7 @@ ADMIN_CONFIRMABLE_PAYMENT_STATUSES: frozenset[str] = frozenset(
 ADMIN_RESENDABLE_PAYMENT_STATUSES: frozenset[str] = frozenset(
     {
         "Ожидает оплату (₽)",
+        "Не оплатил (срок истёк)",
     }
 )
 
@@ -110,6 +111,8 @@ class ParticipantPaymentStatus:
     pending_invoice_id: int | None = None
     expected_onsite_id: int | None = None
     onsite_payment_id: int | None = None
+    team_id: int | None = None
+    is_overdue_pending: bool = False
 
 
 def phone_to_tel_href(phone: str) -> str:
@@ -709,6 +712,32 @@ def _payment_url(tournament: Tournament, invoice_id: int) -> str:
     return f"{_site_base_url()}{path}"
 
 
+def _onsite_switch_url(tournament: Tournament, invoice_id: int | None = None) -> str:
+    """Собрать абсолютную ссылку на страницу подтверждения оплаты на корте.
+
+    Args:
+        tournament (Tournament): Турнир.
+        invoice_id (int | None): Необязательный ID инвойса постоплаты.
+
+    Returns:
+        str: Абсолютный URL подтверждения переключения на оплату на корте.
+    """
+    path = reverse("tournament_postpayment_onsite", kwargs={"slug": tournament.slug})
+    if invoice_id is not None:
+        path = f"{path}?invoice={invoice_id}"
+    return f"{_site_base_url()}{path}"
+
+
+def get_postpayment_onsite_switch_url(
+    tournament: Tournament,
+    invoice_id: int | None = None,
+) -> str:
+    """Вернуть абсолютную ссылку переключения на оплату на корте, если она разрешена."""
+    if not tournament.allow_onsite_payment:
+        return ""
+    return _onsite_switch_url(tournament, invoice_id=invoice_id)
+
+
 @transaction.atomic
 def sync_postpayment_invoices_deadline(tournament: Tournament) -> int:
     """Пересчитать сроки действующих счетов по сохранённым настройкам окна и игры.
@@ -736,8 +765,14 @@ def sync_postpayment_invoices_deadline(tournament: Tournament) -> int:
     updated = int(
         get_pending_postpayment_invoices(tournament).update(due_at=new_due_at)
     )
-    # Если окно снова в будущем — вернуть EXPIRED→PENDING участникам, ещё в турнире.
+    # Если окно снова в будущем — вернуть EXPIRED→PENDING участникам, ещё в турнире
+    # и сбросить флаг ожидания решения, если он был выставлен ранее.
     if new_due_at > now:
+        if tournament.postpayment_decision_required_at is not None:
+            tournament.postpayment_decision_required_at = None
+            tournament.save(
+                update_fields=["postpayment_decision_required_at", "updated_at"]
+            )
         participant_user_ids = {
             user.pk for user in get_pending_postpayment_users(tournament)
         }
@@ -783,14 +818,18 @@ def _send_postpayment_opened_notification(
         None: Функция отправляет сообщения в каналы уведомлений.
     """
     payment_url = _payment_url(tournament, invoice.id)
+    onsite_url = get_postpayment_onsite_switch_url(tournament, invoice_id=invoice.id)
     due_local = timezone.localtime(invoice.due_at).strftime("%d.%m.%Y %H:%M")
     amount_str = str(invoice.amount)
+    onsite_tg_line = (
+        f"\nИли выберите оплату на корте: {onsite_url}" if onsite_url else ""
+    )
     text = (
         f"🎾 <b>Нужно оплатить участие в турнире</b>\n\n"
         f"Турнир: «{tournament.name}»\n"
         f"Сумма: {amount_str} ₽\n"
         f"Оплатить до: {due_local}\n\n"
-        f"Ссылка на оплату: {payment_url}"
+        f"Ссылка на оплату: {payment_url}{onsite_tg_line}"
     )
     send_to_user_by_user(
         invoice.user, text, skip_email=True, event_key="tournament.payment_opened"
@@ -810,6 +849,7 @@ def _send_postpayment_opened_notification(
             amount=amount_str,
             due_at=due_local,
             payment_url=payment_url,
+            onsite_url=onsite_url,
         )
     except Exception:
         logger.exception(
@@ -844,14 +884,18 @@ def resend_postpayment_payment_link(
         return False, "Нет активного инвойса постоплаты для повторной отправки."
 
     payment_url = _payment_url(tournament, invoice.id)
+    onsite_url = get_postpayment_onsite_switch_url(tournament, invoice_id=invoice.id)
     due_local = timezone.localtime(invoice.due_at).strftime("%d.%m.%Y %H:%M")
     amount_str = str(invoice.amount)
+    onsite_tg_line = (
+        f"\nИли выберите оплату на корте: {onsite_url}" if onsite_url else ""
+    )
     text = (
         f"🔔 <b>Напоминание: оплатите участие</b>\n\n"
         f"Турнир: «{tournament.name}»\n"
         f"Сумма: {amount_str} ₽\n"
         f"Оплатить до: {due_local}\n\n"
-        f"Ссылка на оплату: {payment_url}"
+        f"Ссылка на оплату: {payment_url}{onsite_tg_line}"
     )
     send_to_user_by_user(
         invoice.user, text, skip_email=True, event_key="tournament.payment_link"
@@ -875,6 +919,7 @@ def resend_postpayment_payment_link(
             amount=amount_str,
             due_at=due_local,
             payment_url=payment_url,
+            onsite_url=onsite_url,
         )
     except Exception:
         logger.exception(
@@ -981,8 +1026,18 @@ def build_participant_payment_statuses(
         TournamentPostpaymentInvoice.Status.CANCELLED: "Инвойс отменён",
         TournamentPostpaymentInvoice.Status.EXPIRED: "Не оплатил (срок истёк)",
     }
+    now = timezone.now()
     rows: list[ParticipantPaymentStatus] = []
     window_open = tournament.postpayment_window_started_at is not None
+    team_ids_by_user: dict[int, int] = {}
+    if tournament.is_doubles():
+        for team_id, p1_uid, p2_uid in tournament.teams.values_list(
+            "pk", "player1__user_id", "player2__user_id"
+        ):
+            if p1_uid:
+                team_ids_by_user[int(p1_uid)] = int(team_id)
+            if p2_uid:
+                team_ids_by_user[int(p2_uid)] = int(team_id)
     for user in _collect_tournament_participant_users(tournament):
         display_name = user.get_full_name() or user.email or f"ID {user.pk}"
         coverage = coverages.get(user.pk)
@@ -1035,10 +1090,19 @@ def build_participant_payment_statuses(
                 invoice.status == TournamentPostpaymentInvoice.Status.PAID
                 and user.pk not in paid_user_ids
             )
+            is_overdue_pending = bool(
+                invoice.status == TournamentPostpaymentInvoice.Status.PENDING
+                and invoice.due_at
+                and invoice.due_at <= now
+            )
             status = (
                 "Взнос возвращён (₽)"
                 if returned
-                else invoice_status_labels.get(invoice.status, invoice.status)
+                else (
+                    "Не оплатил (срок истёк)"
+                    if is_overdue_pending
+                    else invoice_status_labels.get(invoice.status, invoice.status)
+                )
             )
             details_parts = [f"Сумма: {invoice.amount} ₽"]
             if returned:
@@ -1049,6 +1113,8 @@ def build_participant_payment_statuses(
                 details_parts.append(
                     f"до {timezone.localtime(invoice.due_at).strftime('%d.%m.%Y %H:%M')}"
                 )
+            if is_overdue_pending:
+                details_parts.append("срок истёк — требуется решение организатора")
             if invoice.created_at and invoice.status in (
                 TournamentPostpaymentInvoice.Status.PENDING,
                 TournamentPostpaymentInvoice.Status.PAID,
@@ -1114,6 +1180,16 @@ def build_participant_payment_statuses(
                 onsite_payment_id=(
                     onsite_payment.pk if onsite_payment is not None else None
                 ),
+                team_id=team_ids_by_user.get(user.pk),
+                is_overdue_pending=bool(
+                    invoice
+                    and invoice.status == TournamentPostpaymentInvoice.Status.PENDING
+                    and invoice.due_at
+                    and invoice.due_at <= now
+                    and not coverage
+                    and user.pk not in paid_user_ids
+                    and not onsite_payment
+                ),
             )
         )
     return rows
@@ -1132,7 +1208,7 @@ def format_postpayment_open_summary(tournament: Tournament, invoice_count: int) 
     pending_rows = [
         row
         for row in build_participant_payment_statuses(tournament)
-        if row.status == "Ожидает оплату (₽)"
+        if row.pending_invoice_id is not None
     ]
     fancoin_rows = [
         row
@@ -1263,8 +1339,16 @@ def open_postpayment_window(
             created_count += 1
             _send_postpayment_opened_notification(tournament, invoice)
     tournament.postpayment_window_started_at = now
-    tournament.save(update_fields=["postpayment_window_started_at", "updated_at"])
+    tournament.postpayment_decision_required_at = None
+    tournament.save(
+        update_fields=[
+            "postpayment_window_started_at",
+            "postpayment_decision_required_at",
+            "updated_at",
+        ]
+    )
     original.postpayment_window_started_at = now
+    original.postpayment_decision_required_at = None
     notify_tournament_postpayment_window_opened(tournament, created_count)
     return created_count, fancoin_settled
 
@@ -1318,8 +1402,16 @@ def cancel_postpayment_window(
         ).update(status=TournamentPostpaymentInvoice.Status.CANCELLED)
 
     tournament.postpayment_window_started_at = None
-    tournament.save(update_fields=["postpayment_window_started_at", "updated_at"])
+    tournament.postpayment_decision_required_at = None
+    tournament.save(
+        update_fields=[
+            "postpayment_window_started_at",
+            "postpayment_decision_required_at",
+            "updated_at",
+        ]
+    )
     original.postpayment_window_started_at = None
+    original.postpayment_decision_required_at = None
 
     if notify_participants and pending_users:
         tournament_url = ""
@@ -1396,11 +1488,17 @@ def send_1h_reminders() -> int:
     total = 0
     for invoice in invoices:
         payment_url = _payment_url(invoice.tournament, invoice.id)
+        onsite_url = get_postpayment_onsite_switch_url(
+            invoice.tournament, invoice_id=invoice.id
+        )
         due_local = timezone.localtime(invoice.due_at).strftime("%d.%m.%Y %H:%M")
+        onsite_tg_line = (
+            f"\nИли выберите оплату на корте: {onsite_url}" if onsite_url else ""
+        )
         text = (
             f"⏰ <b>Напоминание об оплате</b>\n\n"
             f"До конца срока оплаты турнира «{invoice.tournament.name}» остался 1 час.\n"
-            f"Ссылка: {payment_url}"
+            f"Ссылка: {payment_url}{onsite_tg_line}"
         )
         send_to_user_by_user(
             invoice.user, text, skip_email=True, event_key="tournament.payment_reminder"
@@ -1424,6 +1522,7 @@ def send_1h_reminders() -> int:
                 invoice.tournament,
                 due_at=due_local,
                 payment_url=payment_url,
+                onsite_url=onsite_url,
             )
         except Exception:
             logger.exception(
@@ -1437,61 +1536,191 @@ def send_1h_reminders() -> int:
     return total
 
 
+def notify_postpayment_switched_to_onsite(
+    tournament: Tournament,
+    user: User,
+    amount: Decimal,
+) -> None:
+    """Уведомить участника о переключении постоплаты на оплату на корте.
+
+    Args:
+        tournament (Tournament): Турнир.
+        user (User): Участник.
+        amount (Decimal): Сумма взноса к оплате на корте.
+    """
+    tournament_url = ""
+    try:
+        tournament_url = reverse("tournament_detail", kwargs={"slug": tournament.slug})
+    except Exception:
+        tournament_url = ""
+    amount_str = f"{amount:.0f}" if amount == int(amount) else str(amount)
+    text = (
+        f"🎾 <b>Выбрана оплата на корте</b>\n\n"
+        f"Турнир: «{tournament.name}»\n"
+        f"Сумма к оплате на корте: {amount_str} ₽\n\n"
+        "Онлайн-счёт постоплаты отменён. Организатор подтвердит получение взноса на месте."
+    )
+    try:
+        send_to_user_by_user(
+            user,
+            text,
+            skip_email=True,
+            event_key="tournament.payment_link",
+        )
+    except Exception:
+        logger.warning(
+            "Не удалось отправить Telegram о переключении на оплату на корте user=%s",
+            user.pk,
+        )
+    try:
+        create_notification(
+            user=user,
+            message=(
+                f"Для турнира «{tournament.name}» выбрана оплата на корте ({amount_str} ₽). "
+                "Онлайн-счёт постоплаты отменён."
+            ),
+            url=tournament_url,
+            event_key="tournament.payment_link",
+        )
+    except Exception:
+        logger.warning(
+            "Не удалось создать уведомление о переключении на оплату на корте user=%s",
+            user.pk,
+        )
+
+
+def is_postpayment_decision_required(
+    tournament: Tournament,
+    *,
+    now: datetime | None = None,
+) -> bool:
+    """Проверить, истёк ли срок постоплаты при наличии неоплаченных участников.
+
+    Args:
+        tournament (Tournament): Турнир.
+        now (datetime | None): Момент проверки (по умолчанию текущее время).
+
+    Returns:
+        bool: ``True``, если окно постоплаты открыто, турнир ещё не запущен/не закрыт,
+        и срок оплаты уже истёк (или флаг решения уже выставлен) при наличии неоплативших.
+    """
+    if (
+        tournament.postpayment_window_started_at is None
+        or tournament.bracket_generated
+        or tournament.status in (TournamentStatus.CANCELLED, TournamentStatus.COMPLETED)
+    ):
+        return False
+    check_now = now or timezone.now()
+    pending_users = get_pending_postpayment_users(tournament)
+    if not pending_users:
+        return False
+    if tournament.postpayment_decision_required_at is not None:
+        return True
+    ends_at = tournament.get_postpayment_window_ends_at()
+    if ends_at is not None and ends_at <= check_now:
+        return True
+    return bool(
+        get_pending_postpayment_invoices(tournament)
+        .filter(
+            user_id__in=[user.pk for user in pending_users],
+            due_at__lte=check_now,
+        )
+        .exists()
+    )
+
+
+@transaction.atomic
+def mark_postpayment_decision_required(tournament: Tournament) -> bool:
+    """Зафиксировать истечение срока постоплаты и один раз уведомить администратора.
+
+    Игроки при этом не удаляются, счета остаются в статусе ``PENDING`` (игрок ещё
+    может оплатить онлайн или переключиться на оплату на корте), а турнир не
+    отменяется автоматически.
+
+    Args:
+        tournament (Tournament): Турнир с истёкшим окном постоплаты.
+
+    Returns:
+        bool: ``True``, если отметка выставлена и уведомление отправлено в этом вызове.
+    """
+    original = tournament
+    tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+    if (
+        tournament.postpayment_window_started_at is None
+        or tournament.bracket_generated
+        or tournament.status in (TournamentStatus.CANCELLED, TournamentStatus.COMPLETED)
+    ):
+        return False
+    if tournament.postpayment_decision_required_at is not None:
+        return False
+    now = timezone.now()
+    if not is_postpayment_decision_required(tournament, now=now):
+        return False
+
+    tournament.postpayment_decision_required_at = now
+    tournament.save(update_fields=["postpayment_decision_required_at", "updated_at"])
+    original.postpayment_decision_required_at = now
+
+    rows = build_participant_payment_statuses(tournament)
+    pending_user_ids = {user.pk for user in get_pending_postpayment_users(tournament)}
+    unpaid_names = [row.display_name for row in rows if row.user_id in pending_user_ids]
+    paid_count = sum(1 for row in rows if row.status_tone == "success")
+    onsite_expected_count = sum(1 for row in rows if row.expected_onsite_id is not None)
+    total_participants = tournament.get_current_fill_count()
+    min_required = tournament.get_min_fill_required()
+
+    def _send_notifications() -> None:
+        try:
+            notify_tournament_postpayment_decision_required(
+                tournament,
+                paid_count=paid_count,
+                unpaid_names=unpaid_names,
+                onsite_expected_count=onsite_expected_count,
+                total_participants=total_participants,
+                min_required=min_required,
+            )
+        except Exception:
+            logger.exception(
+                "Не удалось отправить админу уведомление о решении по постоплате: %s",
+                tournament.slug,
+            )
+        if tournament.club_id:
+            try:
+                from apps.clubs.notifications import (
+                    send_tournament_postpayment_decision_to_club,
+                )
+
+                send_tournament_postpayment_decision_to_club(
+                    tournament,
+                    paid_count=paid_count,
+                    unpaid_names=unpaid_names,
+                    onsite_expected_count=onsite_expected_count,
+                )
+            except Exception:
+                logger.exception(
+                    "Не удалось отправить клубу уведомление о решении по постоплате: %s",
+                    tournament.slug,
+                )
+
+    transaction.on_commit(_send_notifications)
+    return True
+
+
 @transaction.atomic
 def _remove_unpaid_players(tournament: Tournament) -> int:
-    """Удалить неоплативших игроков из турнира.
+    """Устаревший хелпер: автоудаление неоплативших после дедлайна отключено.
+
+    Оставлен для обратной совместимости импортов. При истечении срока постоплаты
+    участники не удаляются автоматически — решение принимает администратор на
+    странице управления турниром.
 
     Args:
         tournament (Tournament): Турнир.
 
     Returns:
-        int: Количество удалённых пользователей.
+        int: Всегда ``0``.
     """
-    tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
-    now = timezone.now()
-    unpaid_user_ids = [user.pk for user in get_pending_postpayment_users(tournament)]
-    expired = get_pending_postpayment_invoices(tournament).filter(
-        user_id__in=unpaid_user_ids,
-        due_at__lte=now,
-    )
-    removed_user_ids = list(expired.values_list("user_id", flat=True))
-    expired.update(status=TournamentPostpaymentInvoice.Status.EXPIRED)
-    if not removed_user_ids:
-        return 0
-    tournament.participants.remove(
-        *tournament.participants.filter(user_id__in=removed_user_ids)
-    )
-    if tournament.is_doubles():
-        teams = (
-            tournament.teams.select_for_update(of=("self",))
-            .filter(
-                Q(player1__user_id__in=removed_user_ids)
-                | Q(player2__user_id__in=removed_user_ids)
-            )
-            .select_related("player1", "player2")
-        )
-        for team in teams:
-            remaining_players = [
-                player
-                for player in (team.player1, team.player2)
-                if player is not None and player.user_id not in removed_user_ids
-            ]
-            if remaining_players:
-                team.player1 = remaining_players[0]
-                team.player2 = None
-                team.save(update_fields=["player1", "player2"])
-            else:
-                team.delete()
-    from django.contrib.auth import get_user_model
-
-    user_model = get_user_model()
-    for user in user_model.objects.filter(id__in=removed_user_ids):
-        send_to_user_by_user(
-            user,
-            f"⚠️ Вы удалены из турнира «{tournament.name}» из-за неоплаты вступительного взноса в установленный срок.",
-            event_key="tournament.unpaid_removed",
-        )
-    return len(removed_user_ids)
+    return 0
 
 
 def _generate_after_postpayment(tournament: Tournament) -> tuple[bool, str]:
@@ -1503,14 +1732,24 @@ def _generate_after_postpayment(tournament: Tournament) -> tuple[bool, str]:
 
 
 @transaction.atomic
-def finalize_postpayment_window(tournament: Tournament) -> tuple[bool, str]:
-    """Завершить окно постоплаты и сформировать сетку.
+def finalize_postpayment_window(
+    tournament: Tournament,
+    *,
+    allow_unpaid: bool = False,
+) -> tuple[bool, str]:
+    """Завершить окно постоплаты и сформировать сетку без автоудаления и автоотмены.
 
-    Участники бесплатного турнира без выставленного счёта не создают долг.
-    Уже выставленные неоплаченные счета сохраняют силу при обнулении взноса.
+    В автоматическом режиме (``allow_unpaid=False``) запускает турнир только когда
+    все участники оплатили взнос, покрыты тарифом/FT или выбрали оплату на корте.
+    Если срок постоплаты истёк, а неоплатившие остались — фиксирует ожидание
+    ручного решения администратора и не удаляет участников.
+    В явном ручном режиме администратора (``allow_unpaid=True``) запускает турнир
+    с текущим составом даже при наличии неоплативших или ниже ``min_participants``.
 
     Args:
         tournament (Tournament): Турнир.
+        allow_unpaid (bool): Разрешить явный запуск администратором с текущим
+            составом без ожидания оплаты остальных участников.
 
     Returns:
         tuple[bool, str]: Результат выполнения (успех, сообщение).
@@ -1533,32 +1772,41 @@ def finalize_postpayment_window(tournament: Tournament) -> tuple[bool, str]:
         )
         tournament.bracket_generated = False
         tournament.save(update_fields=["bracket_generated", "updated_at"])
-    _remove_unpaid_players(tournament)
+
     pending_users = get_pending_postpayment_users(tournament)
-    if pending_users and (
-        (tournament.entry_fee or 0) > 0
-        or get_pending_postpayment_invoices(tournament)
-        .filter(
-            user_id__in=[user.pk for user in pending_users],
+    has_unpaid_debt = bool(
+        pending_users
+        and (
+            (tournament.entry_fee or 0) > 0
+            or get_pending_postpayment_invoices(tournament)
+            .filter(
+                user_id__in=[user.pk for user in pending_users],
+            )
+            .exists()
         )
-        .exists()
-    ):
+    )
+    if has_unpaid_debt and not allow_unpaid:
+        if is_postpayment_decision_required(tournament):
+            mark_postpayment_decision_required(tournament)
+            return (
+                False,
+                "Срок постоплаты истёк, но остались неоплатившие участники. "
+                "Примите оплату на корте, исключите их, запустите турнир с текущим составом "
+                "или отмените турнир вручную.",
+            )
         return False, "Окно постоплаты ещё не завершено: участники ожидают оплату."
-    if tournament.is_doubles():
-        current_count = tournament.full_teams_count()
-        min_required = tournament.min_teams
-    else:
-        current_count = tournament.participants.count()
-        min_required = tournament.min_participants
-    if min_required and current_count < min_required:
-        cancel_tournament(tournament)
-        return False, "Турнир отменён: после постоплаты недостаточно участников."
+
     ok, msg = _generate_after_postpayment(tournament)
     if ok:
         TournamentPostpaymentInvoice.objects.filter(
             tournament=tournament,
             status=TournamentPostpaymentInvoice.Status.PENDING,
         ).update(status=TournamentPostpaymentInvoice.Status.CANCELLED)
+        if tournament.postpayment_decision_required_at is not None:
+            tournament.postpayment_decision_required_at = None
+            tournament.save(
+                update_fields=["postpayment_decision_required_at", "updated_at"]
+            )
     return ok, msg
 
 

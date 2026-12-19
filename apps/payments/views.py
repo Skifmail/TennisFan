@@ -180,14 +180,11 @@ def _tournament_payment_unavailable_reason(
     if invoice is not None:
         now = timezone.now()
         started_at = tournament.postpayment_window_started_at
-        ends_at = tournament.get_postpayment_window_ends_at()
         if (
             not tournament.allow_postpayment
             or tournament.bracket_generated
             or started_at is None
             or started_at > now
-            or ends_at is None
-            or ends_at <= now
         ):
             return "Окно постоплаты ещё не открыто или уже завершено."
         if (
@@ -198,10 +195,7 @@ def _tournament_payment_unavailable_reason(
             return "Счёт недействителен: участник не зарегистрирован в этом турнире."
         if has_onsite_payment(tournament, user):
             return "Вы выбрали оплату на корте. Онлайн-счёт постоплаты больше не действует."
-        if (
-            invoice.status != TournamentPostpaymentInvoice.Status.PENDING
-            or invoice.due_at <= now
-        ):
+        if invoice.status != TournamentPostpaymentInvoice.Status.PENDING:
             return "Срок этого счёта истёк или счёт уже закрыт."
         return None
     if tournament.allow_postpayment:
@@ -651,6 +645,21 @@ def payment_preview(request: HttpRequest) -> HttpResponse:
                 )
                 return redirect("tournament_detail", slug=tournament.slug)
 
+        can_switch_to_onsite = bool(
+            invoice is not None
+            and tournament.allow_onsite_payment
+            and tournament.allow_postpayment
+            and not tournament.bracket_generated
+            and tournament.status not in ("cancelled", "completed")
+            and invoice.user_id == request.user.pk
+            and not has_onsite_payment(tournament, cast(User, request.user))
+        )
+        onsite_switch_url = (
+            reverse("tournament_postpayment_onsite", kwargs={"slug": tournament.slug})
+            if can_switch_to_onsite
+            else ""
+        )
+
         context = {
             "title": (
                 f"Турнир клуба: {tournament.name}"
@@ -670,6 +679,8 @@ def payment_preview(request: HttpRequest) -> HttpResponse:
             "item_id": tournament.id,
             "payment_next_url": next_url,
             "invoice_id": invoice.id if invoice else "",
+            "can_switch_to_onsite": can_switch_to_onsite,
+            "onsite_switch_url": onsite_switch_url,
             "details": [
                 *([("Клуб", tournament.club.name)] if tournament.club_id else []),
                 ("Турнир", tournament.name),

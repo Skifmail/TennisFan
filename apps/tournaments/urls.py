@@ -90,6 +90,11 @@ urlpatterns = [
         name="tournament_join_team",
     ),
     path(
+        "<slug:slug>/postpayment/onsite/",
+        views.tournament_postpayment_onsite,
+        name="tournament_postpayment_onsite",
+    ),
+    path(
         "<slug:slug>/manage/",
         views.tournament_manage,
         name="tournament_manage",

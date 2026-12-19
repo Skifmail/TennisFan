@@ -28,6 +28,7 @@ from apps.tournaments.models import (
 from apps.tournaments.postpayment import (
     _remove_unpaid_players,
     finalize_postpayment_window,
+    get_pending_postpayment_users,
     open_postpayment_window,
 )
 from apps.tournaments.start_after_fill import maybe_progress_start_after_fill
@@ -262,10 +263,10 @@ class TournamentGroupPostpaymentTests(TestCase):
             list(self._invoices(tournament).order_by("pk").values()), invoices_before
         )
 
-    def test_group_postpayment_finalizer_waits_for_remaining_unexpired_invoice(
+    def test_group_postpayment_finalizer_keeps_participants_and_marks_decision_required(
         self,
     ) -> None:
-        """После удаления просроченного участника нельзя отменять ещё действующий долг."""
+        """После истечения срока счёта участники не удаляются, фиксируется ожидание решения."""
         tournament = self._tournament(min_participants=3)
         open_postpayment_window(tournament)
         self._invoices(tournament).filter(user=self.players[0].user).update(
@@ -274,11 +275,11 @@ class TournamentGroupPostpaymentTests(TestCase):
         ok, _ = finalize_postpayment_window(tournament)
         self.assertFalse(ok)
         self.assertFalse(self._matches(tournament).exists())
-        self.assertEqual(tournament.participants.count(), 3)
-        self.assertEqual(self._invoices(tournament).filter(status="expired").count(), 1)
-        self.assertEqual(self._invoices(tournament).filter(status="pending").count(), 3)
+        self.assertEqual(tournament.participants.count(), 4)
+        self.assertEqual(self._invoices(tournament).filter(status="pending").count(), 4)
         tournament.refresh_from_db()
         self.assertEqual(tournament.status, TournamentStatus.UPCOMING)
+        self.assertIsNotNone(tournament.postpayment_decision_required_at)
 
     def test_group_postpayment_paid_window_starts_groups_once(self) -> None:
         """Оплаченные инвойсы сохраняются, а повторный финализатор не дублирует группы."""
@@ -349,8 +350,8 @@ class TournamentGroupPostpaymentTests(TestCase):
         self.assertEqual(list(payments.order_by("pk").values()), payments_before)
         self.assertEqual(list(coverages.values()), coverage_before)
 
-    def test_group_postpayment_expiry_removes_only_unpaid_doubles_member(self) -> None:
-        """Оплаченный партнёр остаётся неполной командой без удаления истории взноса."""
+    def test_group_postpayment_expiry_does_not_auto_remove_doubles_member(self) -> None:
+        """После истечения срока постоплаты парный состав и история оплат сохраняются."""
         tournament = self._tournament(variant="doubles", min_teams=2, max_teams=2)
         protected_team = TournamentTeam.objects.create(
             tournament=tournament, player1=self.players[0], player2=self.players[1]
@@ -375,10 +376,10 @@ class TournamentGroupPostpaymentTests(TestCase):
             self._invoices(tournament).filter(user=self.players[2].user).values().get()
         )
 
-        self.assertEqual(_remove_unpaid_players(tournament), 1)
+        self.assertEqual(_remove_unpaid_players(tournament), 0)
         self.assertEqual(
             set(tournament.participants.values_list("pk", flat=True)),
-            {player.pk for player in self.players[:3]},
+            {player.pk for player in self.players[:4]},
         )
         self.assertEqual(
             list(
@@ -390,16 +391,12 @@ class TournamentGroupPostpaymentTests(TestCase):
         )
         incomplete_team.refresh_from_db()
         self.assertEqual(incomplete_team.player1_id, self.players[2].pk)
-        self.assertIsNone(incomplete_team.player2_id)
+        self.assertEqual(incomplete_team.player2_id, self.players[3].pk)
         self.assertEqual(
             self._invoices(tournament).filter(user=self.players[2].user).values().get(),
             paid_history,
         )
         self.assertEqual(
-            list(
-                self._invoices(tournament)
-                .filter(status="expired")
-                .values_list("user_id", flat=True)
-            ),
+            [user.pk for user in get_pending_postpayment_users(tournament)],
             [self.players[3].user.pk],
         )

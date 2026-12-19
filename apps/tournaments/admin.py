@@ -92,6 +92,7 @@ from .postpayment import (
     get_pending_postpayment_invoices,
     get_pending_postpayment_users,
     get_postpayment_progress,
+    is_postpayment_decision_required,
     mark_postpayment_call,
     open_postpayment_window,
     phone_to_tel_href,
@@ -349,8 +350,11 @@ def _admin_generate_bracket_after_postpayment(
         return True
     if tournament.postpayment_window_started_at is not None:
         progress = get_postpayment_progress(tournament)
-        if bool(progress["completed"]) or not pending_users:
-            ok, msg = finalize_postpayment_window(tournament)
+        decision_required = is_postpayment_decision_required(tournament)
+        if bool(progress["completed"]) or not pending_users or decision_required:
+            ok, msg = finalize_postpayment_window(
+                tournament, allow_unpaid=decision_required
+            )
             if ok:
                 messages.success(request, f"{tournament.name}: {msg}")
             else:
@@ -1210,7 +1214,16 @@ class TournamentGeoAdminMixin:
         min_required = obj.get_min_fill_required()
         max_limit = obj.get_max_fill_limit()
         is_underfilled = not obj.has_minimum_participants()
-        window_open = obj.postpayment_window_started_at is not None
+        is_closed = obj.status in (
+            TournamentStatus.CANCELLED,
+            TournamentStatus.COMPLETED,
+        )
+        window_open = (
+            obj.postpayment_window_started_at is not None
+            and not is_closed
+            and not obj.bracket_generated
+        )
+        decision_required = is_postpayment_decision_required(obj, now=now)
         pending_users = get_pending_postpayment_users(obj)
         progress = get_postpayment_progress(obj)
 
@@ -1225,6 +1238,8 @@ class TournamentGeoAdminMixin:
         tone = ""
         if obj.status == TournamentStatus.CANCELLED:
             tone = "cancelled"
+        elif decision_required:
+            tone = "warn"
         elif window_open:
             tone = "active-window"
         elif (
@@ -1234,10 +1249,6 @@ class TournamentGeoAdminMixin:
         ):
             tone = "warn"
 
-        is_closed = obj.status in (
-            TournamentStatus.CANCELLED,
-            TournamentStatus.COMPLETED,
-        )
         can_open_postpayment = bool(
             obj.allow_postpayment
             and not window_open
@@ -1259,7 +1270,9 @@ class TournamentGeoAdminMixin:
             if obj.format == TournamentFormat.WEEKEND_DAY
             else "Сформировать сетку"
         )
-        if window_open and bool(progress["completed"]):
+        if decision_required:
+            generate_label = "Запустить турнир с текущим составом"
+        elif window_open and bool(progress["completed"]):
             generate_label = f"Завершить постоплату и {generate_label.lower()}"
 
         can_generate_playoffs = bool(
@@ -1285,11 +1298,14 @@ class TournamentGeoAdminMixin:
         )
 
         public_url = ""
+        manage_url = ""
         if obj.slug:
             try:
                 public_url = str(reverse("tournament_detail", args=[obj.slug]))
+                manage_url = str(reverse("tournament_manage", args=[obj.slug]))
             except Exception:
                 public_url = ""
+                manage_url = ""
 
         return {
             "can_change": bool(self.has_change_permission(request, obj)),  # type: ignore[attr-defined]
@@ -1308,6 +1324,7 @@ class TournamentGeoAdminMixin:
             "registration_deadline": obj.registration_deadline,
             "planned_postpayment_open": obj.get_planned_postpayment_open_at(),
             "window_open": window_open,
+            "decision_required": decision_required,
             "window_started_at": obj.postpayment_window_started_at,
             "window_ends_at": obj.get_postpayment_window_ends_at(),
             "progress": progress,
@@ -1317,6 +1334,7 @@ class TournamentGeoAdminMixin:
                 else None
             ),
             "public_url": public_url,
+            "manage_url": manage_url,
             "can_open_postpayment": can_open_postpayment,
             "can_generate_structure": can_generate_structure,
             "generate_button_label": generate_label,
@@ -1599,6 +1617,7 @@ class TournamentAdmin(TournamentGeoAdminMixin, admin.ModelAdmin):
         "completion_notified_at",
         "postpayment_window_started_at",
         "postpayment_preopen_notified_at",
+        "postpayment_decision_required_at",
         "postpayment_window_schedule_display",
         "participant_payment_status_display",
         "onsite_payment_history_display",
@@ -1663,6 +1682,15 @@ class TournamentAdmin(TournamentGeoAdminMixin, admin.ModelAdmin):
                     mark_safe('<span class="tws-pill tws-pill--green">Закрыто</span>')
                 )
             progress = get_postpayment_progress(obj)
+            if is_postpayment_decision_required(obj):
+                return str(
+                    format_html(
+                        '<span class="tws-pill tws-pill--red" title="Срок постоплаты истёк, не оплатили: {}">Требует решения ({}/{})</span>',
+                        progress["pending"],
+                        progress["paid"],
+                        progress["total"],
+                    )
+                )
             return str(
                 format_html(
                     '<span class="tws-pill tws-pill--blue" title="Ожидают оплату: {}">Открыто ({}/{})</span>',
@@ -2330,6 +2358,7 @@ class TournamentAdmin(TournamentGeoAdminMixin, admin.ModelAdmin):
                     "postpayment_deadline_hours",
                     "postpayment_window_started_at",
                     "postpayment_preopen_notified_at",
+                    "postpayment_decision_required_at",
                     "postpayment_window_schedule_display",
                 ),
                 "description": (
@@ -2536,6 +2565,7 @@ class TVDTournamentAdmin(TournamentGeoAdminMixin, admin.ModelAdmin):
         "completion_notified_at",
         "postpayment_window_started_at",
         "postpayment_preopen_notified_at",
+        "postpayment_decision_required_at",
         "postpayment_window_schedule_display",
         "participant_payment_status_display",
         "onsite_payment_history_display",
@@ -2608,6 +2638,7 @@ class TVDTournamentAdmin(TournamentGeoAdminMixin, admin.ModelAdmin):
                     "postpayment_deadline_hours",
                     "postpayment_window_started_at",
                     "postpayment_preopen_notified_at",
+                    "postpayment_decision_required_at",
                     "postpayment_window_schedule_display",
                     "participant_payment_status_display",
                 ),

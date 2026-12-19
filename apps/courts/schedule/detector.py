@@ -5,6 +5,7 @@ from __future__ import annotations
 import html as html_lib
 import json
 import re
+from typing import Any
 from urllib.parse import parse_qs, urljoin, urlparse
 
 import requests
@@ -13,12 +14,18 @@ from loguru import logger
 from apps.courts.models import CourtScheduleProvider
 
 from .providers.base import BROWSER_USER_AGENT, DEFAULT_HTTP_TIMEOUT
+from .providers.go2sport import (
+    GO2SPORT_BASE_URL,
+    extract_go2sport_club_id,
+    probe_go2sport_club,
+)
 from .providers.lundapadel import probe_lundapadel_club
-from .providers.reservi import probe_reservi_rental_rooms
+from .providers.reservi import probe_reservi_widget
 from .providers.vivacrm import extract_vivacrm_widget_params
 from .types import DetectedScheduleSource
 
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_JS_LINE_COMMENT_RE = re.compile(r"(?m)^[ \t]*//[^\n]*$")
 _FINDSPORT_RE = re.compile(
     r"https?://(?:[\w-]+\.)?findsport\.ru/playground/(\d+)",
     re.IGNORECASE,
@@ -60,6 +67,22 @@ _RESERVI_DATA_SETTINGS_RE = re.compile(
     r"data-settings\s*=\s*(?:'([^']*)'|\"([^\"]*)\")",
     re.IGNORECASE | re.DOTALL,
 )
+_RESERVI_JS_SET_ATTR_RE = re.compile(
+    rf"setAttribute\s*\(\s*['\"]data-fit-(?:salon-id|apikey)['\"]\s*,\s*['\"]({_UUID_PATTERN})['\"]\s*\)",
+    re.IGNORECASE,
+)
+_RESERVI_JS_DATASET_RE = re.compile(
+    rf"dataset(?:\.(?:fitApikey|fitSalonId)|\[['\"](?:fitApikey|fitSalonId)['\"]\])\s*=\s*['\"]({_UUID_PATTERN})['\"]",
+    re.IGNORECASE,
+)
+_RESERVI_JS_SET_SETTINGS_RE = re.compile(
+    r"setAttribute\s*\(\s*['\"]data-settings['\"]\s*,\s*(?:'([^']*)'|\"([^\"]*)\")\s*\)",
+    re.IGNORECASE | re.DOTALL,
+)
+_RESERVI_JS_DATASET_SETTINGS_RE = re.compile(
+    r"dataset(?:\.settings|\[['\"]settings['\"]\])\s*=\s*(?:'([^']*)'|\"([^\"]*)\")",
+    re.IGNORECASE | re.DOTALL,
+)
 _FITNESS1C_CLUB_URL_RE = re.compile(
     rf"https?://(?:www\.)?fitness1c\.ru/club/({_UUID_PATTERN})([^\s'\"<>]*)",
     re.IGNORECASE,
@@ -76,17 +99,48 @@ _LUNDAPADEL_SPORT_TYPES_RE = re.compile(
     r"sportTypes\s*[:=]\s*['\"]([A-Z_,]+)['\"]",
     re.IGNORECASE,
 )
+_GO2SPORT_CLUB_URL_RE = re.compile(
+    r"https?://(?:www\.)?go2sport\.ru/clubs/([a-z0-9_-]+)/?",
+    re.IGNORECASE,
+)
+_GO2SPORT_NON_CLUB_SLUGS = frozenset(
+    {
+        "search-club",
+        "courts-prices",
+        "get-order-items",
+        "search",
+        "map",
+        "filter",
+    }
+)
 _UUID_RE = re.compile(_UUID_PATTERN, re.IGNORECASE)
 _BOOKING_LINK_RE = re.compile(
     r"<a\b[^>]*href\s*=\s*['\"]([^'\"#]+)['\"][^>]*>(.*?)</a>",
     re.IGNORECASE | re.DOTALL,
 )
 _BOOKING_HREF_KW_RE = re.compile(
-    r"(bron|book|rent|arend|raspis|sched|timetable|online|zapis|court|kort|tennis|padel)",
+    r"(bron|book|rent|arend|raspis|sched|timetable|online|zapis|court|kort|tennis|padel|"
+    r"(?:^|[/._-])(?:lk|cabinet|kabinet|lichn\w*[-_]?kabinet)(?:[/._-]|$))",
     re.IGNORECASE,
 )
 _BOOKING_TEXT_KW_RE = re.compile(
-    r"(забронир|брон|аренд|расписан|онлайн|запис|свободн|корт)",
+    r"(забронир|брон|аренд|расписан|онлайн|запис|свободн|корт|личн\w*\s+кабинет)",
+    re.IGNORECASE,
+)
+_TENNIS_PADEL_HREF_RE = re.compile(r"(tennis|padel)", re.IGNORECASE)
+_TENNIS_PADEL_TEXT_RE = re.compile(r"(теннис|падел|padel)", re.IGNORECASE)
+_TABLE_TENNIS_RE = re.compile(
+    r"(table[-_]?tennis|настольн\w*\s+теннис|ping[-_ ]?pong|пинг[-_ ]?понг)",
+    re.IGNORECASE,
+)
+_COURT_PRIORITY_RE = re.compile(r"(court|kort|корт)", re.IGNORECASE)
+_NON_TENNIS_SUBPAGE_RE = re.compile(
+    r"(football|футбол|volleyball|волейбол|basketball|баскетбол|"
+    r"badminton|бадминтон|table[-_]?tennis|настольн\w*\s+теннис|ping[-_ ]?pong|пинг[-_ ]?понг|"
+    r"squash|сквош|edinoborstv|единоборств|boxing|бокс|fitness|фитнес|"
+    r"(?:^|[/._-])gym(?:[/._-]|$)|тренаж[её]р|pool|бассейн|hockey|хоккей|"
+    r"(?:^|[/._-])ice(?:[/._-]|$)|каток|beachvolley|pljazhn|пляжн|"
+    r"dance|танц|sauna|саун|spa)",
     re.IGNORECASE,
 )
 _SKIP_STATIC_EXTS = (
@@ -136,9 +190,35 @@ _YANDEX_METRIKA_SCALAR_RE = re.compile(
 _NUMBER_RE = re.compile(r"\b(\d{5,12})\b")
 
 
-def _extract_reservi_widgets(clean_html: str) -> list[tuple[str, dict[str, str]]]:
-    """Извлечь виджеты 1С:Фитнес / Reservi (``api_key`` и опциональный ``club_id``) из HTML."""
-    by_key: dict[str, dict[str, str]] = {}
+def _parse_reservi_settings_club_id(raw_value: str) -> str:
+    """Извлечь ``club_id`` из JSON-строки ``data-settings`` виджета Reservi."""
+    raw_json = html_lib.unescape(raw_value or "").strip()
+    if not raw_json:
+        return ""
+    parsed: Any = None
+    for candidate in (
+        raw_json,
+        raw_json.replace('\\"', '"').replace("\\'", "'"),
+    ):
+        try:
+            parsed = json.loads(candidate)
+            break
+        except ValueError:
+            continue
+    if not isinstance(parsed, dict):
+        return ""
+    url_data = parsed.get("url_data")
+    if isinstance(url_data, dict) and url_data.get("club_id"):
+        return str(url_data["club_id"]).strip()
+    if parsed.get("club_id"):
+        return str(parsed["club_id"]).strip()
+    return ""
+
+
+def _extract_reservi_widgets(clean_html: str) -> list[tuple[str, dict[str, Any]]]:
+    """Извлечь виджеты 1С:Фитнес / Reservi (``api_key`` и опциональный ``club_id``) из HTML/JS."""
+    active_html = _JS_LINE_COMMENT_RE.sub("", clean_html or "")
+    by_key: dict[str, dict[str, Any]] = {}
 
     def _register(raw_key: str, club_id: str = "") -> None:
         key = raw_key.strip().lower()
@@ -148,29 +228,40 @@ def _extract_reservi_widgets(clean_html: str) -> list[tuple[str, dict[str, str]]
         if club_id and "club_id" not in cfg:
             cfg["club_id"] = club_id
 
-    for tag_match in _RESERVI_TAG_RE.finditer(clean_html):
+    for tag_match in _RESERVI_TAG_RE.finditer(active_html):
         api_key = tag_match.group(1)
         club_id = ""
         settings_match = _RESERVI_DATA_SETTINGS_RE.search(tag_match.group(0))
         if settings_match:
-            raw_json = html_lib.unescape(
+            club_id = _parse_reservi_settings_club_id(
                 settings_match.group(1) or settings_match.group(2) or ""
-            ).strip()
-            if raw_json:
-                try:
-                    parsed = json.loads(raw_json)
-                except ValueError:
-                    parsed = None
-                if isinstance(parsed, dict):
-                    url_data = parsed.get("url_data")
-                    if isinstance(url_data, dict) and url_data.get("club_id"):
-                        club_id = str(url_data["club_id"]).strip()
+            )
         _register(api_key, club_id=club_id)
 
-    for attr_match in _RESERVI_DATA_ATTR_RE.finditer(clean_html):
+    for js_pattern in (_RESERVI_JS_SET_ATTR_RE, _RESERVI_JS_DATASET_RE):
+        for js_match in js_pattern.finditer(active_html):
+            api_key = js_match.group(1)
+            window_start = max(0, js_match.start() - 400)
+            window_end = min(len(active_html), js_match.end() + 1500)
+            snippet = active_html[window_start:window_end]
+            club_id = ""
+            for settings_pat in (
+                _RESERVI_JS_SET_SETTINGS_RE,
+                _RESERVI_JS_DATASET_SETTINGS_RE,
+            ):
+                s_match = settings_pat.search(snippet)
+                if s_match:
+                    club_id = _parse_reservi_settings_club_id(
+                        s_match.group(1) or s_match.group(2) or ""
+                    )
+                    if club_id:
+                        break
+            _register(api_key, club_id=club_id)
+
+    for attr_match in _RESERVI_DATA_ATTR_RE.finditer(active_html):
         _register(attr_match.group(1))
 
-    for f1c_match in _FITNESS1C_CLUB_URL_RE.finditer(clean_html):
+    for f1c_match in _FITNESS1C_CLUB_URL_RE.finditer(active_html):
         api_key = f1c_match.group(1)
         tail = html_lib.unescape(f1c_match.group(2) or "")
         club_id = ""
@@ -180,8 +271,8 @@ def _extract_reservi_widgets(clean_html: str) -> list[tuple[str, dict[str, str]]
                 club_id = str(qs["club_id"][0]).strip()
         _register(api_key, club_id=club_id)
 
-    if _RESERVI_SCRIPT_RE.search(clean_html):
-        for salon_match in _RESERVI_SALON_RE.finditer(clean_html):
+    if _RESERVI_SCRIPT_RE.search(active_html):
+        for salon_match in _RESERVI_SALON_RE.finditer(active_html):
             _register(salon_match.group(1))
 
     return list(by_key.items())
@@ -292,18 +383,28 @@ def _fetch_yandex_metrika_tags(
     return "\n".join(chunks)[:200_000]
 
 
+def _is_tennis_or_padel_link(url_part: str, link_text: str) -> bool:
+    """Определить, относится ли ссылка явно к большому теннису или паделу."""
+    combined = f"{url_part} {link_text}"
+    if _TABLE_TENNIS_RE.search(combined):
+        return False
+    return bool(
+        _TENNIS_PADEL_HREF_RE.search(url_part)
+        or _TENNIS_PADEL_TEXT_RE.search(link_text)
+    )
+
+
 def _find_booking_subpage_urls(
     clean_html: str,
     base_url: str,
     *,
-    max_links: int = 3,
+    max_links: int = 5,
 ) -> list[str]:
     """Найти наиболее вероятные внутренние страницы расписания/бронирования на том же домене."""
     parsed_base = urlparse(base_url)
     base_host = parsed_base.netloc.lower().removeprefix("www.")
     base_norm = base_url.rstrip("/")
-    scored: list[tuple[int, str]] = []
-    seen: set[str] = {base_norm}
+    best_by_norm: dict[str, tuple[int, str]] = {}
 
     for href, raw_text in _BOOKING_LINK_RE.findall(clean_html):
         cleaned_href = html_lib.unescape(href).strip()
@@ -318,25 +419,42 @@ def _find_booking_subpage_urls(
         if parsed.netloc.lower().removeprefix("www.") != base_host:
             continue
         norm_url = full_url.rstrip("/")
-        if norm_url in seen:
+        if norm_url == base_norm:
             continue
         if parsed.path.lower().endswith(_SKIP_STATIC_EXTS):
             continue
-        seen.add(norm_url)
 
         link_text = re.sub(r"<[^>]+>", " ", raw_text).strip()
+        url_part = f"{parsed.path}?{parsed.query}"
+        is_tennis_padel = _is_tennis_or_padel_link(url_part, link_text)
+        is_non_tennis = (not is_tennis_padel) and bool(
+            _NON_TENNIS_SUBPAGE_RE.search(f"{url_part} {link_text}")
+        )
+
         score = 0
         if _BOOKING_TEXT_KW_RE.search(link_text):
             score += 3
-        if _BOOKING_HREF_KW_RE.search(f"{parsed.path}?{parsed.query}"):
+        if _BOOKING_HREF_KW_RE.search(url_part):
             score += 3
-        # Приоритет коротким путям вроде /rent, /schedule, /arenda, /timetable
+        if is_tennis_padel:
+            score += 3
+        elif (not is_non_tennis) and _COURT_PRIORITY_RE.search(
+            f"{url_part} {link_text}"
+        ):
+            score += 2
+        if is_non_tennis:
+            score -= 4
+
+        # Приоритет коротким путям вроде /rent, /schedule, /arenda, /timetable, /lk
         if score >= 3:
             depth = len([seg for seg in parsed.path.split("/") if seg])
             if depth <= 2:
                 score += 1
-            scored.append((score, full_url))
+            prev = best_by_norm.get(norm_url)
+            if prev is None or score > prev[0]:
+                best_by_norm[norm_url] = (score, full_url)
 
+    scored = list(best_by_norm.values())
     scored.sort(key=lambda item: (-item[0], len(item[1])))
     return [url for _, url in scored[:max_links]]
 
@@ -500,41 +618,57 @@ def detect_schedule_sources_from_html(
     # 4. 1С:Фитнес / Reservi (виджеты widget-fit1c.v2/v4, data-fit-salon-id, data-fit-apikey)
     reservi_widgets = _extract_reservi_widgets(clean_html)
     if reservi_widgets:
-        for api_key, cfg in reservi_widgets:
+        for api_key, raw_cfg in reservi_widgets:
+            reservi_cfg: dict[str, Any] = dict(raw_cfg)
             supported = True
             note = "1С:Фитнес / Reservi"
             if fetch_linked_widgets:
                 if http is None:
                     http = requests.Session()
                     http.headers.update({"User-Agent": BROWSER_USER_AGENT})
-                probe = probe_reservi_rental_rooms(
+                probe = probe_reservi_widget(
                     api_key,
-                    club_id=cfg.get("club_id"),
+                    club_id=str(reservi_cfg.get("club_id") or "") or None,
                     session=http,
                     timeout=timeout,
                 )
                 if probe is not None:
-                    ok, rooms_count, err_mess = probe
-                    if not ok:
+                    if not probe.ok:
                         supported = False
-                        note = f"1С:Фитнес / Reservi ({err_mess})"
-                    elif rooms_count == 0:
+                        note = f"1С:Фитнес / Reservi ({probe.error_message})"
+                    elif probe.total_rooms == 0:
                         supported = False
                         note = "1С:Фитнес / Reservi (виджет без раздела аренды кортов)"
+                    elif probe.court_rooms == 0:
+                        supported = False
+                        note = (
+                            "1С:Фитнес / Reservi "
+                            "(среди площадок аренды нет теннисных/падел-кортов)"
+                        )
                     else:
                         supported = True
-                        note = f"1С:Фитнес / Reservi (площадок аренды: {rooms_count})"
+                        if probe.exclude_keywords:
+                            reservi_cfg["exclude_keywords"] = probe.exclude_keywords
+                            note = (
+                                f"1С:Фитнес / Reservi "
+                                f"(кортов: {probe.court_rooms} из {probe.total_rooms} площадок)"
+                            )
+                        else:
+                            note = (
+                                f"1С:Фитнес / Reservi "
+                                f"(площадок аренды: {probe.total_rooms})"
+                            )
             _add(
                 DetectedScheduleSource(
                     provider=str(CourtScheduleProvider.RESERVI),
                     external_id=api_key,
                     booking_url=page_url,
-                    config=cfg,
+                    config=reservi_cfg,
                     supported=supported,
                     note=note,
                 )
             )
-    elif _RESERVI_SCRIPT_RE.search(clean_html):
+    elif _RESERVI_SCRIPT_RE.search(_JS_LINE_COMMENT_RE.sub("", clean_html)):
         _add(
             DetectedScheduleSource(
                 provider=str(CourtScheduleProvider.RESERVI),
@@ -548,7 +682,7 @@ def detect_schedule_sources_from_html(
     # 5. LundaPadel (виджет app.lundapadel.ru/booking-widget.js + preferredClubs)
     lunda_widgets = _extract_lundapadel_widgets(clean_html)
     if lunda_widgets:
-        for club_uid, cfg in lunda_widgets:
+        for club_uid, lunda_cfg in lunda_widgets:
             supported = True
             note = "LundaPadel"
             if fetch_linked_widgets:
@@ -566,21 +700,136 @@ def detect_schedule_sources_from_html(
                         supported = False
                         note = f"LundaPadel ({err_mess})"
                     elif sports:
-                        if "sport_type" not in cfg:
-                            cfg["sport_type"] = sports[0]
+                        if "sport_type" not in lunda_cfg:
+                            lunda_cfg["sport_type"] = sports[0]
                         note = f"LundaPadel ({', '.join(sports)})"
             _add(
                 DetectedScheduleSource(
                     provider=str(CourtScheduleProvider.LUNDAPADEL),
                     external_id=club_uid,
                     booking_url=page_url,
-                    config=cfg,
+                    config=lunda_cfg,
                     supported=supported,
                     note=note,
                 )
             )
 
-    # 6. Информационное определение пока неподдерживаемых популярных CRM (для отчёта аудита)
+    # 6. Go2Sport (iframe или ссылка go2sport.ru/clubs/<slug>/)
+    direct_go2sport_block = extract_go2sport_club_id(clean_html)
+    page_go2sport_match = _GO2SPORT_CLUB_URL_RE.search(page_url or "")
+    page_go2sport_slug = (
+        page_go2sport_match.group(1).strip().lower() if page_go2sport_match else ""
+    )
+
+    go2sport_slugs: list[str] = []
+    seen_go2sport_slugs: set[str] = set()
+    if page_go2sport_slug and page_go2sport_slug not in _GO2SPORT_NON_CLUB_SLUGS:
+        go2sport_slugs.append(page_go2sport_slug)
+    else:
+        for g_match in _GO2SPORT_CLUB_URL_RE.finditer(clean_html or ""):
+            slug = g_match.group(1).strip().lower()
+            if (
+                slug
+                and slug not in _GO2SPORT_NON_CLUB_SLUGS
+                and slug not in seen_go2sport_slugs
+            ):
+                seen_go2sport_slugs.add(slug)
+                go2sport_slugs.append(slug)
+
+    for slug in go2sport_slugs:
+        booking_link = f"{GO2SPORT_BASE_URL}/clubs/{slug}/"
+        club_id: str | None = None
+        stype = 0
+        if direct_go2sport_block and slug == page_go2sport_slug:
+            club_id, stype = direct_go2sport_block
+
+        if fetch_linked_widgets:
+            if http is None:
+                http = requests.Session()
+                http.headers.update({"User-Agent": BROWSER_USER_AGENT})
+            if club_id is None:
+                try:
+                    g_resp = http.get(f"{booking_link}?i=1", timeout=timeout)
+                    if g_resp.ok:
+                        extracted = extract_go2sport_club_id(g_resp.text)
+                        if extracted:
+                            club_id, stype = extracted
+                except requests.RequestException as exc:
+                    logger.warning(
+                        "Не удалось загрузить виджет Go2Sport | slug={} err={}",
+                        slug,
+                        exc,
+                    )
+
+            if club_id:
+                g_cfg: dict[str, Any] = {"club_slug": slug}
+                if stype:
+                    g_cfg["stype"] = stype
+                supported = True
+                note = "Go2Sport"
+                g_probe = probe_go2sport_club(
+                    club_id,
+                    stype=stype,
+                    session=http,
+                    timeout=timeout,
+                )
+                if g_probe is not None:
+                    ok, places_count, err_mess = g_probe
+                    if not ok:
+                        supported = False
+                        note = f"Go2Sport ({err_mess})"
+                    else:
+                        supported = True
+                        note = f"Go2Sport (площадок: {places_count})"
+                _add(
+                    DetectedScheduleSource(
+                        provider=str(CourtScheduleProvider.GO2SPORT),
+                        external_id=club_id,
+                        booking_url=booking_link,
+                        config=g_cfg,
+                        supported=supported,
+                        note=note,
+                    )
+                )
+            else:
+                _add(
+                    DetectedScheduleSource(
+                        provider=str(CourtScheduleProvider.GO2SPORT),
+                        external_id=slug,
+                        booking_url=booking_link,
+                        config={"club_slug": slug},
+                        supported=False,
+                        note="Go2Sport (не удалось извлечь ID клуба)",
+                    )
+                )
+        else:
+            if club_id:
+                g_cfg = {"club_slug": slug}
+                if stype:
+                    g_cfg["stype"] = stype
+                _add(
+                    DetectedScheduleSource(
+                        provider=str(CourtScheduleProvider.GO2SPORT),
+                        external_id=club_id,
+                        booking_url=booking_link,
+                        config=g_cfg,
+                        supported=True,
+                        note="Go2Sport",
+                    )
+                )
+            else:
+                _add(
+                    DetectedScheduleSource(
+                        provider=str(CourtScheduleProvider.GO2SPORT),
+                        external_id=slug,
+                        booking_url=booking_link,
+                        config={"club_slug": slug},
+                        supported=True,
+                        note="Go2Sport (ID клуба подтянется при синхронизации)",
+                    )
+                )
+
+    # 7. Информационное определение пока неподдерживаемых популярных CRM (для отчёта аудита)
     mobi_match = _MOBIFITNESS_RE.search(clean_html)
     if mobi_match:
         _add(
@@ -593,6 +842,7 @@ def detect_schedule_sources_from_html(
             )
         )
 
+    found.sort(key=lambda item: (0 if item.supported else 1))
     return found
 
 
@@ -602,13 +852,14 @@ def detect_schedule_sources_for_url(
     session: requests.Session | None = None,
     timeout: int = DEFAULT_HTTP_TIMEOUT,
     follow_booking_links: bool = True,
-    max_subpages: int = 3,
+    max_subpages: int = 5,
 ) -> list[DetectedScheduleSource]:
     """Скачать страницу по URL и определить виджеты онлайн-бронирования.
 
     Если на стартовой странице поддерживаемый виджет не найден, опционально
     проверяет до ``max_subpages`` внутренних ссылок с ключевыми словами
-    бронирования/расписания (например, ``/rent``, ``/schedule``, ``/arenda``).
+    бронирования/расписания/личного кабинета (например, ``/rent``, ``/schedule``,
+    ``/arenda``, ``/lk``, ``/lichnij-kabinet``).
 
     Args:
         url: URL сайта корта или страницы бронирования.
@@ -627,12 +878,15 @@ def detect_schedule_sources_for_url(
         cleaned = f"https://{cleaned}"
 
     # Сначала пробуем распознать сам URL (например, если в website сразу ссылка на FindSport/YCLIENTS).
+    # Для Go2Sport URL содержит только slug и требует загрузки страницы и проверки активности клуба.
     direct = detect_schedule_sources_from_html(
         "",
         page_url=cleaned,
         fetch_linked_widgets=False,
     )
-    if direct:
+    if direct and all(
+        item.provider != str(CourtScheduleProvider.GO2SPORT) for item in direct
+    ):
         return direct
 
     http = session or requests.Session()
@@ -664,6 +918,7 @@ def detect_schedule_sources_for_url(
         or max_subpages <= 0
         or any(item.supported for item in found)
     ):
+        found.sort(key=lambda item: (0 if item.supported else 1))
         return found
 
     clean_html = _HTML_COMMENT_RE.sub("", resp.text or "")
@@ -690,6 +945,17 @@ def detect_schedule_sources_for_url(
             timeout=timeout,
         )
         for item in sub_items:
+            if (
+                item.external_id != "unknown"
+                and (item.provider, "unknown") in seen_keys
+            ):
+                found = [
+                    existing
+                    for existing in found
+                    if (existing.provider, existing.external_id)
+                    != (item.provider, "unknown")
+                ]
+                seen_keys.discard((item.provider, "unknown"))
             key = (item.provider, item.external_id)
             if key not in seen_keys:
                 seen_keys.add(key)
@@ -697,4 +963,5 @@ def detect_schedule_sources_for_url(
         if any(item.supported for item in found):
             break
 
+    found.sort(key=lambda item: (0 if item.supported else 1))
     return found

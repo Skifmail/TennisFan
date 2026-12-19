@@ -12,6 +12,7 @@ from django.test import SimpleTestCase
 
 from apps.courts.models import CourtScheduleProvider
 from apps.courts.schedule.detector import (
+    _find_booking_subpage_urls,
     detect_schedule_sources_for_url,
     detect_schedule_sources_from_html,
 )
@@ -25,11 +26,18 @@ from apps.courts.schedule.providers.findsport import (
     FindSportProvider,
     extract_findsport_view_payload,
 )
+from apps.courts.schedule.providers.go2sport import (
+    Go2SportProvider,
+    extract_go2sport_club_id,
+)
 from apps.courts.schedule.providers.lundapadel import (
     LundaPadelProvider,
     _build_lunda_headers,
 )
-from apps.courts.schedule.providers.reservi import ReserviProvider
+from apps.courts.schedule.providers.reservi import (
+    ReserviProvider,
+    infer_non_tennis_exclude_keywords,
+)
 from apps.courts.schedule.providers.vivacrm import (
     VivaCrmProvider,
     extract_vivacrm_widget_params,
@@ -902,6 +910,196 @@ class WidgetDetectorTestCase(SimpleTestCase):
         self.assertEqual(detected[0].external_id, "989354")
         self.assertEqual(session.get.call_count, 2)
 
+    def test_detects_reservi_dynamic_js_set_attribute_and_ignores_comments(
+        self,
+    ) -> None:
+        html = """
+        <script>
+        (function() {
+            var script = document.createElement('script');
+            script.src = 'https://reservi.ru/widget-fit1c.v4/script';
+            // script.setAttribute('data-fit-apikey', '11111111-1111-1111-1111-111111111111');
+            script.setAttribute('data-fit-apikey', 'b137fb54-9705-4a88-8738-f1422ad91289');
+            script.setAttribute(
+                'data-settings',
+                '{"url_data":{"club_id":"f1c7788a-557e-11f0-910a-00505683cb0f","type":"rent"}}'
+            );
+            document.body.appendChild(script);
+        })();
+        </script>
+        """
+        session = MagicMock()
+        session.post.return_value = _mock_response(
+            json_data={
+                "page_data": {
+                    "rental_rooms": {
+                        "r1": {"title": "Корт 1"},
+                        "r2": {"title": "Падел-корт 1"},
+                    }
+                }
+            }
+        )
+        detected = detect_schedule_sources_from_html(
+            html,
+            page_url="https://dasport.pro/",
+            fetch_linked_widgets=True,
+            session=session,
+        )
+        self.assertEqual(len(detected), 1)
+        self.assertEqual(detected[0].provider, CourtScheduleProvider.RESERVI)
+        self.assertEqual(
+            detected[0].external_id, "b137fb54-9705-4a88-8738-f1422ad91289"
+        )
+        self.assertEqual(
+            detected[0].config,
+            {"club_id": "f1c7788a-557e-11f0-910a-00505683cb0f"},
+        )
+        self.assertTrue(detected[0].supported)
+
+    def test_reservi_probe_filters_non_tennis_halls_and_sets_exclude_keywords(
+        self,
+    ) -> None:
+        count, exclude_kw = infer_non_tennis_exclude_keywords(
+            [
+                "Корт №1",
+                "Корт №2",
+                "Зал бадминтона",
+                "Зал настольного тенниса",
+                "Зал единоборств №1",
+                "Фитнес зал №1",
+                "Комната для праздников",
+            ]
+        )
+        self.assertEqual(count, 2)
+        self.assertEqual(
+            exclude_kw,
+            ["бадминтон", "настольн", "единоборств", "фитнес", "праздник"],
+        )
+
+        session = MagicMock()
+        session.post.return_value = _mock_response(
+            json_data={
+                "page_data": {
+                    "rental_rooms": {
+                        "1": {"title": "Корт №1"},
+                        "2": {"title": "Зал бадминтона"},
+                        "3": {"title": "Зал настольного тенниса"},
+                        "4": {"title": "Фитнес зал №1"},
+                    }
+                }
+            }
+        )
+        detected = detect_schedule_sources_from_html(
+            '<script src="https://reservi.ru/widget-fit1c.v4/script" '
+            'data-fit-apikey="6b2bd03b-7620-4733-a713-c6c31e8deaca"></script>',
+            page_url="https://alexclub.ru/lichnij-kabinet.html",
+            fetch_linked_widgets=True,
+            session=session,
+        )
+        self.assertEqual(len(detected), 1)
+        self.assertTrue(detected[0].supported)
+        self.assertEqual(
+            detected[0].config.get("exclude_keywords"),
+            ["бадминтон", "настольн", "фитнес"],
+        )
+        self.assertIn("кортов: 1 из 4", detected[0].note)
+
+        # Если среди всех rental_rooms только нетеннисные залы — виджет помечается неподдерживаемым.
+        only_fitness_session = MagicMock()
+        only_fitness_session.post.return_value = _mock_response(
+            json_data={
+                "page_data": {
+                    "rental_rooms": {
+                        "1": {"title": "Фитнес зал №1"},
+                        "2": {"title": "Зал единоборств"},
+                    }
+                }
+            }
+        )
+        detected_non_tennis = detect_schedule_sources_from_html(
+            '<script src="https://reservi.ru/widget-fit1c.v4/script" '
+            'data-fit-apikey="6b2bd03b-7620-4733-a713-c6c31e8deaca"></script>',
+            page_url="https://fitness.example.ru/lk",
+            fetch_linked_widgets=True,
+            session=only_fitness_session,
+        )
+        self.assertEqual(len(detected_non_tennis), 1)
+        self.assertFalse(detected_non_tennis[0].supported)
+
+    def test_subpage_ranking_prioritizes_lk_and_tennis_over_non_tennis_sports(
+        self,
+    ) -> None:
+        html = """
+        <html><body>
+          <a href="/arenda-zala-futbola.html">Аренда зала футбола</a>
+          <a href="/arenda-zala-volejbola.html">Аренда зала волейбола</a>
+          <a href="/arenda-zala-nastolnogo-tennisa.html">Аренда зала настольного тенниса</a>
+          <a href="/arenda-zala-badmintona.html">Аренда зала бадминтона</a>
+          <a href="/bronirovanie/zabronirovat-tennisnij-kort">Забронировать теннисный корт</a>
+          <a href="/lichnij-kabinet.html">Личный кабинет</a>
+        </body></html>
+        """
+        urls = _find_booking_subpage_urls(html, "https://alexclub.ru/", max_links=3)
+        self.assertEqual(
+            urls[:2],
+            [
+                "https://alexclub.ru/bronirovanie/zabronirovat-tennisnij-kort",
+                "https://alexclub.ru/lichnij-kabinet.html",
+            ],
+        )
+
+    def test_detects_go2sport_iframe_active_and_inactive(self) -> None:
+        iframe_html = '<iframe src="https://go2sport.ru/clubs/padel-pro/?i=1"></iframe>'
+        active_session = MagicMock()
+        active_session.get.side_effect = [
+            _mock_response(
+                text='<div id="club-block" data-id="24095" data-stype="0"></div>'
+            ),
+            _mock_response(
+                json_data={
+                    "type": "ok",
+                    "data": {
+                        "places": [
+                            {"id": 1947, "name": "Корт №1", "sale_type": "rent_place"},
+                            {"id": 1948, "name": "Корт №2", "sale_type": "rent_place"},
+                        ]
+                    },
+                }
+            ),
+        ]
+        detected_active = detect_schedule_sources_from_html(
+            iframe_html,
+            page_url="https://padelpro.example.ru/book",
+            fetch_linked_widgets=True,
+            session=active_session,
+        )
+        self.assertEqual(len(detected_active), 1)
+        self.assertEqual(detected_active[0].provider, CourtScheduleProvider.GO2SPORT)
+        self.assertEqual(detected_active[0].external_id, "24095")
+        self.assertTrue(detected_active[0].supported)
+        self.assertEqual(detected_active[0].config, {"club_slug": "padel-pro"})
+        self.assertIn("площадок: 2", detected_active[0].note)
+
+        inactive_session = MagicMock()
+        inactive_session.get.side_effect = [
+            _mock_response(
+                text='<div id="club-block" data-id="5" data-stype="0"></div>'
+            ),
+            _mock_response(json_data={"type": "ok", "data": {"places": []}}),
+            _mock_response(json_data={"type": "ok", "data": {"places": []}}),
+        ]
+        detected_inactive = detect_schedule_sources_from_html(
+            '<iframe src="https://go2sport.ru/clubs/dinamit-tennis/?i=1"></iframe>',
+            page_url="https://dynamitsport.ru/bronirovanie/zabronirovat-tennisnij-kort",
+            fetch_linked_widgets=True,
+            session=inactive_session,
+        )
+        self.assertEqual(len(detected_inactive), 1)
+        self.assertEqual(detected_inactive[0].provider, CourtScheduleProvider.GO2SPORT)
+        self.assertEqual(detected_inactive[0].external_id, "5")
+        self.assertFalse(detected_inactive[0].supported)
+        self.assertIn("отключено", detected_inactive[0].note)
+
 
 class LundaPadelProviderTestCase(SimpleTestCase):
     """Тесты провайдера LundaPadel (app.lundapadel.ru/api/booking2/*)."""
@@ -1057,3 +1255,177 @@ class LundaPadelProviderTestCase(SimpleTestCase):
                 (540, 60, Decimal("3500.00"), True, "Крытые одиночные корты"),
             ],
         )
+
+
+class Go2SportProviderTestCase(SimpleTestCase):
+    """Тесты провайдера Go2Sport (go2sport.ru/clubs/courts-prices/)."""
+
+    def test_provider_is_registered_and_extracts_club_id(self) -> None:
+        provider = get_provider(CourtScheduleProvider.GO2SPORT)
+        self.assertIsInstance(provider, Go2SportProvider)
+        self.assertEqual(
+            extract_go2sport_club_id(
+                '<div class="b-block" id="club-block" data-id="24095" data-stype="2">'
+            ),
+            ("24095", 2),
+        )
+        self.assertIsNone(extract_go2sport_club_id("<div>no club block</div>"))
+
+    def test_fetches_slots_with_pricing_bookings_offers_and_filters(self) -> None:
+        # 2026-12-20 — воскресенье (date_w = 0 в JS/Go2Sport)
+        day = date(2026, 12, 20)
+        session = MagicMock()
+        session.get.return_value = _mock_response(
+            json_data={
+                "type": "ok",
+                "data": {
+                    "date_w": 0,
+                    "schedule": {"from": 32400, "to": 43200},  # 09:00..12:00
+                    "places": [
+                        {
+                            "id": 1947,
+                            "name": "Корт ББР №1",
+                            "interval": 30,
+                            "sale_type": "rent_place",
+                            "min_price": "3000",
+                            "prices": [
+                                {
+                                    "days_type": "0",  # будни — не должно сработать в Вс
+                                    "dt_from": 0,
+                                    "dt_to": 0,
+                                    "time_from": 32400,
+                                    "time_to": 43200,
+                                    "price": "2500",
+                                    "is_active": "true",
+                                },
+                                {
+                                    "days_type": "2",  # воскресенье
+                                    "dt_from": 1757883600,
+                                    "dt_to": 1820955600,
+                                    "time_from": 32400,
+                                    "time_to": 43200,
+                                    "price": "4000",
+                                    "is_active": "true",
+                                },
+                                {
+                                    "days_type": "2",
+                                    "dt_from": 1757883600,
+                                    "dt_to": 1820955600,
+                                    "time_from": 41400,  # 11:30 отключено
+                                    "time_to": 43200,
+                                    "price": "4000",
+                                    "is_active": "false",
+                                },
+                            ],
+                        },
+                        {
+                            "id": 1948,
+                            "name": "Групповой билет",
+                            "interval": 60,
+                            "sale_type": "seance",
+                            "prices": [],
+                        },
+                        {
+                            "id": 1949,
+                            "name": "Зал бадминтона",
+                            "interval": 60,
+                            "sale_type": "rent_place",
+                            "prices": [
+                                {
+                                    "days_type": "5",
+                                    "dt_from": 0,
+                                    "dt_to": 0,
+                                    "time_from": 32400,
+                                    "time_to": 43200,
+                                    "price": "1500",
+                                    "is_active": "true",
+                                }
+                            ],
+                        },
+                    ],
+                    "book": [
+                        # 10:00..10:30 занято бронью
+                        {"court_id": 1947, "time_from": 36000, "time_to": 37800},
+                    ],
+                    "group_trainings": [
+                        # 11:00..11:30 занято групповой тренировкой -> 10:30 остаётся 30 мин (< min 60)
+                        {"court_id": 1947, "time_from": 39600, "time_to": 41400},
+                    ],
+                    "sale_price_offers": [
+                        {
+                            "court_ids": ["1947"],
+                            "time_from": 32400,
+                            "time_to": 34200,  # скидка 10% на 09:00..09:30 -> 3600
+                            "sale": 10,
+                            "is_percent": True,
+                        }
+                    ],
+                },
+            }
+        )
+
+        source = SimpleNamespace(
+            external_id="24095",
+            config={"exclude_keywords": ["бадминтон"]},
+            booking_url="https://go2sport.ru/clubs/padel-pro/",
+            court=SimpleNamespace(website="https://go2sport.ru/clubs/padel-pro/"),
+        )
+        slots = Go2SportProvider().fetch_slots(source, day, day, session=session)
+        # Свободны только 09:00 (3600) и 09:30 (4000) непрерывным блоком 60 мин.
+        # От 09:30 доступно только 30 мин (< 60), поэтому попадает только старт 09:00.
+        self.assertEqual(len(slots), 1)
+        self.assertEqual(slots[0].court_label, "Корт ББР №1")
+        self.assertEqual(slots[0].start_minute, 540)
+        self.assertEqual(slots[0].duration_minutes, 30)
+        self.assertEqual(slots[0].max_duration_minutes, 60)
+        self.assertEqual(slots[0].price, Decimal("3600.00"))
+
+    def test_resolves_club_id_from_slug_when_external_id_is_not_numeric(self) -> None:
+        day = date(2026, 12, 20)
+        session = MagicMock()
+        session.get.side_effect = [
+            _mock_response(
+                text='<div id="club-block" data-id="24162" data-stype="0"></div>'
+            ),
+            _mock_response(
+                json_data={
+                    "type": "ok",
+                    "data": {
+                        "date_w": 0,
+                        "schedule": {"from": 32400, "to": 36000},
+                        "places": [
+                            {
+                                "id": 2369,
+                                "name": "Корт 1",
+                                "interval": 60,
+                                "sale_type": "rent_place",
+                                "prices": [
+                                    {
+                                        "days_type": "5",
+                                        "dt_from": 0,
+                                        "dt_to": 0,
+                                        "time_from": 32400,
+                                        "time_to": 36000,
+                                        "price": "3500",
+                                        "is_active": "true",
+                                    }
+                                ],
+                            }
+                        ],
+                        "book": [],
+                        "group_trainings": [],
+                        "sale_price_offers": [],
+                    },
+                }
+            ),
+        ]
+        source = SimpleNamespace(
+            external_id="padel-point",
+            config={},
+            booking_url="https://go2sport.ru/clubs/padel-point/",
+            court=SimpleNamespace(website="https://go2sport.ru/clubs/padel-point/"),
+        )
+        slots = Go2SportProvider().fetch_slots(source, day, day, session=session)
+        self.assertEqual(len(slots), 1)
+        self.assertEqual(slots[0].price, Decimal("3500.00"))
+        self.assertEqual(session.get.call_count, 2)

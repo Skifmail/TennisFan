@@ -18,6 +18,8 @@ from apps.courts.admin import CourtAdmin, CourtScheduleSourceInline
 from apps.courts.models import (
     Court,
     CourtAvailabilitySlot,
+    CourtDiscoveryCandidate,
+    CourtDiscoveryRun,
     CourtScheduleProvider,
     CourtScheduleSource,
 )
@@ -744,4 +746,123 @@ class CourtScheduleConfigAndAdminTestCase(TestCase):
                 provider=CourtScheduleProvider.LUNDAPADEL,
                 external_id="c731da55-110d-44ff-80b1-1f16f1ebfe79",
             ).exists()
+        )
+
+    def test_go2sport_sync_persists_slots(self) -> None:
+        court = _make_court(
+            name="Go2Sport Клуб",
+            slug="go2sport-club",
+            website="https://go2sport.ru/clubs/padel-pro/",
+        )
+        source = CourtScheduleSource.objects.create(
+            court=court,
+            provider=CourtScheduleProvider.GO2SPORT,
+            external_id="24095",
+            booking_url="https://go2sport.ru/clubs/padel-pro/",
+            config={"club_slug": "padel-pro"},
+            is_enabled=True,
+        )
+        now = timezone.make_aware(datetime(2026, 12, 20, 8, 0))
+        fake_resp = MagicMock()
+        fake_resp.ok = True
+        fake_resp.raise_for_status.return_value = None
+        fake_resp.json.return_value = {
+            "type": "ok",
+            "data": {
+                "date_w": 0,
+                "schedule": {"from": 36000, "to": 43200},  # 10:00..12:00
+                "places": [
+                    {
+                        "id": 1947,
+                        "name": "Корт №1",
+                        "interval": 60,
+                        "sale_type": "rent_place",
+                        "prices": [
+                            {
+                                "days_type": "5",
+                                "dt_from": 0,
+                                "dt_to": 0,
+                                "time_from": 36000,
+                                "time_to": 43200,
+                                "price": "3200",
+                                "is_active": "true",
+                            }
+                        ],
+                    }
+                ],
+                "book": [],
+                "group_trainings": [],
+                "sale_price_offers": [],
+            },
+        }
+        session = MagicMock()
+        session.get.return_value = fake_resp
+
+        result = sync_source(source, days=1, now=now, session=session)
+        self.assertTrue(result.ok)
+        self.assertEqual(result.slots_count, 2)
+        slots = list(
+            CourtAvailabilitySlot.objects.filter(source=source).order_by("start_minute")
+        )
+        self.assertEqual([s.start_minute for s in slots], [600, 660])
+        self.assertEqual([s.price for s in slots], [Decimal("3200.00")] * 2)
+
+    def test_candidate_admin_redetect_schedule_sources_action(self) -> None:
+        superuser = User.objects.create_superuser(
+            email="admin_candidate_redetect@example.com",
+            password="Password123!",
+            first_name="Admin",
+            last_name="Redetect",
+        )
+        self.client.force_login(superuser)
+        run = CourtDiscoveryRun.objects.create(city="Санкт-Петербург")
+        candidate = CourtDiscoveryCandidate.objects.create(
+            run=run,
+            external_id="2gis-alex-1",
+            name="Alex Club",
+            city="Санкт-Петербург",
+            website="https://alexclub.ru/",
+            detected_schedule_sources=[
+                {
+                    "provider": "mobifitness",
+                    "external_id": "detected",
+                    "supported": False,
+                    "note": "Mobifitness (обнаружен, адаптер не подключён)",
+                }
+            ],
+        )
+        detected_item = DetectedScheduleSource(
+            provider=CourtScheduleProvider.RESERVI,
+            external_id="6b2bd03b-7620-4733-a713-c6c31e8deaca",
+            booking_url="https://alexclub.ru/lichnij-kabinet.html/",
+            config={"exclude_keywords": ["фитнес", "бадминтон"]},
+            supported=True,
+            note="1С:Фитнес / Reservi (кортов: 9 из 22 площадок)",
+        )
+        changelist_url = reverse("admin:courts_courtdiscoverycandidate_changelist")
+        with patch(
+            "apps.courts.admin.detect_schedule_sources_for_url",
+            return_value=[detected_item],
+        ) as mock_detect:
+            resp = self.client.post(
+                changelist_url,
+                {
+                    "action": "redetect_schedule_sources_for_selected_candidates",
+                    "_selected_action": [str(candidate.pk)],
+                },
+                secure=True,
+            )
+
+        self.assertEqual(resp.status_code, 302)
+        mock_detect.assert_called_once_with("https://alexclub.ru/")
+        candidate.refresh_from_db()
+        self.assertEqual(len(candidate.detected_schedule_sources), 1)
+        self.assertTrue(candidate.detected_schedule_sources[0]["supported"])
+        self.assertEqual(
+            candidate.detected_schedule_sources[0]["provider"],
+            CourtScheduleProvider.RESERVI,
+        )
+        self.assertEqual(
+            candidate.detected_schedule_sources[0]["config"],
+            {"exclude_keywords": ["фитнес", "бадминтон"]},
         )

@@ -1349,6 +1349,7 @@ class CourtDiscoveryCandidateAdmin(admin.ModelAdmin):
     )
     actions = [
         "import_selected_candidates",
+        "redetect_schedule_sources_for_selected_candidates",
         "mark_selected_rejected",
     ]
 
@@ -1720,6 +1721,48 @@ class CourtDiscoveryCandidateAdmin(admin.ModelAdmin):
                 request,
                 "Среди выбранных нет новых кандидатов (уже добавленные, дубли и отклонённые пропускаются).",
             )
+
+    @admin.action(
+        description="Перепроверить виджеты расписания на сайтах выбранных кандидатов"
+    )
+    def redetect_schedule_sources_for_selected_candidates(
+        self, request, queryset
+    ) -> None:
+        """Заново просканировать сайты выбранных кандидатов для поиска виджетов расписания."""
+        checked = 0
+        with_supported = 0
+        for candidate in queryset:
+            website = (candidate.website or "").strip()
+            if not website:
+                continue
+            checked += 1
+            detected = detect_schedule_sources_for_url(website)
+            candidate.detected_schedule_sources = [
+                {
+                    "provider": item.provider,
+                    "external_id": item.external_id,
+                    "booking_url": item.booking_url,
+                    "config": item.config,
+                    "supported": item.supported,
+                    "note": item.note,
+                }
+                for item in detected
+            ]
+            candidate.save(update_fields=["detected_schedule_sources", "updated_at"])
+            if any(item.supported for item in detected):
+                with_supported += 1
+
+        if checked == 0:
+            messages.info(
+                request,
+                "У выбранных кандидатов не указан сайт — проверять нечего.",
+            )
+            return
+        messages.success(
+            request,
+            f"Перепроверено сайтов кандидатов: {checked}. "
+            f"Поддерживаемые виджеты найдены у: {with_supported}.",
+        )
 
     @admin.action(description="Отклонить выбранных кандидатов")
     def mark_selected_rejected(self, request, queryset) -> None:

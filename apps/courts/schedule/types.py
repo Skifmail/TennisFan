@@ -42,7 +42,7 @@ class DetectedScheduleSource:
     """Найденный на сайте клуба виджет или система бронирования.
 
     Attributes:
-        provider: Код провайдера (findsport, vivacrm, yclients, reservi, lundapadel, mobifitness).
+        provider: Код провайдера (findsport, vivacrm, yclients, reservi, lundapadel, go2sport, mobifitness).
         external_id: Извлечённый идентификатор клуба/виджета/площадки.
         booking_url: Прямая ссылка на страницу или виджет бронирования.
         config: Дополнительные параметры провайдера.

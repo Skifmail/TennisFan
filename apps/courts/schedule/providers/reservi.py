@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
@@ -29,6 +31,101 @@ if TYPE_CHECKING:
 RESERVI_API_URL = "https://reservi.ru/api-fit1c/json/v4/"
 DEFAULT_MAX_ATTEMPTS = 2
 DEFAULT_RETRY_DELAY_SECONDS = 0.4
+
+_TENNIS_PADEL_ROOM_RE = re.compile(r"(?:теннис|tennis|падел|padel)", re.IGNORECASE)
+_TABLE_TENNIS_MARKERS: tuple[str, ...] = ("настольн", "пинг-понг", "пинг понг")
+_NON_TENNIS_ROOM_KEYWORDS: tuple[str, ...] = (
+    "бадминтон",
+    "настольн",
+    "пинг-понг",
+    "пинг понг",
+    "единоборств",
+    "бокс",
+    "фитнес",
+    "праздник",
+    "футбол",
+    "волейбол",
+    "баскетбол",
+    "сквош",
+    "йог",
+    "танц",
+    "саун",
+    "бассейн",
+    "тренажер",
+    "тренажёр",
+    "массаж",
+    "бильярд",
+    "боулинг",
+    "каток",
+    "хоккей",
+    "ледов",
+    "детская комната",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ReserviProbeResult:
+    """Результат проверки виджета 1С:Фитнес / Reservi автодетектором.
+
+    Attributes:
+        ok: Доступна ли организация в API 1С:Фитнес.
+        total_rooms: Всего площадок в разделе ``rental_rooms``.
+        court_rooms: Сколько площадок осталось после отсева явно нетеннисных залов.
+        exclude_keywords: Автоматически подобранные ``exclude_keywords`` для нетеннисных залов.
+        error_message: Текст ошибки API, если ``ok=False``.
+    """
+
+    ok: bool
+    total_rooms: int
+    court_rooms: int
+    exclude_keywords: list[str] = field(default_factory=list)
+    error_message: str = ""
+
+
+def infer_non_tennis_exclude_keywords(
+    room_titles: Iterable[str],
+) -> tuple[int, list[str]]:
+    """Отделить корты от явно нетеннисных залов и подобрать ``exclude_keywords``.
+
+    Используется для многопрофильных спорткомплексов на 1С:Фитнес (где рядом с
+    «Корт №1..9» в ``rental_rooms`` лежат «Фитнес зал», «Зал единоборств»,
+    «Зал бадминтона», «Зал настольного тенниса», «Комната для праздников»).
+
+    Args:
+        room_titles: Названия всех площадок аренды клуба.
+
+    Returns:
+        tuple[int, list[str]]: ``(количество_оставшихся_кортов, список_exclude_keywords)``.
+    """
+    titles = [str(t or "").strip() for t in room_titles]
+    kept_lower: list[str] = []
+    excluded_hits: list[str] = []
+
+    for title in titles:
+        low = title.lower()
+        is_table_tennis = any(marker in low for marker in _TABLE_TENNIS_MARKERS)
+        is_explicit_tennis_or_padel = bool(
+            _TENNIS_PADEL_ROOM_RE.search(low) and not is_table_tennis
+        )
+        if is_explicit_tennis_or_padel:
+            kept_lower.append(low)
+            continue
+
+        matched_kw = next(
+            (kw for kw in _NON_TENNIS_ROOM_KEYWORDS if kw in low),
+            None,
+        )
+        if matched_kw is not None:
+            if matched_kw not in excluded_hits:
+                excluded_hits.append(matched_kw)
+        else:
+            kept_lower.append(low)
+
+    # Оставляем только те ключевые слова, которые гарантированно не зацепят ни один из кортов.
+    safe_excludes = [
+        kw for kw in excluded_hits if not any(kw in kept for kept in kept_lower)
+    ]
+    return len(kept_lower), safe_excludes
 
 
 def _build_reservi_request(
@@ -160,17 +257,14 @@ def _iter_rental_rooms(raw_rooms: Any) -> list[tuple[str, dict[str, Any]]]:
     return rooms
 
 
-def probe_reservi_rental_rooms(
+def probe_reservi_widget(
     api_key: str,
     *,
     club_id: str | None = None,
     session: requests.Session | None = None,
     timeout: int = DEFAULT_HTTP_TIMEOUT,
-) -> tuple[bool, int, str] | None:
-    """Проверить активность организации Reservi и наличие площадок аренды.
-
-    Используется автодетектором, чтобы не подключать фитнес-клубы без раздела аренды
-    и отключённые базы 1С.
+) -> ReserviProbeResult | None:
+    """Проверить активность организации Reservi, состав площадок и фильтр нетеннисных залов.
 
     Args:
         api_key: UUID ключа виджета Reservi.
@@ -179,10 +273,7 @@ def probe_reservi_rental_rooms(
         timeout: Таймаут запроса в секундах.
 
     Returns:
-        tuple[bool, int, str] | None:
-            - ``(True, rooms_count, "")`` — организация активна, найдено ``rooms_count`` площадок;
-            - ``(False, 0, message)`` — API вернул явную ошибку (например, «Организация не активна»);
-            - ``None`` — сетевая ошибка или нераспознанный ответ (статус не подтверждён).
+        ReserviProbeResult | None: Результат проверки либо ``None`` при сетевом сбое.
     """
     cleaned_key = (api_key or "").strip()
     if not cleaned_key:
@@ -209,12 +300,61 @@ def probe_reservi_rental_rooms(
         return None
     if data.get("error"):
         mess = str(data.get("mess") or "ошибка 1С:Фитнес").strip()
-        return False, 0, mess
+        return ReserviProbeResult(
+            ok=False,
+            total_rooms=0,
+            court_rooms=0,
+            error_message=mess,
+        )
     page_data = data.get("page_data")
     if not isinstance(page_data, dict):
         return None
     rooms = _iter_rental_rooms(page_data.get("rental_rooms"))
-    return True, len(rooms), ""
+    titles = [str(room.get("title") or "").strip() for _, room in rooms]
+    court_rooms, exclude_kw = infer_non_tennis_exclude_keywords(titles)
+    return ReserviProbeResult(
+        ok=True,
+        total_rooms=len(rooms),
+        court_rooms=court_rooms,
+        exclude_keywords=exclude_kw,
+    )
+
+
+def probe_reservi_rental_rooms(
+    api_key: str,
+    *,
+    club_id: str | None = None,
+    session: requests.Session | None = None,
+    timeout: int = DEFAULT_HTTP_TIMEOUT,
+) -> tuple[bool, int, str] | None:
+    """Проверить активность организации Reservi и наличие площадок аренды.
+
+    Используется автодетектором, чтобы не подключать фитнес-клубы без раздела аренды
+    и отключённые базы 1С.
+
+    Args:
+        api_key: UUID ключа виджета Reservi.
+        club_id: Необязательный UUID филиала (для сетей с несколькими клубами).
+        session: Необязательная HTTP-сессия.
+        timeout: Таймаут запроса в секундах.
+
+    Returns:
+        tuple[bool, int, str] | None:
+            - ``(True, rooms_count, "")`` — организация активна, найдено ``rooms_count`` площадок;
+            - ``(False, 0, message)`` — API вернул явную ошибку (например, «Организация не активна»);
+            - ``None`` — сетевая ошибка или нераспознанный ответ (статус не подтверждён).
+    """
+    result = probe_reservi_widget(
+        api_key,
+        club_id=club_id,
+        session=session,
+        timeout=timeout,
+    )
+    if result is None:
+        return None
+    if not result.ok:
+        return False, 0, result.error_message
+    return True, result.total_rooms, ""
 
 
 def _iter_schedule_items(schedule_table: Any) -> Iterator[dict[str, Any]]:

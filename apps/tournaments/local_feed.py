@@ -80,6 +80,30 @@ def get_player_participating_tournament_ids(player: Player | None) -> set[int]:
     return tournament_ids - withdrawn_ids
 
 
+def tournament_city_tokens(city: str) -> list[str]:
+    """Разбивает поле города турнира на отдельные населённые пункты.
+
+    В поле ``city`` можно указать несколько городов через запятую или точку с
+    запятой (например, «Москва, Раменское, Домодедово»). Пустые части и
+    повторы отбрасываются.
+
+    Args:
+        city: Значение ``Tournament.city``.
+
+    Returns:
+        Список населённых пунктов в исходном порядке.
+    """
+    tokens: list[str] = []
+    seen: set[str] = set()
+    for part in (city or "").replace(";", ",").split(","):
+        token = part.strip()
+        key = token.casefold()
+        if token and key not in seen:
+            seen.add(key)
+            tokens.append(token)
+    return tokens
+
+
 def rank_tournaments_near_player(
     tournaments: Iterable[Tournament],
     *,
@@ -88,8 +112,11 @@ def rank_tournaments_near_player(
 ) -> list[Tournament]:
     """Ставит турниры игрока первыми, затем свой город и остальные по расстоянию.
 
-    Стабильная сортировка сохраняет исходный порядок статусов и дат внутри
-    каждой группы. Неизвестные координаты не исключают турнир из выдачи.
+    Если в поле города турнира перечислено несколько населённых пунктов, турнир
+    считается местным при совпадении хотя бы одного из них с городом игрока, а
+    расстояние берётся минимальное по всем указанным городам. Стабильная
+    сортировка сохраняет исходный порядок статусов и дат внутри каждой группы.
+    Неизвестные координаты не исключают турнир из выдачи.
 
     Args:
         tournaments: Турниры, уже отфильтрованные и упорядоченные по статусу.
@@ -104,9 +131,16 @@ def rank_tournaments_near_player(
     index = LocalityProximityIndex(clean_city) if clean_city else None
     ranked: list[tuple[int, bool, float, int, Tournament]] = []
     for position, tournament in enumerate(tournaments):
-        proximity = index.get(tournament.city) if index is not None else None
-        is_local = proximity.is_local if proximity is not None else False
-        distance_km = proximity.distance_km if proximity is not None else None
+        is_local = False
+        distances: list[float] = []
+        if index is not None:
+            for token in tournament_city_tokens(tournament.city):
+                proximity = index.get(token)
+                if proximity.is_local:
+                    is_local = True
+                if proximity.distance_km is not None:
+                    distances.append(proximity.distance_km)
+        distance_km = min(distances) if distances else None
         is_participating = tournament.pk in participating_ids
 
         card = cast(_TournamentCardLocation, tournament)

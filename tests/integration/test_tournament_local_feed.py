@@ -74,6 +74,23 @@ def test_tournaments_when_entering_should_rank_own_near_far_unknown_and_group(
     )
 
 
+def test_tournaments_when_any_listed_city_matches_viewer_should_be_local(
+    client: Client,
+    tournament_viewer: Player,
+) -> None:
+    """Турнир с несколькими городами попадает в «Рядом с вами» при совпадении любого."""
+    multi = _event("multi-city-event", "Дальше, Старт, Ближе")
+    response = client.get(reverse("tournament_list"), secure=True)
+
+    assert response.context["tournaments"] == [multi]
+    card = response.context["tournaments"][0]
+    assert card.is_local is True
+    assert card.distance_km == 0.0
+    html = response.content.decode()
+    assert html.index("Рядом с вами") < html.index("multi-city-event")
+    assert "В других городах" not in html
+
+
 def test_tournaments_when_city_manually_selected_should_not_expand_scope(
     client: Client,
     tournament_viewer: Player,

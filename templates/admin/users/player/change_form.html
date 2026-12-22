@@ -66,8 +66,8 @@
                     {% if pcard.account.email %}
                     <span>· <strong>{{ pcard.account.email }}</strong>{% if pcard.account.email_verified %} (почта подтв.){% else %} (почта не подтв.){% endif %}</span>
                     {% endif %}
-                    <span>· Регистрация: {{ pcard.account.date_joined|date:"d.m.Y H:i" }}</span>
-                    <span>· Последний вход: {% if pcard.account.last_login %}{{ pcard.account.last_login|date:"d.m.Y H:i" }}{% else %}ещё не входил{% endif %}</span>
+                    <span>· На платформе с: {{ pcard.joined_at|date:"d.m.Y H:i" }}</span>
+                    <span{% if pcard.account.last_login %} title="Последняя авторизация (пароль/соцсеть): {{ pcard.account.last_login|date:'d.m.Y H:i' }}"{% endif %}>· Был на сайте: {% if pcard.last_seen_at %}{% if pcard.is_online_now %}<span class="upa-online-dot" aria-hidden="true"></span> {% endif %}{{ pcard.last_seen_at|date:"d.m.Y H:i" }}{% if pcard.is_online_now %} <strong>(онлайн)</strong>{% endif %}{% else %}ещё не заходил{% endif %}</span>
                     <span class="upa-quiet">· Игрок #{{ pcard.player.pk }} / Аккаунт #{{ pcard.account.pk }}</span>
                 </div>
 

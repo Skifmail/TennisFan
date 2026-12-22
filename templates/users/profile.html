@@ -102,6 +102,46 @@
                     <p><strong>Пол</strong> {{ player.get_gender_display }}</p>
                     <p><strong>Ведущая рука</strong> {{ player.get_forehand_display }}</p>
                 </div>
+                {% if not player.is_bye %}
+                <div class="profile-presence" aria-label="Активность на платформе">
+                    <div class="profile-presence__item">
+                        <span class="profile-presence__label">
+                            <svg class="profile-presence__icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                                <rect x="3" y="4.5" width="14" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.6"/>
+                                <path d="M6.5 2.75V6M13.5 2.75V6M3 8.5H17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                            </svg>
+                            На платформе с
+                        </span>
+                        <time
+                            class="profile-presence__value"
+                            datetime="{{ player.joined_platform_at|date:'c' }}"
+                            title="{{ player.joined_platform_at|date:'d.m.Y H:i' }}"
+                        >
+                            {{ player.joined_platform_display }}
+                        </time>
+                    </div>
+                    <div class="profile-presence__item{% if player.is_online_now %} profile-presence__item--online{% endif %}">
+                        <span class="profile-presence__label">
+                            <span class="profile-presence__dot{% if player.is_online_now %} profile-presence__dot--online{% endif %}" aria-hidden="true"></span>
+                            Был на сайте
+                        </span>
+                        {% if player.user.effective_last_seen_at %}
+                        <time
+                            class="profile-presence__value"
+                            datetime="{{ player.user.effective_last_seen_at|date:'c' }}"
+                            title="{{ player.user.effective_last_seen_at|date:'d.m.Y H:i' }}"
+                        >
+                            <span>{{ player.last_seen_display }}</span>
+                            {% if player.is_online_now %}
+                            <span class="profile-presence__online-pill">онлайн</span>
+                            {% endif %}
+                        </time>
+                        {% else %}
+                        <span class="profile-presence__value profile-presence__value--muted">Пока не заходил</span>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endif %}
                 {% if is_profile_owner and not is_club_profile and not is_rating_visible %}
                 <div class="alert alert-warning" style="margin-bottom: var(--spacing-lg);">
                     Для полноценного пользования платформой загрузите свой аватар в профиле.

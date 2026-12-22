@@ -191,6 +191,8 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "apps.notifications.middleware.PushDeviceLifetimeMiddleware",
     "apps.subscriptions.middleware.FreeSubscriptionMiddleware",
+    # Фиксирует реальное время визита авторизованных пользователей с троттлингом и уступкой cron.
+    "apps.users.middleware.UserLastSeenMiddleware",
     # После аутентификации: пишет просмотры страниц согласившихся посетителей.
     "apps.analytics.middleware.AnalyticsMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",

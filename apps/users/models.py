@@ -70,6 +70,7 @@ class User(AbstractUser):
     email = models.EmailField("Email", unique=True, null=True, blank=True)
     phone = models.CharField("Телефон", max_length=20, blank=True)
     email_verified = models.BooleanField("Email подтвержден", default=True)
+    last_seen_at = models.DateTimeField("Был на сайте", null=True, blank=True)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: list[str] = []
@@ -92,6 +93,22 @@ class User(AbstractUser):
         from apps.users.display import format_user_display_name
 
         return format_user_display_name(self)
+
+    @property
+    def effective_last_seen_at(self) -> datetime | None:
+        """Актуальное время последнего визита на сайт (с резервом на ``last_login``)."""
+        seen = cast(datetime | None, self.last_seen_at)
+        login_dt = cast(datetime | None, self.last_login)
+        if seen is not None and login_dt is not None:
+            return max(seen, login_dt)
+        return seen or login_dt
+
+    @property
+    def is_online_now(self) -> bool:
+        """Признак недавней активности пользователя на платформе."""
+        from apps.users.presence import is_timestamp_online
+
+        return is_timestamp_online(self.effective_last_seen_at)
 
 
 class PlayerCategory(models.TextChoices):
@@ -323,6 +340,33 @@ class Player(CompressImageFieldsMixin, models.Model):
     @property
     def calculated_age(self):
         return self._calculate_age(self.birth_date)
+
+    @property
+    def joined_platform_at(self) -> datetime:
+        """Дата появления игрока на платформе (по учётной записи или анкете)."""
+        joined = cast(datetime | None, self.user.date_joined)
+        return joined if joined is not None else cast(datetime, self.created_at)
+
+    @property
+    def joined_platform_display(self) -> str:
+        """Человекочитаемая дата регистрации для профиля («4 февраля 2026»)."""
+        from apps.users.presence import format_joined_date_ru
+
+        return format_joined_date_ru(self.joined_platform_at)
+
+    @property
+    def last_seen_display(self) -> str:
+        """Человекочитаемая дата последнего визита на сайт для профиля."""
+        from apps.users.presence import format_last_seen_ru
+
+        return format_last_seen_ru(self.user.effective_last_seen_at)
+
+    @property
+    def is_online_now(self) -> bool:
+        """Признак того, что реальный игрок сейчас на сайте."""
+        if self.is_bye:
+            return False
+        return bool(self.user.is_online_now)
 
     def save(self, *args, **kwargs):
         self.country = normalize_country_code(self.country)

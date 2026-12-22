@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from decimal import Decimal
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from django.core.management import call_command
 from django.test import TestCase, override_settings
@@ -675,3 +675,56 @@ class RetroactiveTournamentWorkflowTests(TestCase):
                 m1.refresh_from_db()
                 self.assertEqual(m1.player2_set1, 1)
                 self.assertEqual(m1.player2_set2, 2)
+
+    @patch("apps.tournaments.cancel.send_tournament_cancelled_email")
+    @patch("apps.tournaments.cancel.send_to_user_by_user")
+    @patch("apps.tournaments.cancel.create_notification")
+    def test_cancel_and_re_restore_retroactive_tournament_is_silent(
+        self,
+        mock_inapp: MagicMock,
+        mock_tg: MagicMock,
+        mock_email: MagicMock,
+    ) -> None:
+        """Отмена ретро-турнира проходит тихо, а затем его снова можно восстановить."""
+        t = make_tournament(
+            slug="retro-cancel-reopen",
+            format=TournamentFormat.WEEKEND_DAY,
+            status=TournamentStatus.CANCELLED,
+            start_date=date.today() - timedelta(days=5),
+            registration_deadline=timezone.now() - timedelta(days=6),
+        )
+        t.participants.set(self.players[:4])
+        manage_url = reverse("tournament_manage", args=[t.slug])
+        enable_url = reverse("tournament_manage_enable_retroactive", args=[t.slug])
+        cancel_url = reverse("tournament_manage_cancel", args=[t.slug])
+
+        # 1. Включаем режим ручного ввода.
+        self.client.post(enable_url)
+        t.refresh_from_db()
+        self.assertTrue(t.is_retroactive)
+        self.assertEqual(t.status, TournamentStatus.ACTIVE)
+
+        # 2. Отменяем турнир: никаких писем/уведомлений быть не должно.
+        resp_cancel = self.client.post(cancel_url)
+        self.assertRedirects(resp_cancel, manage_url)
+        t.refresh_from_db()
+        self.assertEqual(t.status, TournamentStatus.CANCELLED)
+        self.assertEqual(mock_email.call_count, 0)
+        self.assertEqual(mock_tg.call_count, 0)
+        self.assertEqual(mock_inapp.call_count, 0)
+
+        # 3. На странице управления снова есть кнопка восстановления.
+        resp_page = self.client.get(manage_url)
+        self.assertEqual(resp_page.status_code, 200)
+        self.assertContains(resp_page, "data-retroactive-restore-card")
+        self.assertContains(resp_page, "Восстановить для ручного ввода")
+
+        # 4. Повторно восстанавливаем турнир — он снова ACTIVE и готов к работе.
+        resp_restore = self.client.post(enable_url)
+        self.assertRedirects(resp_restore, manage_url)
+        t.refresh_from_db()
+        self.assertTrue(t.is_retroactive)
+        self.assertEqual(t.status, TournamentStatus.ACTIVE)
+        resp_after = self.client.get(manage_url)
+        self.assertContains(resp_after, "data-retroactive-banner")
+        self.assertContains(resp_after, "Открыть этапы, матчи и завершение")

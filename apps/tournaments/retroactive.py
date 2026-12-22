@@ -89,12 +89,12 @@ def can_enable_retroactive_mode(tournament: Tournament) -> bool:
     Returns:
         bool: ``True``, если включение ретроактивного режима допустимо.
     """
-    if tournament.is_retroactive:
-        return False
     if tournament.status == TournamentStatus.COMPLETED:
         return False
     if tournament.status == TournamentStatus.CANCELLED:
         return True
+    if tournament.is_retroactive:
+        return False
     if not tournament.bracket_generated:
         return True
     return False
@@ -150,7 +150,7 @@ def enable_retroactive_mode(tournament: Tournament) -> Tournament:
         raise RetroactiveTournamentError(
             "Завершённый турнир нельзя перевести в режим ручного ввода."
         )
-    if locked.is_retroactive:
+    if locked.is_retroactive and locked.status != TournamentStatus.CANCELLED:
         return locked
     if locked.bracket_generated and locked.status != TournamentStatus.CANCELLED:
         raise RetroactiveTournamentError(

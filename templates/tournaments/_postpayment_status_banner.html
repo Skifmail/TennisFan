@@ -19,14 +19,14 @@
     {% endif %}
     <div class="d-flex flex-wrap gap-2 mt-3">
         {% if can_start_with_current_roster %}
-        <form method="post" action="{% url 'tournament_manage_generate_bracket' slug=tournament.slug %}" onsubmit="return confirm('Запустить турнир с текущим составом, не дожидаясь оплаты остальных участников?');">
+        <form method="post" action="{% url 'tournament_manage_generate_bracket' slug=tournament.slug %}" data-confirm-title="Запустить с текущим составом?" data-confirm-text="Запустить турнир с текущим составом, не дожидаясь оплаты остальных участников?" data-confirm-ok="Запустить">
             {% csrf_token %}
             <input type="hidden" name="allow_unpaid" value="1">
             <button type="submit" class="btn btn-primary btn-sm">Запустить турнир с текущим составом</button>
         </form>
         {% endif %}
         {% if can_cancel_tournament %}
-        <form method="post" action="{% url 'tournament_manage_cancel' slug=tournament.slug %}" onsubmit="return confirm('Отменить турнир? Всем оплатившим участникам будут созданы заявки на возврат.');">
+        <form method="post" action="{% url 'tournament_manage_cancel' slug=tournament.slug %}" data-confirm-title="Отменить турнир?" data-confirm-text="Всем оплатившим участникам будут созданы заявки на возврат." data-confirm-ok="Отменить турнир" data-confirm-tone="danger">
             {% csrf_token %}
             <button type="submit" class="btn btn-danger btn-sm">Отменить турнир</button>
         </form>

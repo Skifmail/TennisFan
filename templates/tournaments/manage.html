@@ -145,7 +145,7 @@
                 <p class="text-secondary mb-3">
                     Переводит турнир любого формата в режим ручного заполнения: без проверки будущих дат, без автоматического списания FT (ранее выполненные возвраты сохраняются) и без отправки промежуточных уведомлений. Вы сможете вернуть удалённых участников, отметить фактические оплаты, создать этапы и матчи, внести результаты и завершить турнир с начислением сезонных очков, кубков и рейтинга FAN.
                 </p>
-                <form method="post" action="{% url 'tournament_manage_enable_retroactive' slug=tournament.slug %}" onsubmit="return confirm('Включить режим ручного ввода прошедшего турнира? Автоматическое списание FT и отправка промежуточных уведомлений выполняться не будут.');">
+                <form method="post" action="{% url 'tournament_manage_enable_retroactive' slug=tournament.slug %}" data-confirm-title="{% if tournament.status == 'cancelled' %}Восстановить для ручного ввода?{% else %}Включить ручной ввод?{% endif %}" data-confirm-text="Автоматическое списание FT и отправка промежуточных уведомлений выполняться не будут." data-confirm-ok="{% if tournament.status == 'cancelled' %}Восстановить{% else %}Включить{% endif %}">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-primary">
                         {% if tournament.status == 'cancelled' %}
@@ -247,13 +247,13 @@
                                 {% endif %}
                                 {% if postpayment_decision_required and not tournament.bracket_generated and tournament.status != 'completed' and row.status_tone == 'danger' %}
                                     {% if is_doubles_tvd and row.team_id %}
-                                    <form method="post" action="{% url 'tournament_manage_remove_participant' slug=tournament.slug %}" onsubmit="return confirm('Исключить команду участника «{{ row.display_name|escapejs }}» из турнира?');">
+                                    <form method="post" action="{% url 'tournament_manage_remove_participant' slug=tournament.slug %}" data-confirm-title="Исключить команду?" data-confirm-text="Исключить команду участника «{{ row.display_name }}» из турнира?" data-confirm-ok="Исключить" data-confirm-tone="danger">
                                         {% csrf_token %}
                                         <input type="hidden" name="team_id" value="{{ row.team_id }}">
                                         <button class="btn btn-sm btn-danger payments-action" type="submit">Исключить</button>
                                     </form>
                                     {% elif not is_doubles_tvd and row.player_id %}
-                                    <form method="post" action="{% url 'tournament_manage_remove_participant' slug=tournament.slug %}" onsubmit="return confirm('Исключить участника «{{ row.display_name|escapejs }}» из турнира?');">
+                                    <form method="post" action="{% url 'tournament_manage_remove_participant' slug=tournament.slug %}" data-confirm-title="Исключить участника?" data-confirm-text="Исключить участника «{{ row.display_name }}» из турнира?" data-confirm-ok="Исключить" data-confirm-tone="danger">
                                         {% csrf_token %}
                                         <input type="hidden" name="player_id" value="{{ row.player_id }}">
                                         <button class="btn btn-sm btn-danger payments-action" type="submit">Исключить</button>
@@ -378,7 +378,7 @@
             <a href="{% url 'clubs:tournament_edit' slug=tournament.club.slug tournament_id=tournament.id %}" class="btn btn-outline">Редактировать турнир</a>
             {% endif %}
             {% if can_cancel_tournament %}
-            <form action="{% url 'tournament_manage_cancel' slug=tournament.slug %}" method="post" onsubmit="return confirm('Отменить турнир? Участникам будут отправлены уведомления.');">
+            <form action="{% url 'tournament_manage_cancel' slug=tournament.slug %}" method="post" data-confirm-title="Отменить турнир?" data-confirm-text="{% if tournament.is_retroactive %}Турнир будет переведён в статус «Отменён» без отправки уведомлений и без операций с FT.{% else %}Турнир будет отменён, а участникам будут отправлены уведомления.{% endif %}" data-confirm-ok="Отменить турнир" data-confirm-tone="danger">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-outline manage-actions__danger">Отменить турнир</button>
             </form>
@@ -448,7 +448,7 @@
                     </div>
                     {% if not tournament.bracket_generated or can_edit_roster_retroactive and t.pk not in locked_team_ids %}
                     <div class="manage-list-item-action">
-                        <form action="{% url 'tournament_manage_remove_participant' slug=tournament.slug %}" method="post" class="d-inline" onsubmit="return confirm('Удалить команду из турнира?');">
+                        <form action="{% url 'tournament_manage_remove_participant' slug=tournament.slug %}" method="post" class="d-inline" data-confirm-title="Удалить команду?" data-confirm-text="Удалить команду из турнира?" data-confirm-ok="Удалить" data-confirm-tone="danger">
                             {% csrf_token %}
                             <input type="hidden" name="team_id" value="{{ t.pk }}">
                             <button type="submit" class="btn btn-sm btn-outline btn-danger-text">Удалить команду</button>
@@ -459,7 +459,7 @@
                         {% if t.pk in withdrawn_team_ids %}
                         <span class="badge text-bg-secondary">Снята</span>
                         {% else %}
-                        <form action="{% url 'tournament_manage_withdraw_participant' slug=tournament.slug %}" method="post" class="d-inline" onsubmit="return confirm('Снять команду с турнира? Несыгранные матчи будут закрыты тех. победой соперникам. FT вернутся только если у команды ещё не было сыгранных матчей.');">
+                        <form action="{% url 'tournament_manage_withdraw_participant' slug=tournament.slug %}" method="post" class="d-inline" data-confirm-title="Снять команду с турнира?" data-confirm-text="Несыгранные матчи будут закрыты тех. победой соперникам. FT вернутся только если у команды ещё не было сыгранных матчей." data-confirm-ok="Снять команду" data-confirm-tone="danger">
                             {% csrf_token %}
                             <input type="hidden" name="team_id" value="{{ t.pk }}">
                             <button type="submit" class="btn btn-sm btn-outline btn-danger-text">Снять команду</button>
@@ -548,7 +548,7 @@
                     </div>
                     {% if not tournament.bracket_generated or can_edit_roster_retroactive and p.pk not in locked_player_ids %}
                     <div class="manage-list-item-action">
-                        <form action="{% url 'tournament_manage_remove_participant' slug=tournament.slug %}" method="post" class="d-inline" onsubmit="return confirm('Удалить участника из турнира?');">
+                        <form action="{% url 'tournament_manage_remove_participant' slug=tournament.slug %}" method="post" class="d-inline" data-confirm-title="Удалить участника?" data-confirm-text="Удалить участника из турнира?" data-confirm-ok="Удалить" data-confirm-tone="danger">
                             {% csrf_token %}
                             <input type="hidden" name="player_id" value="{{ p.pk }}">
                             <button type="submit" class="btn btn-sm btn-outline btn-danger-text">Удалить участника</button>
@@ -559,7 +559,7 @@
                         {% if p.pk in withdrawn_player_ids %}
                         <span class="badge text-bg-secondary">Снят</span>
                         {% else %}
-                        <form action="{% url 'tournament_manage_withdraw_participant' slug=tournament.slug %}" method="post" class="d-inline" onsubmit="return confirm('Снять участника с турнира? Несыгранные матчи будут закрыты тех. победой соперникам. FT вернутся только если у игрока ещё не было сыгранных матчей.');">
+                        <form action="{% url 'tournament_manage_withdraw_participant' slug=tournament.slug %}" method="post" class="d-inline" data-confirm-title="Снять участника с турнира?" data-confirm-text="Несыгранные матчи будут закрыты тех. победой соперникам. FT вернутся только если у игрока ещё не было сыгранных матчей." data-confirm-ok="Снять участника" data-confirm-tone="danger">
                             {% csrf_token %}
                             <input type="hidden" name="player_id" value="{{ p.pk }}">
                             <button type="submit" class="btn btn-sm btn-outline btn-danger-text">Снять участника</button>
@@ -1311,5 +1311,6 @@
     });
 })();
 </script>
+{% include "tournaments/includes/_confirm_modal.html" %}
 
 {% endblock %}

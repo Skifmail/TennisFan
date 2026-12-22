@@ -8,7 +8,7 @@
             <p class="text-secondary mb-0">{{ item.stage.get_kind_display }}</p>
         </div>
         {% if can_manage_stages and item.can_delete_stage %}
-        <form method="post" onsubmit="return confirm('Удалить этап «{{ item.stage.name|escapejs }}» и все его несыгранные матчи?');">
+        <form method="post" data-confirm-title="Удалить этап?" data-confirm-text="Удалить этап «{{ item.stage.name }}» и все его несыгранные матчи?" data-confirm-ok="Удалить этап" data-confirm-tone="danger">
             {% csrf_token %}
             <input type="hidden" name="action" value="delete_stage">
             <input type="hidden" name="stage_id" value="{{ item.stage.pk }}">
@@ -59,7 +59,7 @@
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
             <p class="text-secondary mb-1">{{ match.round_name }} · <a href="{% url 'match_detail' pk=match.pk %}">Открыть матч</a></p>
             {% if can_manage_stages and not stages_closed and match.status != 'completed' and match.status != 'walkover' and not match.next_match_id %}
-            <form method="post" onsubmit="return confirm('Удалить этот несыгранный матч?');">
+            <form method="post" data-confirm-title="Удалить матч?" data-confirm-text="Удалить этот несыгранный матч?" data-confirm-ok="Удалить" data-confirm-tone="danger">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="delete_stage_match">
                 <input type="hidden" name="match_id" value="{{ match.pk }}">

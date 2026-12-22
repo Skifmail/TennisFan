@@ -50,10 +50,6 @@
                     data-court-name-search
                 >
             </div>
-            <div class="courts-filters__actions">
-                <span class="courts-filters__label courts-filters__label--ghost" aria-hidden="true">Найти</span>
-                <button type="submit" class="btn btn-outline court-list-search-btn">Найти</button>
-            </div>
             </div>
             <div class="courts-filters__row courts-filters__row--meta">
             <div class="courts-filters__field{% if current_city %} is-active{% endif %}">
@@ -108,6 +104,10 @@
                     </div>
                 </div>
             </div>
+            </div>
+            <div class="courts-filters__actions">
+                <span class="courts-filters__label courts-filters__label--ghost" aria-hidden="true">Найти</span>
+                <button type="submit" class="btn btn-outline court-list-search-btn">Найти</button>
             </div>
             {% if show_schedule_bar %}
             <div class="courts-schedule-bar">

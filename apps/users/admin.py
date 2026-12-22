@@ -197,6 +197,7 @@ class UserAdmin(BaseUserAdmin):
         return response
 
     readonly_fields = (
+        "last_seen_at",
         "last_login",
         "date_joined",
         "legal_acceptances_summary",
@@ -244,7 +245,7 @@ class UserAdmin(BaseUserAdmin):
                 )
             },
         ),
-        ("Даты", {"fields": ("last_login", "date_joined")}),
+        ("Даты", {"fields": ("last_seen_at", "last_login", "date_joined")}),
     )
     add_fieldsets = (
         (
@@ -1492,23 +1493,34 @@ class PlayerAdmin(admin.ModelAdmin):
             ),
         )
 
-    @admin.display(description="Активность", ordering="-created_at")
+    @admin.display(description="Активность", ordering="-user__last_seen_at")
     def activity_col(self, obj: Player) -> str:
-        """Дата регистрации и последнего входа на сайт."""
-        reg_str = timezone.localtime(obj.created_at).strftime("%d.%m.%Y")
-        last_login = obj.user.last_login
-        login_str = (
-            f"вход {timezone.localtime(last_login).strftime('%d.%m.%Y')}"
-            if last_login
-            else "ещё не входил"
-        )
+        """Дата регистрации на платформе и реального последнего визита на сайт."""
+        reg_str = timezone.localtime(obj.joined_platform_at).strftime("%d.%m.%Y")
+        last_seen = obj.user.effective_last_seen_at
+        if last_seen is None:
+            seen_html = '<div class="upa-loc-sub">ещё не заходил</div>'
+        elif obj.is_online_now:
+            seen_time = timezone.localtime(last_seen).strftime("%d.%m.%Y %H:%M")
+            seen_html = str(
+                format_html(
+                    '<div class="upa-loc-sub upa-loc-sub--online">'
+                    '<span class="upa-online-dot" aria-hidden="true"></span> '
+                    "был {}</div>",
+                    seen_time,
+                )
+            )
+        else:
+            seen_time = timezone.localtime(last_seen).strftime("%d.%m.%Y %H:%M")
+            seen_html = str(
+                format_html('<div class="upa-loc-sub">был {}</div>', seen_time)
+            )
         return cast(
             str,
             format_html(
-                '<div class="upa-tabular">Рег. {}</div>'
-                '<div class="upa-loc-sub">{}</div>',
+                '<div class="upa-tabular">На платформе с {}</div>{}',
                 reg_str,
-                login_str,
+                mark_safe(seen_html),
             ),
         )
 

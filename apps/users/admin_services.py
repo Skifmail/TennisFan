@@ -128,6 +128,7 @@ def get_unlinked_users_list() -> list[dict[str, Any]]:
                 "is_active": account.is_active,
                 "date_joined": account.date_joined,
                 "last_login": account.last_login,
+                "last_seen_at": account.effective_last_seen_at,
                 "edit_user_url": _safe_reverse("admin:users_user_change", [account.pk]),
                 "create_player_url": _safe_reverse(
                     "admin:users_player_create_from_user", [account.pk]
@@ -428,6 +429,9 @@ def build_player_card_context(player: Player) -> dict[str, Any]:
         "country_name": player.country_display_name,
         "city": player.city or "",
         "calculated_age": calculated_age,
+        "joined_at": player.joined_platform_at,
+        "last_seen_at": user.effective_last_seen_at,
+        "is_online_now": player.is_online_now,
         "skill_label": (
             skill_with_ntrp(player.skill_level) if player.skill_level else "—"
         ),

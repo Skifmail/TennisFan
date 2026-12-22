@@ -39,6 +39,7 @@ class Command(BaseCommand):
             Tournament.objects.filter(
                 start_date=today,
                 bracket_generated=True,
+                is_retroactive=False,
             ).exclude(status="cancelled")
         )
 

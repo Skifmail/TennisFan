@@ -2,8 +2,45 @@
 {% if tour %}<h2 class="section-title mb-3">{{ tour }}</h2>{% endif %}
 {% for item in grids %}
 <section class="pairs-card mb-4" aria-labelledby="stage-{{ item.stage.pk }}">
-    <h2 id="stage-{{ item.stage.pk }}" class="h4">{{ item.stage.name }}</h2>
-    <p class="text-secondary">{{ item.stage.get_kind_display }}</p>
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+        <div>
+            <h2 id="stage-{{ item.stage.pk }}" class="h4 mb-0">{{ item.stage.name }}</h2>
+            <p class="text-secondary mb-0">{{ item.stage.get_kind_display }}</p>
+        </div>
+        {% if can_manage_stages and item.can_delete_stage %}
+        <form method="post" onsubmit="return confirm('Удалить этап «{{ item.stage.name|escapejs }}» и все его несыгранные матчи?');">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="delete_stage">
+            <input type="hidden" name="stage_id" value="{{ item.stage.pk }}">
+            <button type="submit" class="btn btn-sm btn-outline btn-danger-text">Удалить этап</button>
+        </form>
+        {% endif %}
+    </div>
+    {% if can_manage_stages and item.can_add_matches %}
+    <form method="post" class="manage-block-bg mb-3" data-add-stage-match-form>
+        {% csrf_token %}
+        <input type="hidden" name="action" value="add_stage_match">
+        <input type="hidden" name="stage_id" value="{{ item.stage.pk }}">
+        <h3 class="h6 mb-2">Добавить произвольный матч</h3>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <select name="player1_token" class="form-select form-select-sm" style="min-width: 12rem;" required aria-label="Участник 1">
+                <option value="">Участник 1</option>
+                {% for ent in stage_entities %}
+                <option value="{{ ent.token }}">{{ ent.name }}</option>
+                {% endfor %}
+            </select>
+            <span>—</span>
+            <select name="player2_token" class="form-select form-select-sm" style="min-width: 12rem;" required aria-label="Участник 2">
+                <option value="">Участник 2</option>
+                {% for ent in stage_entities %}
+                <option value="{{ ent.token }}">{{ ent.name }}</option>
+                {% endfor %}
+            </select>
+            <input type="text" name="round_name" class="form-control form-control-sm" style="min-width: 12rem;" maxlength="50" placeholder="Название раунда (опционально)">
+            <button type="submit" class="btn btn-sm btn-primary">Добавить матч</button>
+        </div>
+    </form>
+    {% endif %}
     {% if item.ranked %}
     <table class="table"><thead><tr><th>Место в этапе</th><th>Участник</th></tr></thead><tbody>
     {% for place, name in item.ranked %}<tr><td>{{ place }}</td><td>{{ name }}</td></tr>{% endfor %}
@@ -19,7 +56,17 @@
     {% endif %}
     {% for match in item.matches %}
     <article class="bracket-match mb-3" id="stage-match-{{ match.pk }}">
-        <p class="text-secondary">{{ match.round_name }} · <a href="{% url 'match_detail' pk=match.pk %}">Открыть матч</a></p>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <p class="text-secondary mb-1">{{ match.round_name }} · <a href="{% url 'match_detail' pk=match.pk %}">Открыть матч</a></p>
+            {% if can_manage_stages and not stages_closed and match.status != 'completed' and match.status != 'walkover' and not match.next_match_id %}
+            <form method="post" onsubmit="return confirm('Удалить этот несыгранный матч?');">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="delete_stage_match">
+                <input type="hidden" name="match_id" value="{{ match.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline btn-danger-text">Удалить матч</button>
+            </form>
+            {% endif %}
+        </div>
         <p><strong>{{ match.get_player1_display|default:"Ожидает победителя" }}</strong> — <strong>{{ match.get_player2_display|default:"Ожидает победителя" }}</strong></p>
         {% if match.status == 'completed' or match.status == 'walkover' %}
             <p>{{ match.get_status_display }} · {% if match.winner_team %}{{ match.winner_team.get_display_name }}{% else %}{{ match.winner.get_display_name }}{% endif %}
@@ -27,10 +74,12 @@
             {% if match.player1_set2 is not None %} {{ match.player1_set2 }}:{{ match.player2_set2 }}{% endif %}
             {% if match.player1_set3 is not None %} {{ match.player1_set3 }}:{{ match.player2_set3 }}{% endif %}</p>
             {% if not match.player2_id %}<p>Проход без игры.</p>{% endif %}
-            {% if can_manage_stages and not stages_closed and not knockouts_created and item.stage.kind == 'qualifier' %}
-            <details><summary>Исправить результат отбора</summary>
-                {% include 'includes/manage_group_match_result.html' with match=match tournament=tournament %}
-            </details>
+            {% if can_manage_stages and not stages_closed %}
+                {% if not knockouts_created and item.stage.kind == 'qualifier' or tournament.is_retroactive and not match.next_match_id %}
+                <details><summary>Исправить счёт</summary>
+                    {% include 'includes/manage_group_match_result.html' with match=match tournament=tournament %}
+                </details>
+                {% endif %}
             {% endif %}
         {% elif can_manage_stages and not stages_closed and match.player1_id and match.player2_id %}
             {% include 'includes/manage_group_match_result.html' with match=match tournament=tournament %}

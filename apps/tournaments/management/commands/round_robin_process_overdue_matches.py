@@ -28,6 +28,7 @@ class Command(BaseCommand):
         matches = list(
             Match.objects.filter(
                 tournament__format="round_robin",
+                tournament__is_retroactive=False,
                 deadline__lte=now,
                 deadline__isnull=False,
                 status__in=(Match.MatchStatus.SCHEDULED, Match.MatchStatus.IN_PROGRESS),

@@ -105,7 +105,13 @@ def _match(
         round_name=f"{stage.name[:38]} · круг {round_index}",
         is_consolation=stage.kind == ManualTournamentStage.Kind.CONSOLATION,
         deadline=(
-            _ready_deadline(stage.tournament, round_index) if first and second else None
+            None
+            if stage.tournament.is_retroactive
+            else (
+                _ready_deadline(stage.tournament, round_index)
+                if first and second
+                else None
+            )
         ),
     )
     if first:
@@ -262,9 +268,10 @@ def _advance(match: Match) -> None:
     if not was_ready and target.player1_id and target.player2_id:
         from .signals import notify_telegram_match_created
 
-        target.deadline = _ready_deadline(tournament, target.round_index)
-        Match.objects.filter(pk=target.pk).update(deadline=target.deadline)
-        notify_telegram_match_created(Match, target, created=True)
+        if not tournament.is_retroactive:
+            target.deadline = _ready_deadline(tournament, target.round_index)
+            Match.objects.filter(pk=target.pk).update(deadline=target.deadline)
+            notify_telegram_match_created(Match, target, created=True)
 
 
 def result_is_locked(match: Match) -> bool:
@@ -273,12 +280,17 @@ def result_is_locked(match: Match) -> bool:
     if stage is None or match.status not in FINAL_STATUSES:
         return False
     if stage.kind in CUSTOM_KINDS:
+        if stage.tournament.is_retroactive:
+            return bool(
+                match.next_match_id and (match.winner_id or match.winner_team_id)
+            )
         if stage.tournament.manual_stages.filter(order__gt=stage.order).exists():
             return True
         if stage.kind == Kind.PLACES:
             return bool(
                 stage.matches.filter(round_index__gt=match.round_index).exists()
             )
+        return False
     if stage.kind == ManualTournamentStage.Kind.QUALIFIER:
         return bool(
             stage.tournament.manual_stages.exclude(
@@ -442,7 +454,9 @@ def stage_context(tournament: Tournament) -> dict[str, Any]:
         ]
         standings = (
             compute_standings_for_entities(tournament, members, matches)
-            if stage.kind in (Kind.QUALIFIER, Kind.ROUND)
+            if stage.kind in (Kind.QUALIFIER, Kind.ROUND, Kind.CUSTOM_MATCHES)
+            and members
+            and matches
             else []
         )
         places = (
@@ -472,6 +486,7 @@ def stage_context(tournament: Tournament) -> dict[str, Any]:
         "manual_stage_views": stages,
         "custom_stages": bool(stages and stages[0]["stage"].kind in CUSTOM_KINDS),
         "all_stages_done": bool(stages)
+        and tournament.matches.exists()
         and not tournament.matches.exclude(status__in=FINAL_STATUSES).exists(),
         "stage_entities": list(entities.values()),
         "qualifiers_done": qualifiers_complete(tournament),
@@ -483,7 +498,7 @@ def stage_context(tournament: Tournament) -> dict[str, Any]:
 
 
 Kind = ManualTournamentStage.Kind
-CUSTOM_KINDS = (Kind.ROUND, Kind.KNOCKOUT, Kind.PLACES)
+CUSTOM_KINDS = (Kind.ROUND, Kind.KNOCKOUT, Kind.PLACES, Kind.CUSTOM_MATCHES)
 
 
 def _classification(stage: ManualTournamentStage, *, generate: bool) -> dict[str, int]:
@@ -589,7 +604,10 @@ def add_stage(
             "Введите название сетки до 80 символов, уникальное в этом туре."
         )
     entities = _entities(tournament)
-    if (
+    if kind == Kind.CUSTOM_MATCHES:
+        if len(set(tokens)) != len(tokens) or not set(tokens) <= entities.keys():
+            raise ManualPairingError("Выбраны недоступные участники турнира.")
+    elif (
         kind not in CUSTOM_KINDS
         or len(tokens) < 2
         or len(set(tokens)) != len(tokens)
@@ -617,11 +635,149 @@ def add_stage(
         _build_knockout(stage, entities)
     elif kind == Kind.PLACES:
         _classification(stage, generate=True)
+    elif kind == Kind.CUSTOM_MATCHES:
+        # Этап свободных матчей создаётся пустым: организатор сам добавляет
+        # любые пары матчей (в т.ч. неполный круг, матч за 3-е место и т.д.).
+        pass
     else:
         for ri, pairs in enumerate(_circle_schedule([entities[t] for t in tokens]), 1):
             for order, (first, second) in enumerate(pairs, 1):
                 if first and second:
                     _match(stage, ri, order, first, second)
+
+
+@transaction.atomic
+def add_stage_match(
+    tournament: Tournament,
+    stage_id: int,
+    token1: str,
+    token2: str,
+    *,
+    round_name: str = "",
+) -> Match:
+    """Добавить произвольный матч в этап свободных матчей (или этап ретро-турнира).
+
+    Args:
+        tournament: Турнир.
+        stage_id: ID этапа ``ManualTournamentStage``.
+        token1: Токен первого участника/команды (``p:<id>`` или ``t:<id>``).
+        token2: Токен второго участника/команды.
+        round_name: Необязательное название раунда (например, «Матч за 3-е место»).
+
+    Returns:
+        Match: Созданный матч.
+
+    Raises:
+        ManualPairingError: Если этап не найден, участники совпадают или недоступны.
+    """
+    tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+    _ensure_active(tournament)
+    stage = tournament.manual_stages.select_for_update().filter(pk=stage_id).first()
+    if stage is None:
+        raise ManualPairingError("Этап турнира не найден.")
+    if stage.kind != Kind.CUSTOM_MATCHES and not tournament.is_retroactive:
+        raise ManualPairingError(
+            "Добавлять отдельные матчи можно только в этап «Свободные матчи»."
+        )
+    if not token1 or not token2 or token1 == token2:
+        raise ManualPairingError("Выберите двух разных участников для матча.")
+    entities = _entities(tournament)
+    first = entities.get(token1)
+    second = entities.get(token2)
+    if first is None or second is None:
+        raise ManualPairingError("Выбранные участники не найдены в составе турнира.")
+
+    # Дополняем состав этапа, если добавили участника из общего списка турнира.
+    updated_tokens = list(stage.member_tokens)
+    changed_tokens = False
+    for token in (token1, token2):
+        if token not in updated_tokens:
+            updated_tokens.append(token)
+            changed_tokens = True
+    if changed_tokens:
+        stage.member_tokens = updated_tokens
+        stage.save(update_fields=["member_tokens"])
+
+    next_order = (
+        stage.matches.order_by("-round_order")
+        .values_list("round_order", flat=True)
+        .first()
+        or 0
+    ) + 1
+    match = Match(
+        tournament=tournament,
+        manual_stage=stage,
+        round_index=1,
+        round_order=next_order,
+        round_name=(
+            round_name.strip()[:50] or f"{stage.name[:38]} · матч {next_order}"
+        ),
+        is_consolation=stage.kind == ManualTournamentStage.Kind.CONSOLATION,
+        deadline=(
+            None if tournament.is_retroactive else _ready_deadline(tournament, 1)
+        ),
+    )
+    _assign_match_side(match, 1, first, tournament.is_doubles())
+    _assign_match_side(match, 2, second, tournament.is_doubles())
+    match.save()
+    return match
+
+
+@transaction.atomic
+def delete_stage_match(tournament: Tournament, match_id: int) -> None:
+    """Удалить несыгранный матч из ручного этапа.
+
+    Завершённые матчи не удаляются, чтобы не нарушать историю рейтинга FAN.
+
+    Args:
+        tournament: Турнир.
+        match_id: ID матча.
+
+    Raises:
+        ManualPairingError: Если матч не найден или уже завершён.
+    """
+    tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+    _ensure_active(tournament)
+    match = (
+        Match.objects.select_for_update()
+        .filter(tournament=tournament, pk=match_id, manual_stage__isnull=False)
+        .first()
+    )
+    if match is None:
+        raise ManualPairingError("Матч этапа не найден.")
+    if match.status in FINAL_STATUSES:
+        raise ManualPairingError(
+            "Нельзя удалить уже сыгранный матч. При необходимости отредактируйте счёт."
+        )
+    if match.next_match_id is not None:
+        raise ManualPairingError(
+            "Матч связан с деревом сетки и не может быть удалён по отдельности."
+        )
+    match.delete()
+
+
+@transaction.atomic
+def delete_manual_stage(tournament: Tournament, stage_id: int) -> None:
+    """Удалить ручной этап целиком, если в нём нет сыгранных матчей.
+
+    Args:
+        tournament: Турнир.
+        stage_id: ID этапа.
+
+    Raises:
+        ManualPairingError: Если в этапе уже есть завершённые матчи.
+    """
+    tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+    _ensure_active(tournament)
+    stage = tournament.manual_stages.select_for_update().filter(pk=stage_id).first()
+    if stage is None:
+        raise ManualPairingError("Этап не найден.")
+    if stage.matches.filter(status__in=FINAL_STATUSES).exists():
+        raise ManualPairingError(
+            "Нельзя удалить этап, в котором уже есть сыгранные матчи."
+        )
+    stage.matches.all().delete()
+    stage.delete()
 
 
 def _stage_places(stage: ManualTournamentStage) -> dict[str, int]:
@@ -631,7 +787,7 @@ def _stage_places(stage: ManualTournamentStage) -> dict[str, int]:
         return {}
     if stage.kind == Kind.PLACES:
         return _classification(stage, generate=False)
-    if stage.kind == Kind.ROUND:
+    if stage.kind in (Kind.ROUND, Kind.CUSTOM_MATCHES):
         entities = _entities(stage.tournament)
         members: list[Player | TournamentTeam] = []
         for token in stage.member_tokens:

@@ -97,6 +97,7 @@ class ParticipantPaymentStatus:
         phone (str): Телефон участника для ``tel:``-ссылки.
         called_at (datetime | None): Время последнего отмеченного звонка.
         link_resent_at (datetime | None): Время последней повторной отправки ссылки.
+        retroactive_state (str): Код ручного статуса оплаты для ретро-пульта.
     """
 
     user_id: int
@@ -113,6 +114,7 @@ class ParticipantPaymentStatus:
     onsite_payment_id: int | None = None
     team_id: int | None = None
     is_overdue_pending: bool = False
+    retroactive_state: str = "unpaid"
 
 
 def phone_to_tel_href(phone: str) -> str:
@@ -314,6 +316,8 @@ def try_cover_registration_with_fancoin(tournament: Tournament, user: User) -> b
         bool: ``True``, если участие уже было или успешно покрыто FT.
     """
     tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+    if tournament.is_retroactive:
+        return False
     if has_onsite_payment(tournament, user):
         return False
     if _user_already_settled_for_tournament(tournament, user):
@@ -531,12 +535,14 @@ def _collect_tournament_ids_for_fancoin_settlement() -> set[int]:
         get_pending_postpayment_invoices()
         .filter(
             tournament__allow_postpayment=True,
+            tournament__is_retroactive=False,
         )
         .values_list("tournament_id", flat=True)
     )
     tournament_ids |= set(
         Tournament.objects.filter(
             allow_postpayment=True,
+            is_retroactive=False,
             postpayment_window_started_at__isnull=False,
         ).values_list("pk", flat=True)
     )
@@ -544,6 +550,7 @@ def _collect_tournament_ids_for_fancoin_settlement() -> set[int]:
     tournament_ids |= set(
         Tournament.objects.filter(
             allow_postpayment=True,
+            is_retroactive=False,
             bracket_generated=False,
             postpayment_window_started_at__isnull=True,
         ).values_list("pk", flat=True)
@@ -1480,6 +1487,7 @@ def send_1h_reminders() -> int:
         get_pending_postpayment_invoices()
         .select_related("tournament", "user")
         .filter(
+            tournament__is_retroactive=False,
             reminder_1h_sent_at__isnull=True,
             due_at__lte=one_hour_later,
             due_at__gte=now,
@@ -1605,7 +1613,8 @@ def is_postpayment_decision_required(
         и срок оплаты уже истёк (или флаг решения уже выставлен) при наличии неоплативших.
     """
     if (
-        tournament.postpayment_window_started_at is None
+        tournament.is_retroactive
+        or tournament.postpayment_window_started_at is None
         or tournament.bracket_generated
         or tournament.status in (TournamentStatus.CANCELLED, TournamentStatus.COMPLETED)
     ):
@@ -1646,7 +1655,8 @@ def mark_postpayment_decision_required(tournament: Tournament) -> bool:
     original = tournament
     tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
     if (
-        tournament.postpayment_window_started_at is None
+        tournament.is_retroactive
+        or tournament.postpayment_window_started_at is None
         or tournament.bracket_generated
         or tournament.status in (TournamentStatus.CANCELLED, TournamentStatus.COMPLETED)
     ):

@@ -65,6 +65,12 @@
                     <span class="manage-hero__dot" aria-hidden="true"></span>
                     <span>{{ tournament.get_status_display }}</span>
                 </li>
+                {% if tournament.is_retroactive %}
+                <li class="manage-hero__chip" data-retroactive-chip>
+                    <span class="manage-hero__chip-label">Режим</span>
+                    <span>Ретроактивный</span>
+                </li>
+                {% endif %}
                 {% if tournament.start_date %}
                 <li class="manage-hero__chip">
                     <span class="manage-hero__chip-label">Даты</span>
@@ -82,6 +88,49 @@
             </ul>
         </div>
     </header>
+
+        {% if tournament.is_retroactive %}
+        <div class="alert alert-info mb-4" data-retroactive-banner>
+            <div style="font-weight: 700; margin-bottom: 0.35rem;">
+                Ретроактивный режим («полный пульт»)
+            </div>
+            <p class="mb-2">
+                Автоматика, дедлайны, просрочки и списание FT отключены. Все изменения состава, статусов оплаты, этапов и счёта сохраняются тихо — участникам придёт только одно финальное уведомление с итогами после завершения турнира.
+            </p>
+            {% if tournament.status != 'completed' and tournament.status != 'cancelled' %}
+            <div class="d-flex flex-wrap gap-2 mt-2">
+                <a class="btn btn-primary btn-sm" href="{% url 'tournament_manage_stages' slug=tournament.slug %}">Открыть этапы, матчи и завершение</a>
+            </div>
+            {% endif %}
+        </div>
+        {% elif can_enable_retroactive %}
+        <section class="card manage-card mb-4" data-retroactive-restore-card aria-labelledby="retroactive-restore-heading">
+            <div class="card-body">
+                <h2 id="retroactive-restore-heading" class="section-title mb-2">
+                    {% if tournament.status == 'cancelled' %}
+                    Восстановить и внести прошедший турнир
+                    {% elif is_past_unstarted %}
+                    Провести прошедший турнир вручную
+                    {% else %}
+                    Внести турнир в ретроактивном режиме
+                    {% endif %}
+                </h2>
+                <p class="text-secondary mb-3">
+                    Один клик без костылей: тихо открывает полный пульт для любого формата — без проверки будущих дат, без списания FT (возвраты не откатываются) и без спама уведомлениями. Вы сможете вернуть удалённых игроков, проставить фактические оплаты, создать этапы и любые матчи, внести счета и завершить турнир с начислением сезонных очков и рейтинга FAN.
+                </p>
+                <form method="post" action="{% url 'tournament_manage_enable_retroactive' slug=tournament.slug %}" onsubmit="return confirm('Включить ретроактивный режим для турнира? FT не спишутся, промежуточные уведомления отправляться не будут.');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-primary">
+                        {% if tournament.status == 'cancelled' %}
+                        Восстановить в ретроактивный режим
+                        {% else %}
+                        Включить ретроактивный режим
+                        {% endif %}
+                    </button>
+                </form>
+            </div>
+        </section>
+        {% endif %}
 
     {% include "tournaments/includes/organizer_guide.html" %}
     {% include "tournaments/_postpayment_status_banner.html" %}
@@ -142,7 +191,18 @@
                         </td>
                         <td class="payments-cell payments-cell--details">{{ row.details }}</td>
                         <td class="payments-cell payments-cell--actions">
-                            {% if tournament.status != 'cancelled' %}
+                            {% if tournament.is_retroactive and tournament.status != 'completed' and tournament.status != 'cancelled' %}
+                            <form method="post" action="{% url 'tournament_manage_set_retroactive_payment' slug=tournament.slug %}" class="d-flex flex-wrap align-items-center gap-2" data-retroactive-payment-form>
+                                {% csrf_token %}
+                                <input type="hidden" name="user_id" value="{{ row.user_id }}">
+                                <select name="payment_state" class="form-select form-select-sm" aria-label="Статус оплаты: {{ row.display_name }}" style="min-width: 12rem;">
+                                    {% for code, label in retroactive_payment_choices %}
+                                    <option value="{{ code }}" {% if row.retroactive_state == code %}selected{% endif %}>{{ label }}</option>
+                                    {% endfor %}
+                                </select>
+                                <button class="btn btn-sm btn-outline payments-action" type="submit">Сохранить</button>
+                            </form>
+                            {% elif tournament.status != 'cancelled' %}
                                 {% if row.expected_onsite_id %}
                                 <form method="post" action="{% url 'tournament_manage_confirm_onsite_payment' slug=tournament.slug payment_id=row.expected_onsite_id %}">{% csrf_token %}
                                     <button class="btn btn-sm btn-outline payments-action" type="submit">Деньги получены</button>
@@ -256,12 +316,16 @@
         {% if can_manage_manual_pairs or can_generate_groups or can_generate_playoffs or can_finalize %}
         <div class="manage-actions__row">
             {% if can_manage_manual_pairs %}
+            {% if tournament.is_retroactive %}
+            <a class="btn btn-primary" href="{% url 'tournament_manage_stages' slug=tournament.slug %}">Этапы, матчи и завершение</a>
+            {% else %}
             {% if not manual_pairs_have_matches and not manual_stage_mode %}
             <a class="btn btn-primary" href="{% url 'tournament_manage_stages' slug=tournament.slug %}">Добавить этап</a>
             {% endif %}
             <a href="{% url 'tournament_manage_pairs' slug=tournament.slug %}" class="btn btn-primary">
                 {% if manual_pairs_have_matches %}Пары и результаты{% else %}Составить пары{% endif %}
             </a>
+            {% endif %}
             {% endif %}
             {% if can_generate_groups %}
             <form action="{% url 'tournament_manage_generate_groups' slug=tournament.slug %}" method="post">
@@ -355,7 +419,7 @@
                         {{ t.player1 }} <span class="text-secondary">(УС: {{ t.player1.ntrp_level|floatformat:2 }}, Р: {{ t.player1.total_points|floatformat:0 }})</span> <span class="text-secondary">— ожидает партнёра</span>
                         {% endif %}
                     </div>
-                    {% if not tournament.bracket_generated %}
+                    {% if not tournament.bracket_generated or can_edit_roster_retroactive and t.pk not in locked_team_ids %}
                     <div class="manage-list-item-action">
                         <form action="{% url 'tournament_manage_remove_participant' slug=tournament.slug %}" method="post" class="d-inline" onsubmit="return confirm('Удалить команду из турнира?');">
                             {% csrf_token %}
@@ -363,7 +427,7 @@
                             <button type="submit" class="btn btn-sm btn-outline btn-danger-text">Удалить команду</button>
                         </form>
                     </div>
-                    {% elif can_withdraw_participants %}
+                    {% elif can_withdraw_participants and not tournament.is_retroactive %}
                     <div class="manage-list-item-action">
                         {% if t.pk in withdrawn_team_ids %}
                         <span class="badge text-bg-secondary">Снята</span>
@@ -407,7 +471,22 @@
             {% elif teams %}
             <p class="text-secondary small mt-2 mb-0">Чтобы составить пару, нужны заявки с публичной страницы (одиночные или полные команды).</p>
             {% endif %}
-            {% if not tournament.bracket_generated %}
+            {% if not tournament.bracket_generated or can_edit_roster_retroactive %}
+            {% if former_participants %}
+            <div class="mt-4 manage-block-bg" data-former-participants>
+                <h3 class="h6 mb-2">Ранее участвовавшие / удалённые игроки</h3>
+                <p class="text-secondary small mb-2">Игроки со следами регистрации, оплаты или возврата по этому турниру. Возврат в состав выполняется без списания FT и без уведомлений.</p>
+                <div class="d-flex flex-wrap gap-2">
+                    {% for item in former_participants %}
+                    <form action="{% url 'tournament_manage_add_participant' slug=tournament.slug %}" method="post" class="d-inline">
+                        {% csrf_token %}
+                        <input type="hidden" name="player_id" value="{{ item.player.pk }}">
+                        <button type="submit" class="btn btn-sm btn-outline">+ {{ item.display_name }} ({{ item.reason }})</button>
+                    </form>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
             <form action="{% url 'tournament_manage_add_participant' slug=tournament.slug %}" method="post" class="mt-4 manage-block-bg participant-add-form">
                 {% csrf_token %}
                 <h3 class="h6 mb-2">Добавить участника (одиночная заявка)</h3>
@@ -419,7 +498,7 @@
                     </div>
                     <button type="submit" class="btn btn-sm btn-primary">Добавить</button>
                 </div>
-                <p class="text-secondary small mt-2 mb-0">Игрок будет добавлен в турнир как ожидающий партнёра.{% if tournament.entry_fee %} Или предложено оплатить взнос.{% endif %}</p>
+                <p class="text-secondary small mt-2 mb-0">Игрок будет добавлен в турнир как ожидающий партнёра.{% if tournament.entry_fee and not tournament.is_retroactive %} Или предложено оплатить взнос.{% endif %}</p>
             </form>
             {% endif %}
         </div>
@@ -440,7 +519,7 @@
                         <span class="text-secondary"> (УС: {{ p.ntrp_level|floatformat:2 }}, Р: {{ p.total_points|floatformat:0 }})</span>
                         {% if p.pk in withdrawn_player_ids %}<span class="badge text-bg-secondary ms-1">Снят</span>{% endif %}
                     </div>
-                    {% if not tournament.bracket_generated %}
+                    {% if not tournament.bracket_generated or can_edit_roster_retroactive and p.pk not in locked_player_ids %}
                     <div class="manage-list-item-action">
                         <form action="{% url 'tournament_manage_remove_participant' slug=tournament.slug %}" method="post" class="d-inline" onsubmit="return confirm('Удалить участника из турнира?');">
                             {% csrf_token %}
@@ -448,7 +527,7 @@
                             <button type="submit" class="btn btn-sm btn-outline btn-danger-text">Удалить участника</button>
                         </form>
                     </div>
-                    {% elif can_withdraw_participants %}
+                    {% elif can_withdraw_participants and not tournament.is_retroactive %}
                     <div class="manage-list-item-action">
                         {% if p.pk in withdrawn_player_ids %}
                         <span class="badge text-bg-secondary">Снят</span>
@@ -467,7 +546,22 @@
             {% else %}
             <p class="text-secondary mb-0">Нет участников. Регистрация на публичной странице турнира.</p>
             {% endif %}
-            {% if not tournament.bracket_generated %}
+            {% if not tournament.bracket_generated or can_edit_roster_retroactive %}
+            {% if former_participants %}
+            <div class="mt-4 manage-block-bg" data-former-participants>
+                <h3 class="h6 mb-2">Ранее участвовавшие / удалённые игроки</h3>
+                <p class="text-secondary small mb-2">Игроки со следами регистрации, оплаты или возврата по этому турниру. Возврат в состав выполняется без списания FT и без уведомлений.</p>
+                <div class="d-flex flex-wrap gap-2">
+                    {% for item in former_participants %}
+                    <form action="{% url 'tournament_manage_add_participant' slug=tournament.slug %}" method="post" class="d-inline">
+                        {% csrf_token %}
+                        <input type="hidden" name="player_id" value="{{ item.player.pk }}">
+                        <button type="submit" class="btn btn-sm btn-outline">+ {{ item.display_name }} ({{ item.reason }})</button>
+                    </form>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
             <form action="{% url 'tournament_manage_add_participant' slug=tournament.slug %}" method="post" class="mt-4 manage-block-bg participant-add-form">
                 {% csrf_token %}
                 <h3 class="h6 mb-2">Добавить участника вручную</h3>
@@ -479,7 +573,7 @@
                     </div>
                     <button type="submit" class="btn btn-sm btn-primary">Добавить</button>
                 </div>
-                {% if tournament.entry_fee %}<p class="text-secondary small mt-2 mb-0">При отсутствии оплаты взноса будет предложено добавить всё равно или отправить уведомление об оплате.</p>{% endif %}
+                {% if tournament.entry_fee and not tournament.is_retroactive %}<p class="text-secondary small mt-2 mb-0">При отсутствии оплаты взноса будет предложено добавить всё равно или отправить уведомление об оплате.</p>{% endif %}
             </form>
             {% endif %}
         </div>

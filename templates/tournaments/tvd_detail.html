@@ -412,6 +412,8 @@
                 </div>
                 {% endfor %}
             </div>
+            {% elif has_stages %}
+            {% include 'tournaments/_manual_stages.html' %}
             {% else %}
             <div class="card mb-4">
                 <div class="card-body">
@@ -422,8 +424,13 @@
     </div>
 
     <div class="tvd-tab-content" id="bracket" role="tabpanel" style="display: none;">
+            {% if has_stages %}
+            <h2 class="section-title mb-3">Этапы и матчи</h2>
+            {% include 'tournaments/_manual_stages.html' %}
+            {% else %}
             <h2 class="section-title mb-3">Плей-офф</h2>
             {% include 'includes/tvd_bracket.html' with main_rounds=tvd_main_rounds consolation_rounds=tvd_consolation_rounds %}
+            {% endif %}
 
             {% if tvd_rr_1_3_standings %}
             <h3 class="section-title mb-3 mt-4">Круг за 1–3 места</h3>

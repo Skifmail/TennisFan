@@ -48,6 +48,7 @@ class Command(BaseCommand):
 
         candidates = Tournament.objects.filter(
             allow_postpayment=True,
+            is_retroactive=False,
             postpayment_window_started_at__isnull=True,
             bracket_generated=False,
         ).exclude(
@@ -135,6 +136,7 @@ class Command(BaseCommand):
             Tournament.objects.filter(
                 postpayment_window_started_at__isnull=False,
                 bracket_generated=False,
+                is_retroactive=False,
             )
             .exclude(
                 status__in=(TournamentStatus.CANCELLED, TournamentStatus.COMPLETED),

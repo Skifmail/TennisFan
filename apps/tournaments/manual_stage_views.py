@@ -19,9 +19,12 @@ from .manual_stages import (
     CUSTOM_KINDS,
     _stage_places,
     add_stage,
+    add_stage_match,
     combined_places,
     create_qualifiers,
     create_two_knockouts,
+    delete_manual_stage,
+    delete_stage_match,
     finish_combined,
     finish_stages,
     placement_signature,
@@ -64,7 +67,7 @@ def manage_stages(request: HttpRequest, slug: str) -> HttpResponse:
                 kind = request.POST.get("kind", "")
                 round_seeds: dict[int, str] = {}
                 for index, token in enumerate(selected, 1):
-                    if kind == "custom_round":
+                    if kind in ("custom_round", "custom_matches"):
                         round_seeds[index] = token
                         continue
                     seed = request.POST.get(f"position_{token}", "")
@@ -86,7 +89,42 @@ def manage_stages(request: HttpRequest, slug: str) -> HttpResponse:
                     [round_seeds[i] for i in sorted(round_seeds)],
                     tour_name=request.POST.get("tour_name", ""),
                 )
-                messages.success(request, "Этап создан. Матчи доступны участникам.")
+                if kind == "custom_matches":
+                    messages.success(
+                        request,
+                        "Этап свободных матчей создан. Добавьте нужные пары ниже.",
+                    )
+                elif tournament.is_retroactive:
+                    messages.success(
+                        request,
+                        "Этап и матчи созданы без уведомлений (ретроактивный режим).",
+                    )
+                else:
+                    messages.success(request, "Этап создан. Матчи доступны участникам.")
+            elif action == "add_stage_match":
+                stage_id_raw = request.POST.get("stage_id", "")
+                if not stage_id_raw.isascii() or not stage_id_raw.isdigit():
+                    raise ManualPairingError("Не указан этап для добавления матча.")
+                add_stage_match(
+                    tournament,
+                    int(stage_id_raw),
+                    request.POST.get("player1_token", "").strip(),
+                    request.POST.get("player2_token", "").strip(),
+                    round_name=request.POST.get("round_name", ""),
+                )
+                messages.success(request, "Матч добавлен в этап.")
+            elif action == "delete_stage_match":
+                match_id_raw = request.POST.get("match_id", "")
+                if not match_id_raw.isascii() or not match_id_raw.isdigit():
+                    raise ManualPairingError("Не указан матч для удаления.")
+                delete_stage_match(tournament, int(match_id_raw))
+                messages.success(request, "Несыгранный матч удалён.")
+            elif action == "delete_stage":
+                stage_id_raw = request.POST.get("stage_id", "")
+                if not stage_id_raw.isascii() or not stage_id_raw.isdigit():
+                    raise ManualPairingError("Не указан этап для удаления.")
+                delete_manual_stage(tournament, int(stage_id_raw))
+                messages.success(request, "Этап удалён.")
             elif action == "preview_places":
                 places, _ = combined_places(tournament, sources)
                 signature = placement_signature(tournament, places)
@@ -160,6 +198,14 @@ def manage_stages(request: HttpRequest, slug: str) -> HttpResponse:
     for item in context["manual_stage_views"]:
         stage = item["stage"]
         item["place_from"] = sources.get(str(stage.pk), "")
+        item["can_add_matches"] = bool(
+            not context["stages_closed"]
+            and (stage.kind == "custom_matches" or tournament.is_retroactive)
+        )
+        item["can_delete_stage"] = bool(
+            not context["stages_closed"]
+            and not any(match.status in FINAL_STATUSES for match in item["matches"])
+        )
         if stage.kind not in CUSTOM_KINDS:
             continue
         if any(match.status not in FINAL_STATUSES for match in item["matches"]):

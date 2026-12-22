@@ -436,6 +436,7 @@ def notify_overdue_matches_for_formats(formats: list[str]) -> tuple[int, int]:
     matches = list(
         Match.objects.filter(
             tournament__format__in=formats,
+            tournament__is_retroactive=False,
             deadline__lte=now,
             deadline__isnull=False,
             deadline_overdue_notified_at__isnull=True,
@@ -552,7 +553,9 @@ def apply_no_show_walkover(
             old_winner_team_id=old_winner_team_id,
         )
 
-    if notify:
+    if notify and not (
+        match.tournament_id and getattr(match.tournament, "is_retroactive", False)
+    ):
         from .proposal_service import notify_participants_match_result_confirmed
 
         notify_participants_match_result_confirmed(match, walkover=True)

@@ -202,6 +202,8 @@ def notify_telegram_match_created(
     """Сохранить обязательные уведомления в транзакции создания матча, не подавляя отказ."""
     if not created:
         return
+    if instance.tournament_id and getattr(instance.tournament, "is_retroactive", False):
+        return
     if instance.manual_stage_id and not (instance.player1_id and instance.player2_id):
         return
     if not instance.player1_id and not instance.team1_id:

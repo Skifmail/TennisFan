@@ -112,12 +112,16 @@ class PairingState:
 def supports_manual_pairing(tournament: Tournament) -> bool:
     """Проверить, поддерживает ли формат турнира ручные пары.
 
+    В ретроактивном режиме ручной конструктор этапов и пар доступен для всех форматов.
+
     Args:
         tournament: Турнир.
 
     Returns:
         bool: True, если формат поддерживается.
     """
+    if getattr(tournament, "is_retroactive", False):
+        return True
     return getattr(tournament, "format", None) in SUPPORTED_FORMATS
 
 
@@ -694,16 +698,22 @@ def start_manual_tournament(tournament: Tournament) -> tuple[bool, str]:
         update_fields.append("status")
     tournament.save(update_fields=update_fields)
 
-    try:
-        from apps.telegram_bot.notifications import notify_tournament_start
+    if not tournament.is_retroactive:
+        try:
+            from apps.telegram_bot.notifications import notify_tournament_start
 
-        notify_tournament_start(tournament)
-    except Exception:
-        logger.exception(
-            "notify_tournament_start for manual tournament %s", tournament.slug
-        )
+            notify_tournament_start(tournament)
+        except Exception:
+            logger.exception(
+                "notify_tournament_start for manual tournament %s", tournament.slug
+            )
 
     logger.info("Manual tournament started: %s", tournament.slug)
+    if tournament.is_retroactive:
+        return (
+            True,
+            "Турнир переведён в ретроактивный режим. Уведомления участникам не отправлялись.",
+        )
     return (
         True,
         "Турнир запущен. Участники получили уведомление о начале — "

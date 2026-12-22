@@ -35,6 +35,29 @@ _DENSE_FROM = 16
 _SPLIT_FROM = 17
 _GROUP_NAMES = "ABCDEF"
 
+BRACKET_EXPORT_TEMPLATES: tuple[tuple[str, str, str], ...] = (
+    (
+        str(TournamentFormat.SINGLE_ELIMINATION),
+        "Олимпийская сетка",
+        "На выбывание (основная сетка)",
+    ),
+    (
+        str(TournamentFormat.OLYMPIC_CONSOLATION),
+        "Олимпийская с подвалом",
+        "Основная и утешительная сетки",
+    ),
+    (
+        str(TournamentFormat.ROUND_ROBIN),
+        "Круговая (шахматка)",
+        "Таблица «каждый с каждым»",
+    ),
+    (
+        str(TournamentFormat.WEEKEND_DAY),
+        "Группы + плей-офф",
+        "Групповые шахматки и плей-офф",
+    ),
+)
+
 
 @dataclass(frozen=True)
 class BracketSide:
@@ -119,11 +142,18 @@ class BracketLayout:
     footnote: str
 
 
-def build_bracket_layout(tournament: Tournament) -> BracketLayout:
+def build_bracket_layout(
+    tournament: Tournament,
+    *,
+    template_format: str | None = None,
+) -> BracketLayout:
     """Собрать сетку турнира, в том числе пустую до формирования.
 
     Args:
         tournament: Турнир любого поддерживаемого формата.
+        template_format: Необязательный код формата из ``TournamentFormat`` для
+            выгрузки пустого бланка выбранного формата (актуально для ручного
+            формата турнира).
 
     Returns:
         BracketLayout: Колонки, шахматки и подписи для PDF.
@@ -133,6 +163,24 @@ def build_bracket_layout(tournament: Tournament) -> BracketLayout:
     boards: tuple[BracketBoard, ...]
     tables: tuple[ChessTable, ...]
     from apps.tournaments.manual_stages import has_manual_stages
+
+    if template_format:
+        tables, boards, footnote, kind = _template_layout(tournament, template_format)
+        format_label = str(
+            dict(TournamentFormat.choices).get(template_format)
+            or tournament.get_format_display()
+        )
+        return BracketLayout(
+            kind=kind,
+            headline=tournament.name,
+            format_label=format_label,
+            meta=_meta(tournament),
+            generated=False,
+            status_note="Пустой бланк сетки",
+            boards=boards,
+            tables=tables,
+            footnote=footnote,
+        )
 
     if has_manual_stages(tournament):
         tables, boards = _manual_stage_layout(tournament, doubles)
@@ -154,15 +202,58 @@ def build_bracket_layout(tournament: Tournament) -> BracketLayout:
     return BracketLayout(
         kind=kind,
         headline=tournament.name,
-        format_label="Ручной формат"
-        if tournament.uses_manual_pairing()
-        else tournament.get_format_display(),
+        format_label=(
+            "Ручной формат"
+            if tournament.uses_manual_pairing()
+            else tournament.get_format_display()
+        ),
         meta=_meta(tournament),
         generated=generated,
         status_note=_status_note(tournament, generated),
         boards=boards,
         tables=tables,
         footnote=footnote,
+    )
+
+
+def _template_layout(
+    tournament: Tournament,
+    template_format: str,
+) -> tuple[tuple[ChessTable, ...], tuple[BracketBoard, ...], str, str]:
+    """Собрать пустой бланк сетки для выбранного формата турнира."""
+    size = _template_draw_size(tournament)
+    if template_format == TournamentFormat.ROUND_ROBIN:
+        return (_empty_chess("Круговая таблица", size),), (), "", "round_robin"
+    if template_format == TournamentFormat.WEEKEND_DAY:
+        sizes = calculate_group_structure(size) if size >= 4 else [3, 3]
+        tables = tuple(
+            _empty_chess(f"Группа {_GROUP_NAMES[index]}", group_size)
+            for index, group_size in enumerate(sizes)
+            if index < len(_GROUP_NAMES)
+        )
+        playoff_size = max(2, len(tables) * 2)
+        playoff_boards: tuple[BracketBoard, ...] = (
+            BracketBoard(
+                "Плей-офф", _paginate(_empty_elimination_rounds(playoff_size))
+            ),
+        )
+        return tables, playoff_boards, "", "weekend_day"
+    if template_format == TournamentFormat.OLYMPIC_CONSOLATION:
+        main_rounds = _empty_elimination_rounds(size)
+        bracket_size, _ = _bracket_params(size)
+        consolation_size = max(2, bracket_size // 2)
+        consolation_rounds = _empty_elimination_rounds(consolation_size)
+        consolation_boards: tuple[BracketBoard, ...] = (
+            BracketBoard("Основная сетка", _paginate(main_rounds)),
+            BracketBoard("Утешительная сетка (подвал)", _paginate(consolation_rounds)),
+        )
+        return (), consolation_boards, "", "elimination"
+    rounds = _empty_elimination_rounds(size)
+    return (
+        (),
+        (BracketBoard("Основная сетка", _paginate(rounds)),),
+        "",
+        "elimination",
     )
 
 
@@ -282,25 +373,20 @@ def _boards_by_placement(
 
 
 def _empty_elimination_rounds(draw_size: int) -> tuple[BracketRound, ...]:
-    """Пустые колонки размера ближайшей степени двойки, слоты — по посеву.
+    """Пустые колонки размера ближайшей степени двойки без подписей посева.
 
-    Посевы сверх ``draw_size`` при жеребьёвке станут «Свободным кругом»,
-    поэтому их соперник сразу показан во втором круге.
+    Слоты сверх ``draw_size`` помечаются как «Свободный круг», остальные
+    оставляются пустыми для заполнения вручную.
     """
     bracket_size, total_rounds = _bracket_params(draw_size)
     pairs = seed_pairs(bracket_size)
-    advanced: list[str | None] = []
     first_round: list[BracketMatch] = []
-    for top, bottom in pairs:
+    for _top, bottom in pairs:
         if bottom > draw_size:
             second = BracketSide(name="Свободный круг", is_bye=True)
-            advanced.append(f"Посев {top}")
         else:
-            second = _placeholder(f"Посев {bottom}")
-            advanced.append(None)
-        first_round.append(
-            BracketMatch(side1=_placeholder(f"Посев {top}"), side2=second)
-        )
+            second = _placeholder("")
+        first_round.append(BracketMatch(side1=_placeholder(""), side2=second))
     rounds = [
         BracketRound(
             name=elimination_round_name(1, total_rounds),
@@ -311,15 +397,10 @@ def _empty_elimination_rounds(draw_size: int) -> tuple[BracketRound, ...]:
         round_index = offset + 1
         match_count = bracket_size // (2 ** (offset + 1))
         name = elimination_round_name(round_index, total_rounds)
-        matches: list[BracketMatch] = []
-        for order in range(match_count):
-            if offset == 1:
-                side1 = _placeholder(advanced[2 * order] or "—")
-                side2 = _placeholder(advanced[2 * order + 1] or "—")
-            else:
-                side1 = _placeholder("—")
-                side2 = _placeholder("—")
-            matches.append(BracketMatch(side1=side1, side2=side2))
+        matches: list[BracketMatch] = [
+            BracketMatch(side1=_placeholder(""), side2=_placeholder(""))
+            for _ in range(match_count)
+        ]
         rounds.append(BracketRound(name=name, matches=tuple(matches)))
     return tuple(rounds)
 
@@ -566,16 +647,16 @@ def _chess_from_matrix(
 
 
 def _empty_chess(title: str, size: int) -> ChessTable:
-    """Пустая шахматка с номерами позиций."""
+    """Пустая шахматка без служебных подписей позиций."""
     safe = max(size, 2)
     headers = tuple(str(number) for number in range(1, safe + 1))
     rows = tuple(
         ChessRow(
-            name=f"Позиция {index + 1}",
+            name="",
             cells=tuple("—" if index == column else "" for column in range(safe)),
-            wins="—",
-            points="—",
-            place="—",
+            wins="",
+            points="",
+            place="",
         )
         for index in range(safe)
     )
@@ -634,7 +715,7 @@ def _label_part_winners(
     for index, match in enumerate(first.matches):
         sides = []
         for offset, side in enumerate((match.side1, match.side2)):
-            if side.is_placeholder and side.name == "—":
+            if side.is_placeholder and side.name in ("", "—"):
                 label = _part_label(2 * index + offset, parts).lower()
                 side = replace(side, name=f"Победитель: {label}")
             sides.append(side)
@@ -690,6 +771,17 @@ def _planned_draw_size(tournament: Tournament) -> int:
     return max(current, minimum, 2)
 
 
+def _template_draw_size(tournament: Tournament) -> int:
+    """Сколько мест рисовать в пустом бланке: по фактическому составу, если набран."""
+    if tournament.is_doubles():
+        current = int(tournament.teams.filter(player2__isnull=False).count())
+    else:
+        current = int(tournament.participants.filter(is_bye=False).count())
+    if current >= 2:
+        return current
+    return _planned_draw_size(tournament)
+
+
 def _status_note(tournament: Tournament, generated: bool) -> str:
     """Подпись «предварительная» или дата формирования."""
     if not generated:
@@ -721,9 +813,11 @@ def _meta(tournament: Tournament) -> tuple[tuple[str, str], ...]:
     return (
         (
             "Формат",
-            "Ручной формат"
-            if tournament.uses_manual_pairing()
-            else tournament.get_format_display(),
+            (
+                "Ручной формат"
+                if tournament.uses_manual_pairing()
+                else tournament.get_format_display()
+            ),
         ),
         ("Вариант", tournament.get_variant_display()),
         ("Даты", dates),

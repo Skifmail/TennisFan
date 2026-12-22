@@ -170,7 +170,9 @@ h2 {
 .break { break-before: page; }
 table.chess { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 8pt; }
 table.chess th, table.chess td { border: 1px solid #d9cba8; padding: 3px 4px; text-align: center; }
+table.chess tbody td { height: 18px; }
 table.chess th { background: #0b3d2e; color: #f7f4ec; font-weight: 700; }
+table.chess th:first-child, table.chess td.name { min-width: 110px; }
 table.chess td.name { text-align: left; background: #f7f4ec; font-weight: 700; }
 table.chess td.self { background: #efe6d4; color: #8a7a5a; }
 {% endblock %}
@@ -210,13 +212,13 @@ table.chess td.self { background: #efe6d4; color: #8a7a5a; }
     <tbody>
         {% for row in table.rows %}
         <tr>
-            <td class="name">{{ row.name }}</td>
+            <td class="name">{% if row.name %}{{ row.name }}{% else %}&nbsp;{% endif %}</td>
             {% for cell in row.cells %}
-            <td class="{% if cell == '—' %}self{% endif %}">{{ cell }}</td>
+            <td class="{% if cell == '—' %}self{% endif %}">{% if cell %}{{ cell }}{% else %}&nbsp;{% endif %}</td>
             {% endfor %}
-            <td>{{ row.wins }}</td>
-            <td>{{ row.points }}</td>
-            <td>{{ row.place }}</td>
+            <td>{% if row.wins %}{{ row.wins }}{% else %}&nbsp;{% endif %}</td>
+            <td>{% if row.points %}{{ row.points }}{% else %}&nbsp;{% endif %}</td>
+            <td>{% if row.place %}{{ row.place }}{% else %}&nbsp;{% endif %}</td>
         </tr>
         {% endfor %}
     </tbody>
@@ -237,10 +239,10 @@ table.chess td.self { background: #efe6d4; color: #8a7a5a; }
                     <div class="match-card">
                         <div class="sides">
                         <div class="side {% if match.side1.is_winner %}is-winner{% endif %} {% if match.side1.is_placeholder %}is-placeholder{% endif %} {% if match.side1.is_bye %}is-bye{% endif %}">
-                            {{ match.side1.name }}
+                            {% if match.side1.name %}{{ match.side1.name }}{% else %}&nbsp;{% endif %}
                         </div>
                         <div class="side {% if match.side2.is_winner %}is-winner{% endif %} {% if match.side2.is_placeholder %}is-placeholder{% endif %} {% if match.side2.is_bye %}is-bye{% endif %}">
-                            {{ match.side2.name }}
+                            {% if match.side2.name %}{{ match.side2.name }}{% else %}&nbsp;{% endif %}
                         </div>
                         </div>
                         {% if match.score %}<div class="score">{{ match.score }}</div>{% endif %}

@@ -2269,7 +2269,15 @@ def tournament_manage(
         if tournament.is_retroactive
         else {}
     )
+    from apps.tournaments.exports.bracket import BRACKET_EXPORT_TEMPLATES
+    from apps.tournaments.manual_stages import has_manual_stages as _has_manual_stages
+
     context["can_enable_retroactive"] = can_enable_retroactive_mode(tournament)
+    context["show_bracket_export_menu"] = bool(
+        tournament.uses_manual_pairing() or tournament.is_retroactive
+    )
+    context["has_manual_stages_for_export"] = _has_manual_stages(tournament)
+    context["bracket_export_templates"] = BRACKET_EXPORT_TEMPLATES
     context["is_past_unstarted"] = is_past_unstarted_tournament(tournament)
     context["can_edit_roster_retroactive"] = bool(
         tournament.is_retroactive
@@ -6406,15 +6414,21 @@ def tournament_export_regulation(request, slug):
 
 @login_required
 def tournament_export_bracket(request, slug):
-    """Скачать сетку турнира в PDF, в том числе пустую до жеребьёвки."""
+    """Скачать сетку турнира в PDF, в том числе пустой бланк выбранного формата."""
     tournament = _tournament_manage_get_any_tournament(request, slug)
     if tournament is None:
         return HttpResponseForbidden("Нет доступа к управлению этим турниром.")
+    template = (request.GET.get("template") or "").strip().lower()
+    if template and template not in TournamentFormat.values:
+        return HttpResponseBadRequest("Неизвестный формат сетки.")
     from apps.core.context_processors import site_branding
     from apps.tournaments.exports.bracket import build_bracket_layout
     from apps.tournaments.exports.pdf import render_pdf
 
-    layout = build_bracket_layout(tournament)
+    layout = build_bracket_layout(
+        tournament,
+        template_format=template or None,
+    )
     payload = render_pdf(
         "tournaments/exports/bracket_pdf.html",
         {
@@ -6423,7 +6437,10 @@ def tournament_export_bracket(request, slug):
             "platform_name": site_branding(request)["site_brand_copyright"],
         },
     )
-    log.info("Экспорт сетки {}", tournament.slug)
-    return _export_attachment(
-        payload, f"setka-{tournament.slug}.pdf", "application/pdf"
+    filename = (
+        f"setka-{tournament.slug}-{template}.pdf"
+        if template
+        else f"setka-{tournament.slug}.pdf"
     )
+    log.info("Экспорт сетки {} (template={})", tournament.slug, template or "default")
+    return _export_attachment(payload, filename, "application/pdf")

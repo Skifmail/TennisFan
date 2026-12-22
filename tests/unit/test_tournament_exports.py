@@ -300,10 +300,10 @@ class BracketLayoutTestCase(TestCase):
         self.assertEqual(
             names,
             [
-                ("Посев 1", "Свободный круг"),
-                ("Посев 4", "Посев 5"),
-                ("Посев 3", "Свободный круг"),
-                ("Посев 2", "Свободный круг"),
+                ("", "Свободный круг"),
+                ("", ""),
+                ("", "Свободный круг"),
+                ("", "Свободный круг"),
             ],
         )
 
@@ -386,7 +386,7 @@ class BracketLayoutTestCase(TestCase):
         first_round = page.rounds[0].matches
         self.assertEqual(len(first_round), 16)
         self.assertEqual(sum(match.side2.is_bye for match in first_round), 14)
-        self.assertEqual(page.rounds[1].matches[0].side1.name, "Посев 1")
+        self.assertEqual(page.rounds[1].matches[0].side1.name, "")
 
     def test_generated_elimination_uses_match_names(self) -> None:
         tournament = make_tournament(
@@ -430,9 +430,42 @@ class BracketLayoutTestCase(TestCase):
         layout = build_bracket_layout(tournament)
         table = layout.tables[0]
         self.assertEqual(len(table.rows), 4)
+        self.assertEqual(table.rows[0].name, "")
         self.assertEqual(table.rows[0].cells[0], "—")
         self.assertEqual(table.rows[0].cells[1], "")
+        self.assertEqual(table.rows[0].wins, "")
         self.assertEqual(layout.boards, ())
+
+    def test_template_format_supports_all_bracket_types_without_seed_labels(
+        self,
+    ) -> None:
+        """Пустые бланки доступны для всех форматов и не содержат «Посев» / «Позиция»."""
+        tournament = make_tournament(
+            slug="draw-manual-tpl",
+            format=TournamentFormat.SINGLE_ELIMINATION,
+            min_participants=6,
+            bracket_generated=False,
+        )
+        for fmt in TournamentFormat.values:
+            with self.subTest(template_format=fmt):
+                layout = build_bracket_layout(tournament, template_format=fmt)
+                self.assertEqual(layout.status_note, "Пустой бланк сетки")
+                html = render_to_string(
+                    "tournaments/exports/bracket_pdf.html",
+                    {"layout": layout, "logos": ()},
+                )
+                self.assertNotIn("Посев ", html)
+                self.assertNotIn("Позиция ", html)
+                if fmt == TournamentFormat.ROUND_ROBIN:
+                    self.assertEqual(len(layout.tables), 1)
+                    self.assertEqual(layout.boards, ())
+                elif fmt == TournamentFormat.WEEKEND_DAY:
+                    self.assertGreaterEqual(len(layout.tables), 2)
+                    self.assertEqual(len(layout.boards), 1)
+                elif fmt == TournamentFormat.OLYMPIC_CONSOLATION:
+                    self.assertEqual(len(layout.boards), 2)
+                else:
+                    self.assertEqual(len(layout.boards), 1)
 
 
 class TournamentExportViewTestCase(TestCase):
@@ -534,6 +567,42 @@ class TournamentExportViewTestCase(TestCase):
         self.assertContains(response, 'data-export-download="Подготовка регламента"', 2)
         self.assertContains(response, 'data-export-download="Подготовка сетки"', 1)
         self.assertContains(response, "js/export-download.js")
+
+    def test_manual_tournament_shows_bracket_format_picker_and_downloads_templates(
+        self,
+    ) -> None:
+        """В ручном формате в меню «Скачать сетку» доступны все форматы сеток."""
+        from apps.tournaments.models import PairingMode
+
+        manual_t = make_tournament(
+            slug="export-manual",
+            club=self.club,
+            format=TournamentFormat.SINGLE_ELIMINATION,
+            pairing_mode=PairingMode.MANUAL,
+            min_participants=6,
+        )
+        self.client.force_login(self.manager)
+        manage_resp = self.client.get(
+            reverse("tournament_manage", kwargs={"slug": manual_t.slug}),
+            secure=True,
+        )
+        self.assertEqual(manage_resp.status_code, 200)
+        for fmt in TournamentFormat.values:
+            self.assertContains(manage_resp, f"?template={fmt}")
+
+        bracket_url = reverse(
+            "tournament_export_bracket", kwargs={"slug": manual_t.slug}
+        )
+        rr_pdf = self.client.get(f"{bracket_url}?template=round_robin", secure=True)
+        self.assertEqual(rr_pdf.status_code, 200)
+        self.assertEqual(rr_pdf["Content-Type"], "application/pdf")
+        self.assertTrue(rr_pdf.content.startswith(b"%PDF"))
+        self.assertIn(
+            "setka-export-manual-round_robin.pdf", rr_pdf["Content-Disposition"]
+        )
+
+        bad_resp = self.client.get(f"{bracket_url}?template=unknown", secure=True)
+        self.assertEqual(bad_resp.status_code, 400)
 
 
 class _StorageLogo:

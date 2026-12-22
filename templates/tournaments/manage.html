@@ -41,11 +41,36 @@
                     </a>
                 </div>
             </details>
+            {% if show_bracket_export_menu %}
+            <details class="manage-export__menu" data-export-menu>
+                <summary class="manage-export__btn" aria-haspopup="menu">
+                    <svg class="manage-export__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h5v4H3zM3 15h5v4H3zM16 10h5v4h-5zM8 7h3v10H8M11 12h5"/></svg>
+                    <span class="manage-export__label-full">Скачать сетку (PDF)</span>
+                    <span class="manage-export__label-short">Сетка PDF</span>
+                    <svg class="manage-export__chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </summary>
+                <div class="manage-export__panel" role="menu">
+                    {% if has_manual_stages_for_export %}
+                    <a role="menuitem" data-no-page-spinner data-export-download="Подготовка сетки" data-export-filename="setka-{{ tournament.slug }}.pdf" href="{% url 'tournament_export_bracket' slug=tournament.slug %}">
+                        <span class="manage-export__format">Текущая сетка турнира</span>
+                        <span class="manage-export__hint">Собранные этапы и матчи</span>
+                    </a>
+                    {% endif %}
+                    {% for tpl_code, tpl_title, tpl_hint in bracket_export_templates %}
+                    <a role="menuitem" data-no-page-spinner data-export-download="Подготовка сетки" data-export-filename="setka-{{ tournament.slug }}-{{ tpl_code }}.pdf" href="{% url 'tournament_export_bracket' slug=tournament.slug %}?template={{ tpl_code }}">
+                        <span class="manage-export__format">{{ tpl_title }}</span>
+                        <span class="manage-export__hint">{{ tpl_hint }}</span>
+                    </a>
+                    {% endfor %}
+                </div>
+            </details>
+            {% else %}
             <a href="{% url 'tournament_export_bracket' slug=tournament.slug %}" class="manage-export__btn" data-no-page-spinner data-export-download="Подготовка сетки" data-export-filename="setka-{{ tournament.slug }}.pdf">
                 <svg class="manage-export__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h5v4H3zM3 15h5v4H3zM16 10h5v4h-5zM8 7h3v10H8M11 12h5"/></svg>
                 <span class="manage-export__label-full">Скачать сетку (PDF)</span>
                 <span class="manage-export__label-short">Сетка PDF</span>
             </a>
+            {% endif %}
             <span class="btn-manage-tournament-wrap manage-export__public">
                 <a href="{% url 'tournament_detail' slug=tournament.slug %}" class="btn-manage-tournament">Открыть публичную страницу</a>
             </span>

@@ -129,10 +129,12 @@
             row.className = "city-autocomplete__item";
             row.setAttribute("role", "option");
             row.setAttribute("data-index", index);
+            row.setAttribute("data-value", value);
             row.textContent = label;
             row.style.background = "#ffffff";
             row.style.color = "#0f172a";
             row.style.padding = "8px 12px";
+            row.style.cursor = "pointer";
 
             // Используем mousedown, чтобы успеть выбрать до blur/focus смены (особенно в админке)
             function handleSelect(event) {
@@ -255,8 +257,10 @@
             if (e.key === "Enter") {
                 e.preventDefault();
                 if (current >= 0 && items[current]) {
-                    input.value = items[current].textContent;
+                    input.value = items[current].getAttribute("data-value") || items[current].textContent;
                     hideDropdown(dropdown);
+                    var evt = new Event("change", { bubbles: true });
+                    input.dispatchEvent(evt);
                 }
                 return;
             }

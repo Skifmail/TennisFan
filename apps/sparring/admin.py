@@ -20,6 +20,11 @@ from .models import (
 class SparringRequestAdmin(admin.ModelAdmin):
     """Admin for SparringRequest model."""
 
+    class Media:
+        """Подключить автодополнение населённых пунктов на форме заявки."""
+
+        js = ("js/city_autocomplete.js",)
+
     list_display = (
         "player",
         "city",
@@ -171,6 +176,13 @@ class DoublesJoinRequestMemberInline(admin.TabularInline):
 
 @admin.register(DoublesMatchRequest)
 class DoublesMatchRequestAdmin(admin.ModelAdmin):
+    """Админка заявок на парный спарринг 2×2."""
+
+    class Media:
+        """Подключить автодополнение населённых пунктов на форме парной заявки."""
+
+        js = ("js/city_autocomplete.js",)
+
     list_display = ("id", "created_by", "city", "kind", "status", "created_at", "match")
     list_filter = ("kind", "status", "is_friendly", "created_at")
     search_fields = (

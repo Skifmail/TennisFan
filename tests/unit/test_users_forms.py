@@ -189,6 +189,16 @@ class UserRegistrationPhoneTestCase(TestCase):
         self.assertFalse(form.is_valid())
         self.assertIn("phone", form.errors)
 
+    def test_foreign_number_accepted_and_normalized(self) -> None:
+        form = UserRegistrationForm(data=self._data("+33 6 12 34 56 78"))
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["phone"], "+33612345678")
+
+    def test_invalid_foreign_number_rejected(self) -> None:
+        form = UserRegistrationForm(data=self._data("+33 6 12"))
+        self.assertFalse(form.is_valid())
+        self.assertIn("phone", form.errors)
+
 
 class UserRegistrationAgeTestCase(TestCase):
     """Регистрация разрешена с 14 лет."""

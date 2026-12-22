@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from apps.core.contact_utils import normalize_russian_phone
+from apps.core.contact_utils import normalize_phone
 
 if TYPE_CHECKING:
     from apps.sparring.models import SparringContact
@@ -65,7 +65,7 @@ def build_sparring_contacts(player: Player) -> list[SparringContact]:
                 "key": "phone",
                 "label": "Телефон",
                 "value": phone,
-                "url": f"tel:{normalize_russian_phone(phone) or phone}",
+                "url": f"tel:{normalize_phone(phone) or phone}",
                 "external": False,
             }
         )

@@ -18,7 +18,7 @@ from apps.core.contact_utils import (
     format_russian_phone,
     get_max_display_contact,
     normalize_max_contact,
-    normalize_russian_phone,
+    normalize_phone,
 )
 from apps.core.sports import VenueSport, venue_sport_labels
 from apps.users.models import SkillLevel
@@ -653,23 +653,12 @@ class TrainingEnrollment(models.Model):
     @property
     def whatsapp_url(self) -> str | None:
         """Прямая ссылка на чат с клиентом в WhatsApp."""
-        if not self.whatsapp:
-            return None
-        phone = "".join(c for c in self.whatsapp if c.isdigit())
-        if phone.startswith("8") and len(phone) == 11:
-            phone = "7" + phone[1:]
-        elif phone.startswith("7") and len(phone) == 11:
-            pass
-        elif len(phone) == 10:
-            phone = "7" + phone
-        else:
-            return None
-        return f"https://wa.me/{phone}"
+        return build_whatsapp_url(self.whatsapp)
 
     @property
     def phone_url(self) -> str | None:
         """Ссылка tel: для быстрого звонка клиенту с телефона."""
-        normalized = normalize_russian_phone(self.whatsapp)
+        normalized = normalize_phone(self.whatsapp)
         return f"tel:{normalized}" if normalized else None
 
     @property
@@ -871,12 +860,12 @@ class TrainingCRMClient(models.Model):
         return f"{self.full_name} ({self.get_source_display()})"
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        """Нормализовать российские телефоны и контакты перед сохранением."""
+        """Нормализовать телефоны и контакты перед сохранением."""
         if self.phone:
-            norm_phone = normalize_russian_phone(self.phone)
+            norm_phone = normalize_phone(self.phone)
             self.phone = norm_phone if norm_phone else self.phone.strip()
         if self.whatsapp:
-            norm_wa = normalize_russian_phone(self.whatsapp)
+            norm_wa = normalize_phone(self.whatsapp)
             self.whatsapp = norm_wa if norm_wa else self.whatsapp.strip()
         if self.max_contact:
             self.max_contact = normalize_max_contact(self.max_contact)
@@ -895,7 +884,7 @@ class TrainingCRMClient(models.Model):
     @property
     def phone_url(self) -> str | None:
         """Ссылка tel: для звонка в один клик."""
-        normalized = normalize_russian_phone(self.effective_phone)
+        normalized = normalize_phone(self.effective_phone)
         return f"tel:{normalized}" if normalized else None
 
     @property

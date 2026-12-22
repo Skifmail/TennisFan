@@ -12,7 +12,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 from loguru import logger
 
-from apps.core.contact_utils import normalize_russian_phone
+from apps.core.contact_utils import normalize_phone
 from apps.courts.models import Court
 from apps.users.models import Player, User
 
@@ -148,7 +148,7 @@ def _find_matching_crm_client(
         if by_player is not None:
             return cast(TrainingCRMClient, by_player)
 
-    norm_phone = normalize_russian_phone(enrollment.whatsapp)
+    norm_phone = normalize_phone(enrollment.whatsapp)
     if norm_phone:
         tail = "".join(ch for ch in norm_phone if ch.isdigit())[-10:]
         if len(tail) == 10:

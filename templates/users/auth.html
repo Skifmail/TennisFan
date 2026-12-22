@@ -478,6 +478,11 @@
         }
 
         function validatePhone(phone) {
+            // Если intl-tel-input загрузился, проверяем номер по выбранной стране.
+            if (window.TennisFanPhone && phoneField) {
+                var isValid = window.TennisFanPhone.isValid(phoneField);
+                if (isValid !== null) return isValid;
+            }
             var digits = (phone || '').replace(/\D/g, '');
             if (digits.length === 11) {
                 return digits.charAt(0) === '7' || digits.charAt(0) === '8';

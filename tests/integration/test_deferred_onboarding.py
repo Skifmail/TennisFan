@@ -114,6 +114,16 @@ class DeferredOnboardingTests(TestCase):
         with self.assertRaises(StrengthAlreadySet):
             set_initial_strength(self.player.pk, Decimal("4.0"))
 
+    def test_profile_saves_foreign_phone_in_international_format(self) -> None:
+        response = self.client.post(
+            reverse("profile_edit"),
+            self.profile_data(phone="+33 6 12 34 56 78"),
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 302)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.phone, "+33612345678")
+
     def test_profile_can_be_saved_without_level(self) -> None:
         response = self.client.post(
             reverse("profile_edit"), self.profile_data(), secure=True

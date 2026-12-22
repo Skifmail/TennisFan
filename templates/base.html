@@ -62,6 +62,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
+    <link rel="stylesheet" href="{% static 'vendor/intl-tel-input/css/intlTelInput.min.css' %}">
     <link rel="stylesheet" href="{% static 'css/style.min.css' %}">
     {% if web_push_enabled and not notification_center_enabled %}
     <link rel="stylesheet" href="{% static 'css/pages/notification-settings.css' %}">
@@ -173,7 +174,8 @@
     <script defer src="{% static 'js/main.js' %}"></script>
     <script defer src="{% static 'js/sport_switch.js' %}"></script>
     <script defer src="{% static 'js/club_filter_select.js' %}?v=20260407-2"></script>
-    <script defer src="{% static 'js/phone_input.js' %}"></script>
+    <script defer src="{% static 'vendor/intl-tel-input/js/intlTelInputWithUtils.min.js' %}"></script>
+    <script defer src="{% static 'js/phone_input.js' %}?v=20261222-1"></script>
     <script defer src="{% static 'js/cookie_consent.js' %}"></script>
     <script defer src="{% static 'js/analytics_presence.js' %}?v=20261218-1"></script>
     <script defer src="{% static 'js/lightbox.js' %}" data-winner-audio-src="{% static 'audio/winner_fanfare.mp3' %}"></script>

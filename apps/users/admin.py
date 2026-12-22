@@ -590,6 +590,11 @@ class PlayerAdmin(admin.ModelAdmin):
     inlines = (NtrpTestResultInline, PlayerSportProfileInline)
     ordering = ("-created_at",)
 
+    class Media:
+        """Подключить автодополнение населённых пунктов в карточке игрока."""
+
+        js = ("js/city_autocomplete.js",)
+
     list_display = (
         "user_email",
         "user_last_name",

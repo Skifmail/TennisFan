@@ -586,7 +586,7 @@ class CourtApplicationAdmin(admin.ModelAdmin):
     form = CourtApplicationAdminForm
 
     class Media:
-        js = ("js/admin_court_surfaces.js",)
+        js = ("js/city_autocomplete.js", "js/admin_court_surfaces.js")
         css = {"all": ("css/admin_court_surfaces.css",)}
 
     fieldsets = (

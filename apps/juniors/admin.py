@@ -375,6 +375,13 @@ class JuniorSeasonAdmin(admin.ModelAdmin):
 
 @admin.register(JuniorTournament)
 class JuniorTournamentAdmin(admin.ModelAdmin):
+    """Админка детских соревнований."""
+
+    class Media:
+        """Подключить автодополнение населённых пунктов на форме турнира."""
+
+        js = ("js/city_autocomplete.js",)
+
     list_display: tuple[str, ...] = (
         "name",
         "ball",

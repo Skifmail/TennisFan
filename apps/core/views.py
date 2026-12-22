@@ -1630,19 +1630,30 @@ def platform_activity_export(request: HttpRequest) -> HttpResponse:
 @require_safe
 def api_cities(request: Any) -> JsonResponse:
     """
-    API населённых пунктов.
+    API населённых пунктов (РФ и зарубежные страны).
 
     Режимы:
-      1. ``GET /api/cities/?q=<query>`` — автодополнение (города, пгт, сёла, деревни).
+      1. ``GET /api/cities/?q=<query>[&country=<ISO2>]`` — автодополнение
+         (города мира, пгт, сёла, деревни).
       2. ``GET /api/cities/`` — данные пунктов и игроков для интерактивной карты.
     """
+    from apps.core.countries import (
+        get_country_name,
+        normalize_country_code,
+        search_international_cities,
+    )
+
     q = (request.GET.get("q") or "").strip()
     if not q:
         return JsonResponse(_build_cities_map_payload(), safe=False)
     if len(q) < 2:
         return JsonResponse([], safe=False)
 
-    q_cf = q.casefold()
+    country_code = normalize_country_code(request.GET.get("country"), default="")
+    country_label = get_country_name(country_code) if country_code else ""
+    is_foreign_country = bool(country_code and country_code != "RU")
+
+    q_cf = q.replace("ё", "е").casefold()
     seen_keys: set[str] = set()
     suggestions: list[dict[str, str]] = []
 
@@ -1650,7 +1661,7 @@ def api_cities(request: Any) -> JsonResponse:
         label = (payload.get("label") or payload.get("value") or "").strip()
         if not label:
             return
-        key = label.casefold()
+        key = label.replace("ё", "е").casefold()
         if key in seen_keys:
             return
         seen_keys.add(key)
@@ -1660,7 +1671,7 @@ def api_cities(request: Any) -> JsonResponse:
         if raw is None:
             return
         name = str(raw).strip()
-        if not name or q_cf not in name.casefold():
+        if not name or q_cf not in name.replace("ё", "е").casefold():
             return
         add_payload(
             {
@@ -1671,6 +1682,12 @@ def api_cities(request: Any) -> JsonResponse:
                 "region": "",
             }
         )
+
+    intl_hits = search_international_cities(q, country_code=country_code)
+    if is_foreign_country:
+        for item in intl_hits:
+            if item.get("country") == country_code:
+                add_payload(item)
 
     visible = Q(club__isnull=True) | Q(is_open_interclub=True)
     tournament_cities = (
@@ -1683,8 +1700,9 @@ def api_cities(request: Any) -> JsonResponse:
         .values_list("city", flat=True)
         .distinct()[:40]
     )
-    for tournament_city in tournament_cities:
-        add_raw_name(tournament_city)
+    if not is_foreign_country:
+        for tournament_city in tournament_cities:
+            add_raw_name(tournament_city)
 
     ref_cities = filter_field_contains_ci(
         City.objects.all(),
@@ -1692,16 +1710,27 @@ def api_cities(request: Any) -> JsonResponse:
         q,
         annotation="_api_ref_city_l",
     )[:40]
-    for city in ref_cities:
-        add_payload(city.suggestion_payload())
+    if is_foreign_country:
+        for city in ref_cities:
+            if country_label and country_label.casefold() in city.region.casefold():
+                add_payload(city.suggestion_payload())
+    else:
+        for city in ref_cities:
+            add_payload(city.suggestion_payload())
+
+    if not country_code:
+        for item in intl_hits:
+            add_payload(item)
 
     api_key = _get_geocoder_api_key()
     if api_key and len(q) >= YANDEX_SUGGEST_MIN_QUERY and len(suggestions) < 10:
-        yandex_hits = fetch_yandex_localities(
-            q,
-            api_key=api_key,
-            referer=_get_geocoder_referer(),
-        )
+        geocode_kwargs: dict[str, Any] = {
+            "api_key": api_key,
+            "referer": _get_geocoder_referer(),
+        }
+        if country_code:
+            geocode_kwargs["country_code"] = country_code
+        yandex_hits = fetch_yandex_localities(q, **geocode_kwargs)
         for hit in yandex_hits:
             obj, _created = upsert_locality(
                 name=str(hit["name"]),
@@ -1712,13 +1741,28 @@ def api_cities(request: Any) -> JsonResponse:
             )
             add_payload(obj.suggestion_payload())
 
-    suggestions.sort(
-        key=lambda item: (
-            0 if item["label"].casefold().startswith(q_cf) else 1,
-            len(item["label"]),
-            item["label"].casefold(),
-        )
-    )
+    if len(suggestions) < 10:
+        if is_foreign_country:
+            for tournament_city in tournament_cities:
+                add_raw_name(tournament_city)
+            for city in ref_cities:
+                add_payload(city.suggestion_payload())
+        for item in intl_hits:
+            add_payload(item)
+
+    def _priority(item: dict[str, str]) -> tuple[int, int, int, str]:
+        label_norm = item["label"].replace("ё", "е").casefold()
+        country_match = 0
+        if is_foreign_country:
+            matches_selected = item.get("country") == country_code or (
+                bool(country_label)
+                and country_label.casefold() in (item.get("region") or "").casefold()
+            )
+            country_match = 0 if matches_selected else 1
+        prefix_match = 0 if label_norm.startswith(q_cf) else 1
+        return (country_match, prefix_match, len(item["label"]), label_norm)
+
+    suggestions.sort(key=_priority)
     return JsonResponse(suggestions[:10], safe=False)
 
 

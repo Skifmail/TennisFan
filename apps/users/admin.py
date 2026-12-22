@@ -600,6 +600,7 @@ class PlayerAdmin(admin.ModelAdmin):
         "user_last_name",
         "user_first_name",
         "is_verified",
+        "country_display",
         "city",
         "skill_level_with_ntrp",
         "gender",
@@ -611,6 +612,13 @@ class PlayerAdmin(admin.ModelAdmin):
         "is_legend",
         "is_hidden_on_home",
     )
+
+    @admin.display(description="Страна", ordering="country")
+    def country_display(self, obj: Player) -> str:
+        """Вернуть флаг и локализованное название страны игрока."""
+        flag = obj.country_flag_emoji
+        name = obj.country_display_name
+        return f"{flag} {name}".strip() if flag else name
 
     @admin.display(description="Email", ordering="user__email")
     def user_email(self, obj: Player) -> str:
@@ -657,6 +665,7 @@ class PlayerAdmin(admin.ModelAdmin):
         return skill_with_ntrp(obj.skill_level) if obj.skill_level else ""
 
     list_filter = (
+        "country",
         "city",
         "skill_level",
         "gender",
@@ -733,6 +742,7 @@ class PlayerAdmin(admin.ModelAdmin):
                     "birth_date",
                     "gender",
                     "forehand",
+                    "country",
                     "city",
                     "age",
                 )

@@ -37,6 +37,25 @@
     var pendingSubmitBindings = [];
 
     /**
+     * Определить стартовую страну для поля телефона (по data-атрибуту или полю country формы).
+     * @param {HTMLInputElement} input
+     * @returns {string}
+     */
+    function resolveInitialCountry(input) {
+        var attr = (input.getAttribute("data-initial-country") || "").trim().toLowerCase();
+        if (attr) return attr;
+        var form = input.closest("form");
+        if (form) {
+            var countryField = form.querySelector('select[name="country"], input[name="country"]');
+            if (countryField && countryField.value) {
+                var candidate = String(countryField.value).trim().toLowerCase();
+                if (candidate.length === 2) return candidate;
+            }
+        }
+        return "ru";
+    }
+
+    /**
      * Инициализировать одно поле телефона.
      * @param {HTMLInputElement} input
      */
@@ -45,7 +64,7 @@
         if (!window.intlTelInput) return;
 
         var iti = window.intlTelInput(input, {
-            initialCountry: "ru",
+            initialCountry: resolveInitialCountry(input),
             countryNameLocale: "ru",
             separateDialCode: true,
             countrySearch: true,
@@ -111,6 +130,42 @@
         toE164: function (input) {
             var iti = this.getInstance(input);
             return iti ? iti.getNumber() : "";
+        },
+        /**
+         * Переключить выбранную страну у поля телефона по коду ISO 3166-1 alpha-2.
+         * @param {HTMLInputElement|null} input
+         * @param {string} iso2
+         * @returns {boolean}
+         */
+        setCountry: function (input, iso2) {
+            var iti = this.getInstance(input);
+            if (!iti || !iso2) return false;
+            var code = String(iso2).trim().toLowerCase();
+            if (!code) return false;
+            try {
+                if (typeof iti.setSelectedCountry === "function") {
+                    iti.setSelectedCountry(code);
+                    return true;
+                }
+                if (typeof iti.setCountry === "function") {
+                    iti.setCountry(code);
+                    return true;
+                }
+            } catch (_err) {
+                return false;
+            }
+            return false;
+        },
+        /**
+         * Получить текущий двухбуквенный код страны поля телефона.
+         * @param {HTMLInputElement|null} input
+         * @returns {string}
+         */
+        getCountry: function (input) {
+            var iti = this.getInstance(input);
+            if (!iti || typeof iti.getSelectedCountry !== "function") return "";
+            var selected = iti.getSelectedCountry();
+            return selected && selected.iso2 ? String(selected.iso2).toUpperCase() : "";
         }
     };
 

@@ -2,6 +2,41 @@
 
 from __future__ import annotations
 
+import re
+
+import phonenumbers
+
+DEFAULT_PHONE_REGION = "RU"
+_PHONE_ALLOWED_RE = re.compile(r"[+\d\s().\-]+")
+
+
+def normalize_phone(
+    value: str | None,
+    default_region: str = DEFAULT_PHONE_REGION,
+) -> str | None:
+    """Нормализует номер телефона любой страны к формату E.164 (+<код><номер>).
+
+    Args:
+        value: Номер в международном или национальном формате.
+        default_region: Регион ISO 3166-1 alpha-2 для номеров без кода страны.
+
+    Returns:
+        str | None: Номер в формате E.164 либо None, если номер некорректен.
+    """
+    if not value:
+        return None
+    raw = value.strip()
+    if not raw or not _PHONE_ALLOWED_RE.fullmatch(raw):
+        return None
+    region = None if raw.startswith("+") else default_region
+    try:
+        parsed = phonenumbers.parse(raw, region)
+    except phonenumbers.NumberParseException:
+        return None
+    if not phonenumbers.is_valid_number(parsed):
+        return None
+    return str(phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164))
+
 
 def normalize_russian_phone(value: str | None) -> str | None:
     """Нормализует российский номер телефона к формату +7XXXXXXXXXX."""
@@ -34,7 +69,7 @@ def format_russian_phone(value: str | None) -> str | None:
 
 def build_whatsapp_url(value: str | None) -> str | None:
     """Возвращает ссылку wa.me для переданного номера телефона."""
-    phone = normalize_russian_phone(value)
+    phone = normalize_phone(value)
     if not phone:
         return None
     return f"https://wa.me/{phone.lstrip('+')}"

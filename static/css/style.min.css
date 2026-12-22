@@ -3865,6 +3865,80 @@ form.club-filter-dropdown-open {
 
 /* END forms.css */
 
+/* BEGIN intl-phone.css */
+
+/*
+ * Оформление международного поля телефона (intl-tel-input) под тему сайта.
+ */
+
+:root {
+    --iti-hover-color: var(--color-primary-transparent);
+    --iti-border-color: var(--color-border);
+    --iti-country-selector-bg: #001f14;
+    --iti-icon-color: #A6824A;
+}
+
+.iti {
+    display: block;
+    width: 100%;
+}
+
+.iti .iti__selected-country {
+    color: var(--color-text);
+}
+
+.iti .iti__selected-country-primary {
+    padding: 0 0.55rem 0 0.65rem;
+}
+
+.iti .iti__selected-dial-code {
+    margin-left: 0.35rem;
+    font-size: 0.95em;
+    white-space: nowrap;
+}
+
+.iti .iti__arrow {
+    border-right-color: var(--iti-icon-color);
+    border-bottom-color: var(--iti-icon-color);
+}
+
+.iti .iti__country-selector {
+    color: var(--color-text);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+
+.iti .iti__search-input {
+    min-height: 38px;
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-family: inherit;
+    font-size: 0.95rem;
+}
+
+.iti .iti__search-input::placeholder {
+    color: var(--color-text-muted);
+    opacity: 0.7;
+}
+
+.iti .iti__country {
+    color: var(--color-text);
+}
+
+.iti .iti__country.iti__highlight {
+    color: #fff;
+}
+
+.iti .iti__dial-code {
+    color: var(--color-text-secondary);
+}
+
+.iti .iti__no-results {
+    color: var(--color-text-secondary);
+}
+
+/* END intl-phone.css */
+
 /* BEGIN cards.css */
 
 /*
@@ -45282,6 +45356,19 @@ select.club-payments-form__control option {
 .feedback-chat-widget__guest-form .form-control {
     font-size: var(--font-size-sm);
     padding: var(--spacing-xs) var(--spacing-sm);
+}
+
+/* Honeypot-поле и капча в форме гостя */
+.feedback-chat-widget__honeypot {
+    position: absolute;
+    left: -10000px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
+.feedback-chat-widget__captcha {
+    margin-top: var(--spacing-sm);
 }
 
 /* Поле ввода сообщения */

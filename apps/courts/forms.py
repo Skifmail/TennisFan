@@ -9,6 +9,7 @@ from django.core.exceptions import ValidationError
 from django.utils.text import slugify
 
 from apps.content.utils import generate_unique_slug
+from apps.core.contact_utils import normalize_phone
 from apps.core.sports import VenueSport
 
 from .models import (
@@ -141,7 +142,7 @@ class CourtApplicationForm(forms.ModelForm):
             "applicant_phone": forms.TextInput(
                 attrs={
                     "class": "form-control js-phone-input",
-                    "placeholder": "+7",
+                    "placeholder": "Номер телефона",
                     "autocomplete": "tel",
                 }
             ),
@@ -176,14 +177,14 @@ class CourtApplicationForm(forms.ModelForm):
             "phone": forms.TextInput(
                 attrs={
                     "class": "form-control js-phone-input",
-                    "placeholder": "+7",
+                    "placeholder": "Номер телефона",
                     "autocomplete": "tel",
                 }
             ),
             "whatsapp": forms.TextInput(
                 attrs={
                     "class": "form-control js-phone-input",
-                    "placeholder": "+7",
+                    "placeholder": "Номер телефона",
                     "autocomplete": "tel",
                 }
             ),
@@ -251,6 +252,31 @@ class CourtApplicationForm(forms.ModelForm):
     def clean_outdoor_surfaces(self) -> list[str]:
         """Оставить только канонические коды открытых покрытий."""
         return normalize_surface_codes(self.cleaned_data.get("outdoor_surfaces"))
+
+    def _clean_phone_field(self, field_name: str) -> str:
+        """Нормализовать необязательный телефон к формату E.164."""
+        raw = str(self.cleaned_data.get(field_name) or "").strip()
+        if not raw:
+            return ""
+        normalized = normalize_phone(raw)
+        if normalized:
+            return normalized
+        original = str(getattr(self.instance, field_name, "") or "").strip()
+        if getattr(self.instance, "pk", None) and raw == original:
+            return raw
+        raise ValidationError("Введите корректный номер телефона, выбрав страну и код.")
+
+    def clean_applicant_phone(self) -> str:
+        """Телефон заявителя в международном формате."""
+        return self._clean_phone_field("applicant_phone")
+
+    def clean_phone(self) -> str:
+        """Телефон площадки в международном формате."""
+        return self._clean_phone_field("phone")
+
+    def clean_whatsapp(self) -> str:
+        """WhatsApp площадки в международном формате."""
+        return self._clean_phone_field("whatsapp")
 
     def clean(self) -> dict[str, Any]:
         """Проверить согласованность выбранных характеристик корта.

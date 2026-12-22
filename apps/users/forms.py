@@ -14,7 +14,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from apps.core.contact_utils import normalize_max_contact
+from apps.core.contact_utils import normalize_max_contact, normalize_phone
 
 from .age import registration_age_error
 from .models import Player
@@ -85,12 +85,15 @@ class UserRegistrationForm(forms.ModelForm):
         widget=forms.TextInput(
             attrs={
                 "class": "form-control js-phone-input",
-                "placeholder": "+7 999 123-45-67",
+                "placeholder": "Номер телефона",
                 "autocomplete": "tel",
                 "inputmode": "tel",
             }
         ),
-        help_text="10 цифр после кода +7. Например: +7 999 123-45-67.",
+        help_text=(
+            "Выберите страну в списке и укажите номер телефона. "
+            "Например: +7 999 123-45-67."
+        ),
     )
     email = forms.EmailField(
         label="Email *",
@@ -233,17 +236,12 @@ class UserRegistrationForm(forms.ModelForm):
         if not phone_raw:
             raise forms.ValidationError("Укажите телефон.")
 
-        digits = "".join(ch for ch in phone_raw if ch.isdigit())
-        # Допускаем ввод с 8 или 7 или +7, нормализуем к 11 цифрам.
-        if len(digits) == 11 and digits[0] in ("7", "8"):
-            digits = "7" + digits[1:]
-        elif len(digits) == 10:
-            digits = "7" + digits
-        if len(digits) != 11 or not digits.startswith("7"):
+        normalized = normalize_phone(phone_raw)
+        if not normalized:
             raise forms.ValidationError(
-                "Введите номер полностью: код +7 и 10 цифр. Например: +7 999 123-45-67."
+                "Введите корректный номер телефона: выберите страну и укажите "
+                "номер полностью. Например: +7 999 123-45-67."
             )
-        normalized = f"+{digits}"
 
         if User.objects.filter(phone=normalized).exists():
             raise forms.ValidationError(
@@ -365,10 +363,11 @@ class PlayerProfileForm(forms.ModelForm):
         widget=forms.TextInput(
             attrs={
                 "class": "form-control js-phone-input",
-                "placeholder": "+7",
+                "placeholder": "Номер телефона",
                 "autocomplete": "tel",
             }
         ),
+        help_text="Выберите страну и укажите номер телефона.",
     )
 
     class Meta:
@@ -480,6 +479,22 @@ class PlayerProfileForm(forms.ModelForm):
         if self.data.get("avatar-clear"):
             return False
         return self.cleaned_data.get("avatar")
+
+    def clean_phone(self) -> str:
+        """Нормализовать телефон любого государства к формату E.164."""
+        raw = (self.cleaned_data.get("phone") or "").strip()
+        if not raw:
+            return ""
+        normalized = normalize_phone(raw)
+        if normalized:
+            return normalized
+        original = str(getattr(self.user, "phone", "") or "").strip()
+        if raw == original:
+            return raw
+        raise forms.ValidationError(
+            "Введите корректный номер телефона: выберите страну и укажите "
+            "номер полностью."
+        )
 
     def clean_max_contact(self) -> str:
         """Нормализует контакт MAX как ссылку или номер телефона."""

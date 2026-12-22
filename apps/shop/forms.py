@@ -5,6 +5,8 @@ Shop forms.
 from django import forms
 from django.core.exceptions import ValidationError
 
+from apps.core.contact_utils import normalize_phone
+
 from .models import PurchaseRequest
 
 
@@ -32,7 +34,7 @@ class PurchaseRequestForm(forms.ModelForm):
             "contact_phone": forms.TextInput(
                 attrs={
                     "class": "form-control js-phone-input",
-                    "placeholder": "+7",
+                    "placeholder": "Номер телефона",
                     "autocomplete": "tel",
                 }
             ),
@@ -50,6 +52,16 @@ class PurchaseRequestForm(forms.ModelForm):
             "contact_phone": "Номер для связи",
             "comment": "Комментарий",
         }
+
+    def clean_contact_phone(self) -> str:
+        """Нормализовать телефон для связи к международному формату E.164."""
+        raw = str(self.cleaned_data.get("contact_phone") or "").strip()
+        normalized = normalize_phone(raw)
+        if not normalized:
+            raise ValidationError(
+                "Введите корректный номер телефона, выбрав страну и код."
+            )
+        return normalized
 
     def clean_agree_legal(self) -> bool:
         """Проверка обязательного согласия на обработку персональных данных."""

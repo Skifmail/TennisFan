@@ -23,7 +23,7 @@ from django.views.decorators.http import (
 from loguru import logger as loguru_logger
 
 from apps.content.utils import generate_unique_slug
-from apps.core.contact_utils import normalize_russian_phone
+from apps.core.contact_utils import normalize_phone
 from apps.core.decorators import login_required_with_message
 from apps.core.geo import GeoRegion
 from apps.core.metrika import (
@@ -729,7 +729,7 @@ def enrollment_detail(request: HttpRequest, pk: int) -> HttpResponse:
         assigned_coach__user_id=request.user.pk,
         assigned_at__isnull=False,
     )
-    phone = normalize_russian_phone(enrollment.whatsapp)
+    phone = normalize_phone(enrollment.whatsapp)
     response = render(
         request,
         "training/enrollment_detail.html",

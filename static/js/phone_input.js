@@ -1,105 +1,130 @@
 /**
- * Поля телефона с фиксированным префиксом +7.
- * Класс .js-phone-input: префикс +7 не удаляется, ввод только цифр после него.
+ * Поля телефона с выбором страны и международным форматом номера.
  *
- * Внутри хранится «национальная» часть номера — 10 цифр без кода страны.
- * Если пользователь вставляет номер с кодом 7 или 8, код отбрасывается,
- * поэтому номер не превращается молча в +7899…
+ * Класс .js-phone-input инициализирует intl-tel-input: выпадающий список
+ * стран с флагом, названием и кодом "+...", маску и проверку номера.
+ * Перед отправкой формы значение поля заменяется на E.164 (+<код><номер>),
+ * чтобы сервер однозначно понимал выбранную страну.
  */
 (function () {
-    var PREFIX = '+7';
-    var NATIONAL_LENGTH = 10;
+    "use strict";
 
-    function digitsOf(value) {
-        return (value || '').replace(/\D/g, '');
-    }
+    var UI_TRANSLATIONS = {
+        selectedCountryAriaLabel:
+            "Изменить страну для номера телефона, выбрана ${countryName} (${dialCode})",
+        noCountrySelected: "Выберите страну для номера телефона",
+        countryListAriaLabel: "Список стран",
+        searchPlaceholder: "Поиск по стране или коду",
+        clearSearchAriaLabel: "Очистить поиск",
+        closeCountrySelectorAriaLabel: "Закрыть",
+        searchEmptyState: "Стран не найдено",
+        searchSummaryAria: function (count) {
+            if (count === 0) return "Стран не найдено";
+            var mod10 = count % 10;
+            var mod100 = count % 100;
+            if (mod10 === 1 && mod100 !== 11) {
+                return "Найдена " + count + " страна";
+            }
+            var isFew = mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14);
+            if (isFew) {
+                return "Найдено " + count + " страны";
+            }
+            return "Найдено " + count + " стран";
+        }
+    };
+
+    var instances = new WeakMap();
+    var pendingSubmitBindings = [];
 
     /**
-     * Выделить 10 цифр номера без кода страны.
-     * @param {string} raw значение поля или вставленный текст
-     * @returns {string}
+     * Инициализировать одно поле телефона.
+     * @param {HTMLInputElement} input
      */
-    function nationalDigits(raw) {
-        var value = (raw || '').trim();
-        var digits = digitsOf(value);
-        if (!digits) return '';
-
-        // Первая 7 — код страны из самого префикса.
-        if (value.indexOf(PREFIX) === 0) {
-            digits = digits.slice(1);
-        }
-        // Вставили полный номер: 8XXXXXXXXXX или 7XXXXXXXXXX.
-        if (digits.length >= 11 && (digits.charAt(0) === '7' || digits.charAt(0) === '8')) {
-            digits = digits.slice(1);
-        }
-        // Одинокая 8 после префикса — это забытый код страны, а не номер.
-        if (digits === '8') {
-            return '';
-        }
-        if (digits.length > NATIONAL_LENGTH) {
-            digits = digits.slice(-NATIONAL_LENGTH);
-        }
-        return digits;
-    }
-
-    /**
-     * Отформатировать национальные цифры как +7 999 123 45 67.
-     * @param {string} national
-     * @returns {string}
-     */
-    function formatPhone(national) {
-        var n = (national || '').slice(0, NATIONAL_LENGTH);
-        if (!n) return PREFIX + ' ';
-        var groups = [];
-        if (n.length > 0) groups.push(n.slice(0, 3));
-        if (n.length > 3) groups.push(n.slice(3, 6));
-        if (n.length > 6) groups.push(n.slice(6, 8));
-        if (n.length > 8) groups.push(n.slice(8, 10));
-        return PREFIX + ' ' + groups.join(' ');
-    }
-
     function applyToInput(input) {
-        if (!input || input.type === 'hidden') return;
+        if (!input || input.type === "hidden") return;
+        if (!window.intlTelInput) return;
 
-        function render(national) {
-            var formatted = formatPhone(national);
-            if (input.value !== formatted) {
-                input.value = formatted;
-            }
-        }
-
-        (function init() {
-            render(nationalDigits(input.value));
-        })();
-
-        input.addEventListener('focus', function () {
-            // Не стираем вставленный номер без префикса — просто приводим к маске.
-            render(nationalDigits(this.value));
-            this.setSelectionRange(this.value.length, this.value.length);
+        var iti = window.intlTelInput(input, {
+            initialCountry: "ru",
+            countryNameLocale: "ru",
+            separateDialCode: true,
+            countrySearch: true,
+            countrySelectorMode: "AUTO",
+            placeholderNumberPolicy: "AGGRESSIVE",
+            uiTranslations: UI_TRANSLATIONS
         });
-
-        input.addEventListener('keydown', function (e) {
-            var selStart = this.selectionStart;
-            var selEnd = this.selectionEnd;
-            if (e.key === 'Backspace' && selStart <= PREFIX.length && selEnd <= PREFIX.length) {
-                e.preventDefault();
-            }
-            if (e.key === 'Delete' && selStart < PREFIX.length && selEnd <= PREFIX.length) {
-                e.preventDefault();
-            }
-        });
-
-        input.addEventListener('input', function () {
-            render(nationalDigits(this.value));
-            this.setSelectionRange(this.value.length, this.value.length);
-        });
-
-        input.addEventListener('blur', function () {
-            render(nationalDigits(this.value));
-        });
+        instances.set(input, iti);
+        pendingSubmitBindings.push({ input: input, iti: iti });
     }
 
-    document.addEventListener('DOMContentLoaded', function () {
-        document.querySelectorAll('.js-phone-input').forEach(applyToInput);
-    });
+    /**
+     * Подписать формы на подстановку E.164 перед отправкой.
+     */
+    function bindSubmitHandlers() {
+        pendingSubmitBindings.forEach(function (entry) {
+            var input = entry.input;
+            var iti = entry.iti;
+            var form = input.closest("form");
+            if (!form) return;
+            form.addEventListener("submit", function (event) {
+                // Если другой обработчик отменил отправку (например, шаг формы),
+                // не подменяем видимый номер на E.164.
+                if (event.defaultPrevented) return;
+                var number = iti.getNumber();
+                if (number) {
+                    input.value = number;
+                }
+            });
+        });
+        pendingSubmitBindings = [];
+    }
+
+    function initPhoneInputs() {
+        document.querySelectorAll(".js-phone-input").forEach(applyToInput);
+    }
+
+    /**
+     * Публичный помощник для валидации на страницах с формой регистрации.
+     */
+    window.TennisFanPhone = {
+        /**
+         * @param {HTMLInputElement|null} input
+         * @returns {object|null}
+         */
+        getInstance: function (input) {
+            return input ? instances.get(input) || null : null;
+        },
+        /**
+         * Проверить номер с учётом выбранной страны.
+         * @param {HTMLInputElement|null} input
+         * @returns {boolean|null} null, если библиотека недоступна.
+         */
+        isValid: function (input) {
+            var iti = this.getInstance(input);
+            return iti ? iti.isValidNumber() === true : null;
+        },
+        /**
+         * Вернуть номер в формате E.164.
+         * @param {HTMLInputElement|null} input
+         * @returns {string}
+         */
+        toE164: function (input) {
+            var iti = this.getInstance(input);
+            return iti ? iti.getNumber() : "";
+        }
+    };
+
+    // Скрипт подключён с defer: DOM уже разобран, инициализируем поля сразу,
+    // чтобы обработчики ввода intl-tel-input сработали раньше обработчиков
+    // страницы. Привязку submit откладываем до DOMContentLoaded, чтобы она
+    // шла после обработчиков самой формы.
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", function () {
+            initPhoneInputs();
+            bindSubmitHandlers();
+        });
+    } else {
+        initPhoneInputs();
+        document.addEventListener("DOMContentLoaded", bindSubmitHandlers);
+    }
 })();

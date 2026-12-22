@@ -7,7 +7,11 @@ from typing import Any
 
 from django import forms
 
-from apps.core.contact_utils import normalize_max_contact, normalize_russian_phone
+from apps.core.contact_utils import (
+    normalize_max_contact,
+    normalize_phone,
+    normalize_russian_phone,
+)
 from apps.core.sports import (
     Sport,
     sport_codes_from_venue,
@@ -30,6 +34,40 @@ from .widgets import (
     SportCheckboxSelectMultiple,
     TypePricesWidget,
 )
+
+
+class InternationalPhoneCleanMixin:
+    """Нормализует необязательные телефонные поля к международному E.164."""
+
+    cleaned_data: dict[str, Any]
+    instance: Any
+
+    def _clean_international_phone(self, field_name: str) -> str:
+        """Проверить и нормализовать телефон из указанного поля формы.
+
+        Args:
+            field_name: Имя поля формы.
+
+        Returns:
+            str: Номер в формате E.164 или пустая строка.
+
+        Raises:
+            forms.ValidationError: Если номер не удалось распознать.
+        """
+        raw = str(self.cleaned_data.get(field_name) or "").strip()
+        if not raw:
+            return ""
+        normalized = normalize_phone(raw)
+        if normalized:
+            return normalized
+        # Уже сохранённый неверный номер разрешаем оставить как есть, чтобы
+        # можно было отредактировать остальные поля.
+        original = str(getattr(self.instance, field_name, "") or "").strip()
+        if getattr(self.instance, "pk", None) and raw == original:
+            return raw
+        raise forms.ValidationError(
+            "Введите корректный номер телефона, выбрав страну и код."
+        )
 
 
 class TrainingEnrollmentForm(forms.ModelForm):
@@ -215,7 +253,9 @@ class VenueSportCheckboxesMixin:
         obj.sport = self.cleaned_data["sports"]
 
 
-class CoachApplicationForm(VenueSportCheckboxesMixin, forms.ModelForm):
+class CoachApplicationForm(
+    InternationalPhoneCleanMixin, VenueSportCheckboxesMixin, forms.ModelForm
+):
     """Форма заявки «Стать тренером». Поля как у тренера в админке."""
 
     class Meta:
@@ -245,7 +285,7 @@ class CoachApplicationForm(VenueSportCheckboxesMixin, forms.ModelForm):
             "applicant_phone": forms.TextInput(
                 attrs={
                     "class": "form-control js-phone-input",
-                    "placeholder": "+7",
+                    "placeholder": "Номер телефона",
                     "autocomplete": "tel",
                 }
             ),
@@ -274,7 +314,7 @@ class CoachApplicationForm(VenueSportCheckboxesMixin, forms.ModelForm):
             "phone": forms.TextInput(
                 attrs={
                     "class": "form-control js-phone-input",
-                    "placeholder": "+7",
+                    "placeholder": "Номер телефона",
                     "autocomplete": "tel",
                 }
             ),
@@ -284,7 +324,7 @@ class CoachApplicationForm(VenueSportCheckboxesMixin, forms.ModelForm):
             "whatsapp": forms.TextInput(
                 attrs={
                     "class": "form-control js-phone-input",
-                    "placeholder": "+7",
+                    "placeholder": "Номер телефона",
                     "autocomplete": "tel",
                 }
             ),
@@ -310,6 +350,18 @@ class CoachApplicationForm(VenueSportCheckboxesMixin, forms.ModelForm):
         self.fields["whatsapp"].required = False
         self.fields["max_contact"].required = False
         self._add_sports_field()
+
+    def clean_applicant_phone(self) -> str:
+        """Телефон заявителя в международном формате."""
+        return self._clean_international_phone("applicant_phone")
+
+    def clean_phone(self) -> str:
+        """Телефон тренера в международном формате."""
+        return self._clean_international_phone("phone")
+
+    def clean_whatsapp(self) -> str:
+        """WhatsApp тренера в международном формате."""
+        return self._clean_international_phone("whatsapp")
 
     def clean_max_contact(self) -> str:
         """Нормализует контакт MAX как ссылку или номер телефона."""
@@ -558,7 +610,9 @@ class AdminTrainingForm(VenueSportCheckboxesMixin, forms.ModelForm):
         return training
 
 
-class CoachProfileForm(VenueSportCheckboxesMixin, forms.ModelForm):
+class CoachProfileForm(
+    InternationalPhoneCleanMixin, VenueSportCheckboxesMixin, forms.ModelForm
+):
     """Форма редактирования тренером собственного профиля на сайте."""
 
     class Meta:
@@ -601,7 +655,7 @@ class CoachProfileForm(VenueSportCheckboxesMixin, forms.ModelForm):
             "phone": forms.TextInput(
                 attrs={
                     "class": "form-control js-phone-input",
-                    "placeholder": "+7",
+                    "placeholder": "Номер телефона",
                     "autocomplete": "tel",
                 }
             ),
@@ -611,7 +665,7 @@ class CoachProfileForm(VenueSportCheckboxesMixin, forms.ModelForm):
             "whatsapp": forms.TextInput(
                 attrs={
                     "class": "form-control js-phone-input",
-                    "placeholder": "+7",
+                    "placeholder": "Номер телефона",
                     "autocomplete": "tel",
                 }
             ),
@@ -643,6 +697,14 @@ class CoachProfileForm(VenueSportCheckboxesMixin, forms.ModelForm):
         if not city:
             raise forms.ValidationError("Укажите населённый пункт.")
         return city
+
+    def clean_phone(self) -> str:
+        """Телефон тренера в международном формате."""
+        return self._clean_international_phone("phone")
+
+    def clean_whatsapp(self) -> str:
+        """WhatsApp тренера в международном формате."""
+        return self._clean_international_phone("whatsapp")
 
     def clean_max_contact(self) -> str:
         """Нормализует контакт MAX как ссылку или номер телефона."""

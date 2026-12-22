@@ -9,6 +9,7 @@ from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
+from apps.core.contact_utils import build_whatsapp_url
 from apps.core.geo import GeoRegion
 from apps.core.sports import VenueSport
 from config.validators import CompressImageFieldsMixin, validate_image_max_2mb
@@ -205,18 +206,8 @@ class Court(CompressImageFieldsMixin, models.Model):
 
     @property
     def whatsapp_url(self) -> str | None:
-        if not self.whatsapp:
-            return None
-        phone = "".join(c for c in self.whatsapp if c.isdigit())
-        if phone.startswith("8") and len(phone) == 11:
-            phone = "7" + phone[1:]
-        elif phone.startswith("7") and len(phone) == 11:
-            pass
-        elif len(phone) == 10:
-            phone = "7" + phone
-        else:
-            return None
-        return f"https://wa.me/{phone}"
+        """Ссылка на чат WhatsApp площадки в международном формате."""
+        return build_whatsapp_url(self.whatsapp)
 
 
 class CourtPhoto(CompressImageFieldsMixin, models.Model):

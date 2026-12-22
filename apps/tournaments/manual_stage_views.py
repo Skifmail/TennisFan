@@ -97,7 +97,7 @@ def manage_stages(request: HttpRequest, slug: str) -> HttpResponse:
                 elif tournament.is_retroactive:
                     messages.success(
                         request,
-                        "Этап и матчи созданы без уведомлений (ретроактивный режим).",
+                        "Этап и матчи созданы без отправки уведомлений.",
                     )
                 else:
                     messages.success(request, "Этап создан. Матчи доступны участникам.")

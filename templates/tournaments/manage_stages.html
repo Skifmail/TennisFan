@@ -9,7 +9,7 @@
         <a href="{% url 'tournament_detail' slug=tournament.slug %}">Публичная страница</a>
     </nav>
     <header class="pairs-hero"><div>
-        <p class="pairs-hero__eyebrow">{% if tournament.is_retroactive %}Ретроактивный режим{% else %}Ручное управление{% endif %}</p>
+        <p class="pairs-hero__eyebrow">{% if tournament.is_retroactive %}Ручной ввод турнира{% else %}Ручное управление{% endif %}</p>
         <h1 class="pairs-hero__title">Этапы турнира</h1>
         <p>{{ tournament.name }}</p>
         {% if tournament.is_retroactive %}

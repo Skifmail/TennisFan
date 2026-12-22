@@ -3015,8 +3015,8 @@ def tournament_manage_enable_retroactive(
     else:
         messages.success(
             request,
-            "Ретроактивный режим включён без списания FT и без промежуточных уведомлений. "
-            "Добавьте недостающих участников, проставьте оплаты и создайте этапы и матчи.",
+            "Режим ручного ввода включён (без списания FT и промежуточных уведомлений). "
+            "Можно редактировать состав, оплаты, этапы и результаты.",
         )
     return redirect("tournament_manage", slug=slug)
 
@@ -4153,7 +4153,7 @@ def tournament_manage_match_result(
     if tournament.is_retroactive:
         messages.success(
             request,
-            "Результат сохранён без промежуточных уведомлений (ретроактивный режим).",
+            "Результат сохранён без отправки промежуточных уведомлений.",
         )
     else:
         notify_participants_match_result_confirmed(match, walkover=is_walkover)

@@ -163,7 +163,7 @@ class RetroactiveTournamentWorkflowTests(TestCase):
         manage_url = reverse("tournament_manage", args=[tournament.slug])
         resp = self.client.get(manage_url)
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "Восстановить в ретроактивный режим")
+        self.assertContains(resp, "Восстановить для ручного ввода")
 
         # 2. Включаем ретроактивный режим (одним кликом, без дат в будущем, без списания FT).
         with (

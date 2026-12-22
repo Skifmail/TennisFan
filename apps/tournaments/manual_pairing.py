@@ -712,7 +712,7 @@ def start_manual_tournament(tournament: Tournament) -> tuple[bool, str]:
     if tournament.is_retroactive:
         return (
             True,
-            "Турнир переведён в ретроактивный режим. Уведомления участникам не отправлялись.",
+            "Турнир переведён в режим ручного ввода. Уведомления участникам не отправлялись.",
         )
     return (
         True,

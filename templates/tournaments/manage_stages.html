@@ -9,10 +9,14 @@
         <a href="{% url 'tournament_detail' slug=tournament.slug %}">Публичная страница</a>
     </nav>
     <header class="pairs-hero"><div>
-        <p class="pairs-hero__eyebrow">Ручное управление</p>
+        <p class="pairs-hero__eyebrow">{% if tournament.is_retroactive %}Ретроактивный режим{% else %}Ручное управление{% endif %}</p>
         <h1 class="pairs-hero__title">Этапы турнира</h1>
         <p>{{ tournament.name }}</p>
+        {% if tournament.is_retroactive %}
+        <p>Собирайте любые этапы (круговые, олимпийские или свободные матчи), вносите счета без уведомлений и публикуйте итоги с начислением рейтинга и сезонных очков.</p>
+        {% else %}
         <p>Начните с отбора, основного тура или сразу с финала. В одном туре можно провести несколько сеток.</p>
+        {% endif %}
     </div></header>
     {% if stage_error %}<div class="alert alert-error" role="alert">{{ stage_error }}</div>{% endif %}
     {% if can_create_stages or custom_stages and not stages_closed %}

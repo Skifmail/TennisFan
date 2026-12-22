@@ -62,6 +62,7 @@ def matches_with_deadline_in_days(days_left: int) -> QuerySet[Match]:
             status=Match.MatchStatus.SCHEDULED,
         )
         .exclude(match_type=Match.MatchType.SPARRING)
+        .exclude(tournament__is_retroactive=True)
         .select_related("tournament", "player1", "player2", "team1", "team2")
     )
 

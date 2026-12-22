@@ -27,6 +27,7 @@ class Command(BaseCommand):
             Tournament.objects.filter(
                 format="single_elimination",
                 bracket_generated=False,
+                is_retroactive=False,
                 registration_deadline__lte=now,
                 registration_deadline__isnull=False,
             )

@@ -239,6 +239,7 @@ def check_and_generate_past_deadline_brackets() -> int:
         Tournament.objects.filter(
             format__in=TournamentFormat.values,
             bracket_generated=False,
+            is_retroactive=False,
             registration_deadline__lte=now,
             registration_deadline__isnull=False,
             start_after_fill=False,

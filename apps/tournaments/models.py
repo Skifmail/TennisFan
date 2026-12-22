@@ -338,6 +338,15 @@ class Tournament(CompressImageFieldsMixin, models.Model):
             "для ручного решения (принять на корте, исключить, запустить или отменить)."
         ),
     )
+    is_retroactive = models.BooleanField(
+        "Ретроактивное проведение (прошедший турнир)",
+        default=False,
+        help_text=(
+            "Включается для прошедших или ранее отменённых турниров, проведённых "
+            "вживую: отключает cron-автоматику, напоминания, просрочки и списание FT; "
+            "уведомления уходят только по итогам после завершения турнира."
+        ),
+    )
 
     gender = models.CharField(
         "Категория по полу",
@@ -1115,9 +1124,11 @@ class Tournament(CompressImageFieldsMixin, models.Model):
                 sync_postpayment_invoices_deadline(self)
 
         # Отменён → снова активный: сбросить «фантомные» покрытия FT и списать заново.
+        # В ретроактивном режиме FT не списываются и возвраты не откатываются.
         if (
             old_status == TournamentStatus.CANCELLED
             and self.status != TournamentStatus.CANCELLED
+            and not self.is_retroactive
             and (fields is None or "status" in fields)
         ):
             from .cancel import restore_tournament_after_cancellation
@@ -2732,6 +2743,7 @@ class ManualTournamentStage(models.Model):
         ROUND = "custom_round", "Круговой"
         KNOCKOUT = "custom_knockout", "Олимпийский на выбывание"
         PLACES = "custom_places", "Олимпийский за все места"
+        CUSTOM_MATCHES = "custom_matches", "Свободные матчи"
         QUALIFIER = "qualifier", "Круговой отбор"
         MAIN = "main", "Основная олимпийская сетка"
         CONSOLATION = "consolation", "Утешительная олимпийская сетка"

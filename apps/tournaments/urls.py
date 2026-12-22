@@ -140,6 +140,16 @@ urlpatterns = [
         name="tournament_manage_pair_update",
     ),
     path(
+        "<slug:slug>/manage/retroactive/enable/",
+        views.tournament_manage_enable_retroactive,
+        name="tournament_manage_enable_retroactive",
+    ),
+    path(
+        "<slug:slug>/manage/retroactive/payment/",
+        views.tournament_manage_set_retroactive_payment,
+        name="tournament_manage_set_retroactive_payment",
+    ),
+    path(
         "<slug:slug>/manage/cancel/",
         views.tournament_manage_cancel,
         name="tournament_manage_cancel",

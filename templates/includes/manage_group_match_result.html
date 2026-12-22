@@ -21,7 +21,7 @@
     {% elif tournament.status == "completed" %}
     <div class="bracket-match-pending">В этом статусе турнира редактирование результатов недоступно.</div>
     {% else %}
-    {% if not match.is_no_show_walkover %}
+    {% if not match.is_no_show_walkover and not tournament.is_retroactive %}
     <form action="{% url 'tournament_manage_match_deadline' slug=tournament.slug pk=match.pk %}" method="post" class="bracket-match-deadline-form" data-deadline-form{% if match.can_reopen_by_deadline %} data-deadline-reopen="{% if match.is_no_show_walkover %}wo{% else %}rt{% endif %}"{% endif %}>
         {% csrf_token %}
         {% if stage_next_url %}<input type="hidden" name="next" value="{{ stage_next_url }}">{% endif %}

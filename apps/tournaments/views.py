@@ -7,6 +7,7 @@ import logging
 from collections import defaultdict
 from collections.abc import Callable
 from datetime import date, datetime, time
+from decimal import Decimal
 from functools import wraps
 from itertools import groupby
 from typing import Any, cast
@@ -178,6 +179,23 @@ from .proposal_service import (
     ProposalValidationError,
     resolve_result_proposal,
     submit_match_result,
+)
+from .retroactive import (
+    RETROACTIVE_PAYMENT_CHOICES,
+    RetroactivePaymentState,
+    RetroactiveTournamentError,
+    can_enable_retroactive_mode,
+    enable_retroactive_mode,
+    find_former_participants,
+    get_participant_retroactive_payment_state,
+    is_past_unstarted_tournament,
+    set_retroactive_payment_status,
+)
+from .retroactive import (
+    player_has_matches_in_tournament as _player_has_matches,
+)
+from .retroactive import (
+    team_has_matches_in_tournament as _team_has_matches,
 )
 from .round_robin import (
     _is_round_robin,
@@ -2085,6 +2103,7 @@ def tournament_manage(
 
     can_generate_groups = (
         is_tvd
+        and not tournament.is_retroactive
         and tournament.status in (TournamentStatus.UPCOMING, TournamentStatus.ACTIVE)
         and not tvd_groups
         and (
@@ -2228,9 +2247,52 @@ def tournament_manage(
         if tournament.entry_fee
         or context["onsite_payments"]
         or tournament.postpayment_window_started_at is not None
+        or tournament.is_retroactive
         else []
     )
+    if tournament.is_retroactive and payment_rows:
+        from dataclasses import replace as _dc_replace
+
+        payment_rows = [
+            _dc_replace(
+                row,
+                retroactive_state=get_participant_retroactive_payment_state(
+                    tournament, row.user_id
+                ),
+            )
+            for row in payment_rows
+        ]
     context["payment_rows"] = payment_rows
+    context["retroactive_payment_choices"] = RETROACTIVE_PAYMENT_CHOICES
+    context["retroactive_payment_states"] = (
+        {row.user_id: row.retroactive_state for row in payment_rows}
+        if tournament.is_retroactive
+        else {}
+    )
+    context["can_enable_retroactive"] = can_enable_retroactive_mode(tournament)
+    context["is_past_unstarted"] = is_past_unstarted_tournament(tournament)
+    context["can_edit_roster_retroactive"] = bool(
+        tournament.is_retroactive
+        and tournament.status
+        not in (TournamentStatus.COMPLETED, TournamentStatus.CANCELLED)
+    )
+    context["former_participants"] = (
+        find_former_participants(tournament)
+        if tournament.is_retroactive
+        and tournament.status
+        not in (TournamentStatus.COMPLETED, TournamentStatus.CANCELLED)
+        else []
+    )
+    context["locked_player_ids"] = (
+        {p.pk for p in participants if _player_has_matches(tournament, p.pk)}
+        if tournament.is_retroactive and not is_doubles
+        else set()
+    )
+    context["locked_team_ids"] = (
+        {t.pk for t in teams if _team_has_matches(tournament, t.pk)}
+        if tournament.is_retroactive and is_doubles
+        else set()
+    )
     context["payment_summary"] = {
         "total": len(payment_rows),
         "success": sum(1 for row in payment_rows if row.status_tone == "success"),
@@ -2938,6 +3000,69 @@ def tournament_manage_pairs_settings(request, slug):
 
 
 @login_required
+@require_POST
+def tournament_manage_enable_retroactive(
+    request: HttpRequest, slug: str
+) -> HttpResponse:
+    """POST: восстановить отменённый или прошедший турнир в ретроактивный режим."""
+    tournament = _tournament_manage_get_any_tournament(request, slug)
+    if tournament is None:
+        return redirect("tournament_list")
+    try:
+        enable_retroactive_mode(tournament)
+    except RetroactiveTournamentError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(
+            request,
+            "Ретроактивный режим включён без списания FT и без промежуточных уведомлений. "
+            "Добавьте недостающих участников, проставьте оплаты и создайте этапы и матчи.",
+        )
+    return redirect("tournament_manage", slug=slug)
+
+
+@login_required
+@require_POST
+def tournament_manage_set_retroactive_payment(
+    request: HttpRequest, slug: str
+) -> HttpResponse:
+    """POST: вручную установить статус оплаты участника в ретроактивном турнире."""
+    tournament = _tournament_manage_get_any_tournament(request, slug)
+    if tournament is None:
+        return redirect("tournament_list")
+    user_id = _parse_int_post(request, "user_id")
+    state = (request.POST.get("payment_state") or "").strip()
+    if not user_id:
+        messages.warning(request, "Не указан участник.")
+        return redirect("tournament_manage", slug=slug)
+    target_user = get_object_or_404(User, pk=user_id)
+    amount_raw = (request.POST.get("amount") or "").strip().replace(",", ".")
+    amount: Decimal | None = None
+    if amount_raw:
+        try:
+            amount = Decimal(amount_raw)
+        except Exception:
+            messages.error(request, "Некорректная сумма взноса.")
+            return redirect("tournament_manage", slug=slug)
+    try:
+        label = set_retroactive_payment_status(
+            tournament,
+            target_user,
+            cast(RetroactivePaymentState, state),
+            actor=cast(User, request.user),
+            amount=amount,
+        )
+    except RetroactiveTournamentError as exc:
+        messages.error(request, str(exc))
+    else:
+        display_name = target_user.get_full_name() or target_user.email
+        messages.success(
+            request, f"{display_name}: статус оплаты обновлён — «{label}»."
+        )
+    return redirect("tournament_manage", slug=slug)
+
+
+@login_required
 def tournament_manage_cancel(request, slug):
     """POST: ручная отмена турнира из панели управления."""
     if request.method != "POST":
@@ -3039,16 +3164,14 @@ def _player_in_full_team(tournament, player_id: int) -> bool:
 
 @login_required
 def tournament_manage_compose_pair(request, slug):
-    """POST: составить пару (два игрока → одна команда) для парного ТВД."""
+    """POST: составить пару (два игрока → одна команда) для парного турнира."""
     if request.method != "POST":
         return redirect("tournament_manage", slug=slug)
-    tournament = _tournament_manage_get_tournament(request, slug)
+    tournament = _tournament_manage_get_any_tournament(request, slug)
     if tournament is None or not tournament.is_doubles():
-        messages.error(
-            request, "Действие доступно только для парного турнира с группами."
-        )
+        messages.error(request, "Действие доступно только для парного турнира.")
         return redirect("tournament_manage", slug=slug)
-    if tournament.bracket_generated:
+    if tournament.bracket_generated and not tournament.is_retroactive:
         messages.warning(request, "Группы уже сформированы, менять команды нельзя.")
         return redirect("tournament_manage", slug=slug)
     player1_id = _parse_int_post(request, "player1_id")
@@ -3339,8 +3462,12 @@ def tournament_manage_intermediate_generate_consolation(request, slug):
 
 
 def _get_players_available_to_add_queryset(tournament):
-    """QuerySet игроков, которых можно добавить в турнир (до формирования групп)."""
-    if getattr(tournament, "bracket_generated", False):
+    """QuerySet игроков, которых можно добавить в турнир (до формирования групп или в ретро-режиме)."""
+    if getattr(tournament, "bracket_generated", False) and not getattr(
+        tournament, "is_retroactive", False
+    ):
+        return Player.objects.none()
+    if tournament.status in (TournamentStatus.COMPLETED, TournamentStatus.CANCELLED):
         return Player.objects.none()
     base_queryset = Player.objects.filter(user__isnull=False)
     if tournament.club_id:
@@ -3441,6 +3568,9 @@ def tournament_manage_add_participant(request, slug):
     tournament = _tournament_manage_get_any_tournament(request, slug)
     if tournament is None:
         return redirect("tournament_list")
+    if tournament.status in (TournamentStatus.COMPLETED, TournamentStatus.CANCELLED):
+        messages.warning(request, "Редактирование состава закрыто.")
+        return redirect("tournament_manage", slug=slug)
     player_id = _parse_int_post(request, "player_id")
     if not player_id:
         messages.warning(request, "Выберите участника.")
@@ -3450,7 +3580,7 @@ def tournament_manage_add_participant(request, slug):
     if already:
         messages.warning(request, err)
         return redirect("tournament_manage", slug=slug)
-    if _tournament_requires_entry_payment(tournament):
+    if _tournament_requires_entry_payment(tournament) and not tournament.is_retroactive:
         if not TournamentEntryPayment.objects.filter(
             tournament=tournament, user_id=player.user_id
         ).exists():
@@ -3680,7 +3810,10 @@ def tournament_manage_remove_participant(
     tournament = cast(
         Tournament, Tournament.objects.select_for_update().get(pk=tournament.pk)
     )
-    if getattr(tournament, "bracket_generated", False):
+    if (
+        getattr(tournament, "bracket_generated", False)
+        and not tournament.is_retroactive
+    ):
         messages.error(
             request, "Нельзя удалять участников после формирования групп/сетки."
         )
@@ -3695,6 +3828,12 @@ def tournament_manage_remove_participant(
             pk=team_id,
             tournament=tournament,
         )
+        if tournament.is_retroactive and _team_has_matches(tournament, team.pk):
+            messages.error(
+                request,
+                "Команда уже участвует в матчах турнира — сначала удалите её матчи.",
+            )
+            return redirect("tournament_manage", slug=slug)
         for p in [team.player1, team.player2]:
             if p:
                 removed_users.append(p.user)
@@ -3704,22 +3843,29 @@ def tournament_manage_remove_participant(
         if not tournament.participants.filter(pk=player_id).exists():
             messages.warning(request, "Участник не найден в турнире.")
             return redirect("tournament_manage", slug=slug)
+        if tournament.is_retroactive and _player_has_matches(tournament, player.pk):
+            messages.error(
+                request,
+                "Участник уже добавлен в матчи турнира — сначала удалите его матчи.",
+            )
+            return redirect("tournament_manage", slug=slug)
         removed_users.append(player.user)
         tournament.participants.remove(player)
     else:
         messages.warning(request, "Укажите участника или команду для удаления.")
         return redirect("tournament_manage", slug=slug)
 
-    for user in removed_users:
-        close_expected_onsite_payments(
-            tournament, user=user, reason="registration_removed"
-        )
-        cancel_pending_entry_invoice(tournament, user)
-        refund = create_entry_refund_request(tournament, user)
-        if refund is not None:
-            _notify_removed_participant_refund(request, user, tournament, refund)
-        else:
-            _notify_removed_participant_no_refund(request, user, tournament)
+    if not tournament.is_retroactive:
+        for user in removed_users:
+            close_expected_onsite_payments(
+                tournament, user=user, reason="registration_removed"
+            )
+            cancel_pending_entry_invoice(tournament, user)
+            refund = create_entry_refund_request(tournament, user)
+            if refund is not None:
+                _notify_removed_participant_refund(request, user, tournament, refund)
+            else:
+                _notify_removed_participant_no_refund(request, user, tournament)
 
     if (
         tournament.postpayment_decision_required_at is not None
@@ -4004,10 +4150,16 @@ def tournament_manage_match_result(
     match.result_proposals.filter(status=Match.ProposalStatus.PENDING).update(
         status=Match.ProposalStatus.REJECTED
     )
-    notify_participants_match_result_confirmed(match, walkover=is_walkover)
-    messages.success(
-        request, "Результат сохранён. Уведомления участникам сохранены в очереди."
-    )
+    if tournament.is_retroactive:
+        messages.success(
+            request,
+            "Результат сохранён без промежуточных уведомлений (ретроактивный режим).",
+        )
+    else:
+        notify_participants_match_result_confirmed(match, walkover=is_walkover)
+        messages.success(
+            request, "Результат сохранён. Уведомления участникам сохранены в очереди."
+        )
     return redirect(fallback_url)
 
 

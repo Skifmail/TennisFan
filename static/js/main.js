@@ -228,6 +228,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Auto-hide alerts after 5 seconds
     document.querySelectorAll('.alert').forEach(function(el) {
+        if (el.dataset.persistMessages === 'true') {
+            return;
+        }
         var messagesContainer = el.closest('.messages-container');
         if (messagesContainer && messagesContainer.dataset.persistMessages === 'true') {
             return;

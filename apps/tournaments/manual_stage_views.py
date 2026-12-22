@@ -213,6 +213,9 @@ def manage_stages(request: HttpRequest, slug: str) -> HttpResponse:
         else:
             for token, place in _stage_places(stage).items():
                 last_results[token] = f"{stage} · место {place}"
+    existing_tours = [name for name, _ in context["manual_tours"] if name]
+    default_tour_name = existing_tours[-1] if existing_tours else "Основной этап"
+    max_groups = max(1, min(8, len(entities) // 2))
     context.update(
         {
             "tournament": tournament,
@@ -225,11 +228,15 @@ def manage_stages(request: HttpRequest, slug: str) -> HttpResponse:
             "sources": sources,
             "tour_options": list(
                 dict.fromkeys(
-                    [name for name, _ in context["manual_tours"] if name]
-                    + ["Отборочный тур", "Основной тур", "Финальный тур"]
+                    existing_tours
+                    + ["Групповой этап", "Основной этап", "Плей-офф", "Финал"]
                 )
             ),
-            "tour_name": request.POST.get("tour_name", ""),
+            "tour_name": (
+                request.POST.get("tour_name", "")
+                if request.method == "POST"
+                else default_tour_name
+            ),
             "stage_kinds": CUSTOM_KINDS,
             "stage_name": request.POST.get("name", ""),
             "selected_kind": request.POST.get("kind", ""),
@@ -248,7 +255,7 @@ def manage_stages(request: HttpRequest, slug: str) -> HttpResponse:
                 }
                 for index, entity in enumerate(entities, 1)
             ],
-            "group_numbers": [str(index) for index in range(1, 9)],
+            "group_numbers": [str(index) for index in range(1, max_groups + 1)],
             "can_create_stages": not tournament.matches.exists()
             and not context["stages_closed"],
         }

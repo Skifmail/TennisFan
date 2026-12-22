@@ -90,19 +90,21 @@
     </header>
 
         {% if tournament.is_retroactive %}
-        <div class="alert alert-info mb-4" data-retroactive-banner>
-            <div style="font-weight: 700; margin-bottom: 0.35rem;">
-                Режим ручного ввода прошедшего турнира
+        <section class="card manage-card mb-4" data-retroactive-banner aria-labelledby="retroactive-active-heading">
+            <div class="card-body">
+                <h2 id="retroactive-active-heading" class="section-title mb-2">
+                    Режим ручного ввода прошедшего турнира
+                </h2>
+                <p class="text-secondary mb-3">
+                    Автоматические задачи, дедлайны, учёт просрочек и списание FT отключены. Изменения состава, оплат, этапов и результатов матчей сохраняются без промежуточных уведомлений — участники получат только финальное уведомление с итогами после завершения турнира.
+                </p>
+                {% if tournament.status != 'completed' and tournament.status != 'cancelled' %}
+                <div class="d-flex flex-wrap gap-2">
+                    <a class="btn btn-primary btn-sm" href="{% url 'tournament_manage_stages' slug=tournament.slug %}">Открыть этапы, матчи и завершение</a>
+                </div>
+                {% endif %}
             </div>
-            <p class="mb-2">
-                Автоматические задачи, дедлайны, учёт просрочек и списание FT отключены. Изменения состава, оплат, этапов и результатов матчей сохраняются без промежуточных уведомлений — участники получат только финальное уведомление с итогами после завершения турнира.
-            </p>
-            {% if tournament.status != 'completed' and tournament.status != 'cancelled' %}
-            <div class="d-flex flex-wrap gap-2 mt-2">
-                <a class="btn btn-primary btn-sm" href="{% url 'tournament_manage_stages' slug=tournament.slug %}">Открыть этапы, матчи и завершение</a>
-            </div>
-            {% endif %}
-        </div>
+        </section>
         {% elif can_enable_retroactive %}
         <section class="card manage-card mb-4" data-retroactive-restore-card aria-labelledby="retroactive-restore-heading">
             <div class="card-body">
@@ -192,10 +194,10 @@
                         <td class="payments-cell payments-cell--details">{{ row.details }}</td>
                         <td class="payments-cell payments-cell--actions">
                             {% if tournament.is_retroactive and tournament.status != 'completed' and tournament.status != 'cancelled' %}
-                            <form method="post" action="{% url 'tournament_manage_set_retroactive_payment' slug=tournament.slug %}" class="d-flex flex-wrap align-items-center gap-2" data-retroactive-payment-form>
+                            <form method="post" action="{% url 'tournament_manage_set_retroactive_payment' slug=tournament.slug %}" class="d-flex flex-wrap align-items-center gap-2" style="max-width: 100%;" data-retroactive-payment-form>
                                 {% csrf_token %}
                                 <input type="hidden" name="user_id" value="{{ row.user_id }}">
-                                <select name="payment_state" class="form-select form-select-sm" aria-label="Статус оплаты: {{ row.display_name }}" style="min-width: 12rem;">
+                                <select name="payment_state" class="form-select form-select-sm" aria-label="Статус оплаты: {{ row.display_name }}" style="min-width: 0; max-width: 100%; flex: 1 1 11rem;">
                                     {% for code, label in retroactive_payment_choices %}
                                     <option value="{{ code }}" {% if row.retroactive_state == code %}selected{% endif %}>{{ label }}</option>
                                     {% endfor %}

@@ -17,27 +17,27 @@
         {% endif %}
     </div>
     {% if can_manage_stages and item.can_add_matches %}
-    <form method="post" class="manage-block-bg mb-3" data-add-stage-match-form>
+    <form method="post" class="manage-block-bg stage-add-match mb-3" data-add-stage-match-form>
         {% csrf_token %}
         <input type="hidden" name="action" value="add_stage_match">
         <input type="hidden" name="stage_id" value="{{ item.stage.pk }}">
         <h3 class="h6 mb-2">Добавить произвольный матч</h3>
-        <div class="d-flex flex-wrap align-items-center gap-2">
-            <select name="player1_token" class="form-select form-select-sm" style="min-width: 12rem;" required aria-label="Участник 1">
+        <div class="stage-add-match__row">
+            <select name="player1_token" class="form-control" required aria-label="Участник 1">
                 <option value="">Участник 1</option>
                 {% for ent in stage_entities %}
                 <option value="{{ ent.token }}">{{ ent.name }}</option>
                 {% endfor %}
             </select>
-            <span>—</span>
-            <select name="player2_token" class="form-select form-select-sm" style="min-width: 12rem;" required aria-label="Участник 2">
+            <span class="stage-add-match__sep" aria-hidden="true">—</span>
+            <select name="player2_token" class="form-control" required aria-label="Участник 2">
                 <option value="">Участник 2</option>
                 {% for ent in stage_entities %}
                 <option value="{{ ent.token }}">{{ ent.name }}</option>
                 {% endfor %}
             </select>
-            <input type="text" name="round_name" class="form-control form-control-sm" style="min-width: 12rem;" maxlength="50" placeholder="Название раунда (опционально)">
-            <button type="submit" class="btn btn-sm btn-primary">Добавить матч</button>
+            <input type="text" name="round_name" class="form-control" maxlength="50" placeholder="Название раунда (опционально)">
+            <button type="submit" class="btn btn-primary stage-add-match__submit">Добавить матч</button>
         </div>
     </form>
     {% endif %}

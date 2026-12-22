@@ -1,106 +1,261 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/pages/tournament-stage-builder.css' %}">{% endblock %}
-{% block title %}Ручные этапы: {{ tournament.name }}{% endblock %}
+{% block title %}Этапы турнира: {{ tournament.name }}{% endblock %}
 {% block content %}
-<div class="container pairs-page" style="padding-top: var(--spacing-2xl);">
-    <nav class="manage-crumbs mb-3" aria-label="Навигация">
-        <a href="{% url 'tournament_manage' slug=tournament.slug %}">← Управление</a>
-        <a href="{% url 'tournament_detail' slug=tournament.slug %}">Публичная страница</a>
+<div class="container pairs-page stage-page" style="padding-top: var(--spacing-2xl);">
+    <nav class="stage-crumbs mb-3" aria-label="Навигация">
+        <a class="stage-crumbs__link" href="{% url 'tournament_manage' slug=tournament.slug %}">← Управление турниром</a>
+        <span class="stage-crumbs__sep" aria-hidden="true">/</span>
+        <a class="stage-crumbs__link" href="{% url 'tournament_detail' slug=tournament.slug %}">Публичная страница</a>
     </nav>
-    <header class="pairs-hero"><div>
-        <p class="pairs-hero__eyebrow">{% if tournament.is_retroactive %}Ручной ввод турнира{% else %}Ручное управление{% endif %}</p>
-        <h1 class="pairs-hero__title">Этапы турнира</h1>
-        <p>{{ tournament.name }}</p>
-        {% if tournament.is_retroactive %}
-        <p>Собирайте любые этапы (круговые, олимпийские или свободные матчи), вносите счета без уведомлений и публикуйте итоги с начислением рейтинга и сезонных очков.</p>
-        {% else %}
-        <p>Начните с отбора, основного тура или сразу с финала. В одном туре можно провести несколько сеток.</p>
-        {% endif %}
-    </div></header>
-    {% if stage_error %}<div class="alert alert-error" role="alert">{{ stage_error }}</div>{% endif %}
+
+    <header class="pairs-hero">
+        <div class="pairs-hero__main">
+            <p class="pairs-hero__eyebrow">{% if tournament.is_retroactive %}Ручной ввод турнира{% else %}Ручное управление{% endif %}</p>
+            <h1 class="pairs-hero__title">Этапы и матчи турнира</h1>
+            <p class="pairs-hero__subtitle">{{ tournament.name }}</p>
+            {% if tournament.is_retroactive %}
+            <p class="pairs-hero__desc">Создайте этапы (группы, плей-офф или свободные матчи), внесите результаты без отправки уведомлений и опубликуйте итоговые места с начислением кубков, сезонных очков и рейтинга FAN.</p>
+            {% else %}
+            <p class="pairs-hero__desc">Создайте этапы турнира — группы, олимпийскую сетку или свободные матчи. После завершения всех матчей ниже появится блок подведения итогов.</p>
+            {% endif %}
+        </div>
+    </header>
+
+    {% if not stages_closed %}
+    <ol class="stage-steps mb-4" aria-label="Порядок работы">
+        <li class="stage-steps__item">
+            <span class="stage-steps__num">1</span>
+            <div>
+                <strong class="stage-steps__title">Создайте этап</strong>
+                <p class="stage-steps__text">Выберите формат (круговая группа, плей-офф или свободные матчи) и отметьте участников.</p>
+            </div>
+        </li>
+        <li class="stage-steps__item">
+            <span class="stage-steps__num">2</span>
+            <div>
+                <strong class="stage-steps__title">Внесите счёт матчей</strong>
+                <p class="stage-steps__text">Заполните результаты в списке матчей ниже. При необходимости можно добавить ещё этапы (например, финал).</p>
+            </div>
+        </li>
+        <li class="stage-steps__item">
+            <span class="stage-steps__num">3</span>
+            <div>
+                <strong class="stage-steps__title">Подведите итоги</strong>
+                <p class="stage-steps__text">Когда все матчи завершены, появится форма распределения мест и кнопка завершения турнира.</p>
+            </div>
+        </li>
+    </ol>
+    {% endif %}
+
+    {% if stage_error %}<div class="alert alert-error" role="alert" data-persist-messages="true">{{ stage_error }}</div>{% endif %}
+
     {% if can_create_stages or custom_stages and not stages_closed %}
     <section class="pairs-card mb-4">
-        <h2 class="h4">Добавить этап</h2>
-        <form method="post" class="stage-builder" data-stage-builder>{% csrf_token %}
+        <div class="stage-card-head">
+            <h2 class="pairs-card__title">Создать этап</h2>
+            <p class="pairs-card__text">Задайте название, выберите формат и отметьте участников этого этапа.</p>
+        </div>
+        <form method="post" class="stage-builder" data-stage-builder>
+            {% csrf_token %}
             <input type="hidden" name="action" value="add_stage">
+
             <div class="stage-builder__fields">
-                <label>Тур<input class="form-control" name="tour_name" list="tour-options" required maxlength="80" placeholder="Выберите тур или введите свой" value="{{ tour_name }}"><datalist id="tour-options">{% for name in tour_options %}<option value="{{ name }}"></option>{% endfor %}</datalist></label>
-                <label>Название сетки<input class="form-control" name="name" maxlength="80" required placeholder="Например, Группа А" value="{{ stage_name }}"></label>
-                <label>Формат сетки<select name="kind" class="form-select">{% for kind in stage_kinds %}<option value="{{ kind.value }}" {% if selected_kind == kind.value %}selected{% endif %}>{{ kind.label }}</option>{% endfor %}</select></label>
+                <div class="stage-builder__field">
+                    <label class="stage-builder__label" for="stage-tour-input">Раздел / тур</label>
+                    <input id="stage-tour-input" class="form-control" name="tour_name" list="tour-options" required maxlength="80" placeholder="Например: Основной этап" value="{{ tour_name }}">
+                    <datalist id="tour-options">{% for name in tour_options %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+                    <div class="stage-builder__chips" aria-label="Быстрый выбор раздела">
+                        {% for name in tour_options %}
+                        <button type="button" class="stage-chip" data-tour-chip="{{ name }}">{{ name }}</button>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div class="stage-builder__field">
+                    <label class="stage-builder__label" for="stage-name-input">Название этапа</label>
+                    <input id="stage-name-input" class="form-control" name="name" maxlength="80" required placeholder="Например: Группа А, Финал, Все матчи" value="{{ stage_name }}">
+                    <span class="stage-builder__hint">Отображается в заголовке таблицы или сетки.</span>
+                </div>
+
+                <div class="stage-builder__field">
+                    <label class="stage-builder__label" for="stage-kind-select">Формат этапа</label>
+                    <select id="stage-kind-select" name="kind" class="form-control">
+                        {% for kind in stage_kinds %}
+                        <option value="{{ kind.value }}" {% if selected_kind == kind.value %}selected{% endif %}>{{ kind.label }}</option>
+                        {% endfor %}
+                    </select>
+                    <span class="stage-builder__hint">Определяет, как формируются матчи этапа.</span>
+                </div>
             </div>
-            <p data-format-hint class="text-secondary"></p>
-            <fieldset><legend>Состав и посев</legend>
-                <p class="text-secondary">Отметьте минимум двоих. Можно объединить игроков из разных завершённых этапов. В олимпийской сетке измените номера посева, чтобы задать порядок пар.</p>
-                <p aria-live="polite" data-selection></p>
-                <div class="stage-builder__roster">{% for row in stage_rows %}
-                    <div class="stage-builder__member"><label><input type="checkbox" name="members" {% if row.busy %}disabled{% endif %} value="{{ row.entity.token }}" {% if row.selected %}checked{% endif %}> {{ row.entity.name }}{% if row.busy %}<small class="stage-builder__note">Играет в этапе «{{ row.busy }}»</small>{% elif row.previous %}<small class="stage-builder__note">{{ row.previous }}</small>{% endif %}</label>
-                    <input data-seed class="form-control" aria-label="Посев: {{ row.entity.name }}" name="position_{{ row.entity.token }}" type="number" min="1" max="{{ stage_rows|length }}" value="{{ row.position }}"></div>
-                {% endfor %}</div>
+
+            <div class="stage-builder__format-hint" data-format-hint></div>
+
+            <fieldset class="stage-builder__fieldset">
+                <div class="stage-builder__roster-head">
+                    <div>
+                        <legend class="stage-builder__legend">Участники этапа</legend>
+                        <p class="stage-builder__hint mb-0" data-roster-hint>Отметьте минимум двоих участников. В олимпийской сетке можно задать порядок посева справа.</p>
+                    </div>
+                    <div class="stage-builder__roster-tools">
+                        <span class="stage-builder__counter" aria-live="polite" data-selection></span>
+                        <button type="button" class="btn btn-sm btn-outline" data-select-all-members>Выбрать всех</button>
+                        <button type="button" class="btn btn-sm btn-outline" data-clear-all-members>Снять выбор</button>
+                    </div>
+                </div>
+                <div class="stage-builder__roster">
+                    {% for row in stage_rows %}
+                    <div class="stage-builder__member{% if row.busy %} stage-builder__member--busy{% endif %}">
+                        <label class="stage-builder__member-label">
+                            <input type="checkbox" name="members" {% if row.busy %}disabled{% endif %} value="{{ row.entity.token }}" {% if row.selected %}checked{% endif %}>
+                            <span class="stage-builder__member-text">
+                                <span class="stage-builder__member-name">{{ row.entity.name }}</span>
+                                {% if row.busy %}
+                                <small class="stage-builder__note">Уже играет в этапе «{{ row.busy }}»</small>
+                                {% elif row.previous %}
+                                <small class="stage-builder__note">{{ row.previous }}</small>
+                                {% endif %}
+                            </span>
+                        </label>
+                        <input data-seed class="form-control stage-builder__seed" aria-label="Посев: {{ row.entity.name }}" title="Номер посева" name="position_{{ row.entity.token }}" type="number" min="1" max="{{ stage_rows|length }}" value="{{ row.position }}">
+                    </div>
+                    {% endfor %}
+                </div>
             </fieldset>
-            <button class="btn btn-primary" type="submit">Создать сетку и матчи</button>
+
+            <div class="stage-builder__actions">
+                <button class="btn btn-primary" type="submit" data-stage-submit>Создать этап и матчи</button>
+            </div>
         </form>
     </section>
     {% endif %}
+
     {% if custom_stages and all_stages_done and not stages_closed %}
-    <section class="pairs-card mb-4"><h2 class="h4">Подвести итоги</h2>
-        <p>Укажите, с какого места в общем зачёте начинается каждая итоговая сетка. Например, для финала — 1, для матча за бронзу — 3. Остальные поля можно оставить пустыми.</p>
-        <form method="post" action="#placement-preview" class="stage-builder" data-placement-form>{% csrf_token %}
+    <section class="pairs-card mb-4">
+        <div class="stage-card-head">
+            <h2 class="pairs-card__title">Подвести итоги турнира</h2>
+            <p class="pairs-card__text">Укажите, с какого места в общем зачёте начинается каждая итоговая сетка (например, финал — с 1-го места, матч за бронзу — с 3-го). Промежуточные этапы можно оставить пустыми.</p>
+        </div>
+        <form method="post" action="#placement-preview" class="stage-builder" data-placement-form>
+            {% csrf_token %}
             <input type="hidden" name="action" value="preview_places">
-            {% for tour, grids in manual_tours %}<fieldset><legend>{{ tour|default:"Сетки турнира" }}</legend>
-                {% for item in grids %}<label class="stage-builder__range"><span>{{ item.stage.name }}</span><span>С места <input class="form-control" type="number" min="1" name="place_from_{{ item.stage.pk }}" value="{{ item.place_from }}" aria-label="Начальное место: {{ tour }} {{ item.stage.name }}"></span></label>{% endfor %}
-            </fieldset>{% endfor %}
-            <p class="text-secondary">Если игрок выступал в нескольких выбранных сетках, он получит место один раз — в верхнем диапазоне. Участники с равным результатом в сетке делят место.</p>
-            <button class="btn btn-outline-primary" type="submit">Проверить общий зачёт</button>
+            {% for tour, grids in manual_tours %}
+            <fieldset class="stage-builder__fieldset">
+                <legend class="stage-builder__legend">{{ tour|default:"Этапы турнира" }}</legend>
+                {% for item in grids %}
+                <label class="stage-builder__range">
+                    <span>{{ item.stage.name }}</span>
+                    <span>С места <input class="form-control" type="number" min="1" name="place_from_{{ item.stage.pk }}" value="{{ item.place_from }}" aria-label="Начальное место: {{ tour }} {{ item.stage.name }}"></span>
+                </label>
+                {% endfor %}
+            </fieldset>
+            {% endfor %}
+            <p class="stage-builder__hint mb-0">Если игрок выступал в нескольких выбранных сетках, он получит место один раз — по старшему этапу. Участники с равным результатом делят место.</p>
+            <div class="stage-builder__actions">
+                <button class="btn btn-outline" type="submit">Проверить общий зачёт</button>
+            </div>
         </form>
-        {% if placement_preview %}<section id="placement-preview"><h3>Предпросмотр общего зачёта</h3>
-            <table class="table"><thead><tr><th>Место</th><th>Участник</th></tr></thead><tbody>{% for place, name in placement_preview %}<tr><td>{{ place }}</td><td>{{ name }}</td></tr>{% endfor %}</tbody></table>
-            {% if omitted %}<p>Без итогового места и сезонных очков: {{ omitted|join:", " }}.</p>{% endif %}
-            <form method="post">{% csrf_token %}<input type="hidden" name="action" value="publish_places"><input type="hidden" name="signature" value="{{ placement_signature }}">
+        {% if placement_preview %}
+        <section id="placement-preview" class="stage-preview">
+            <h3 class="pairs-card__title">Предпросмотр общего зачёта</h3>
+            <div class="table-responsive">
+                <table class="stage-table">
+                    <thead><tr><th>Место</th><th>Участник</th></tr></thead>
+                    <tbody>{% for place, name in placement_preview %}<tr><td>{{ place }}</td><td>{{ name }}</td></tr>{% endfor %}</tbody>
+                </table>
+            </div>
+            {% if omitted %}<p class="stage-builder__hint mt-2">Без итогового места и сезонных очков: {{ omitted|join:", " }}.</p>{% endif %}
+            <form method="post" class="mt-3">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="publish_places">
+                <input type="hidden" name="signature" value="{{ placement_signature }}">
                 {% for id, value in sources.items %}<input type="hidden" name="place_from_{{ id }}" value="{{ value }}">{% endfor %}
-                <button class="btn btn-primary" type="submit">Опубликовать этот зачёт и завершить турнир</button>
+                <button class="btn btn-primary" type="submit">Опубликовать итоги и завершить турнир</button>
             </form>
-        </section>{% endif %}
+        </section>
+        {% endif %}
     </section>
     {% endif %}
-    {% if can_create_stages %}
-    <details class="pairs-card mb-4"><summary>Круговой отбор и две олимпийские сетки · готовая схема с автозавершением</summary>
-        <p>После двух финалов турнир завершится автоматически. Если возможен дополнительный тур, используйте форму «Добавить этап» выше.</p>
-        <p>В каждом отборе все играют со всеми. Можно оставить один общий отбор или распределить участников по нескольким. В каждом должно быть минимум двое.</p>
-        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="qualifiers">
-            <div class="table-responsive"><table class="table"><thead><tr><th scope="col">Участник</th><th scope="col">Отбор</th></tr></thead><tbody>
-            {% for row in stage_rows %}<tr><td><label for="group-{{ forloop.counter }}">{{ row.entity.name }} · {{ row.entity.strength_label }}</label></td><td>
-                <select id="group-{{ forloop.counter }}" class="form-select" name="qualifier_{{ row.entity.token }}" required>
-                    {% for number in group_numbers %}<option value="{{ number }}" {% if row.group == number %}selected{% endif %}>Отбор {{ number }}</option>{% endfor %}
-                </select>
-            </td></tr>{% endfor %}</tbody></table></div>
-            <p>После сохранения состав отборов фиксируется, а матчи создаются сразу.</p>
-            <button class="btn btn-primary" type="submit">Сохранить отборы и создать матчи</button>
-        </form>
+
+    {% if can_create_stages and not tournament.is_retroactive %}
+    <details class="pairs-card stage-preset mb-4">
+        <summary class="stage-preset__summary">
+            <span class="stage-preset__title">Круговой отбор и две олимпийские сетки</span>
+            <span class="stage-preset__badge">Готовая схема</span>
+        </summary>
+        <div class="stage-preset__body">
+            <p class="pairs-card__text mb-2">Распределите участников по отборочным группам (минимум 2 участника в группе). После завершения отборов система предложит сформировать основную и утешительную олимпийские сетки и завершит турнир автоматически после обоих финалов.</p>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="qualifiers">
+                <div class="table-responsive">
+                    <table class="stage-table">
+                        <thead><tr><th scope="col">Участник</th><th scope="col">Отборочная группа</th></tr></thead>
+                        <tbody>
+                        {% for row in stage_rows %}
+                        <tr>
+                            <td><label for="group-{{ forloop.counter }}">{{ row.entity.name }} <span class="stage-builder__note-inline">· {{ row.entity.strength_label }}</span></label></td>
+                            <td>
+                                <select id="group-{{ forloop.counter }}" class="form-control" name="qualifier_{{ row.entity.token }}" required>
+                                    {% for number in group_numbers %}<option value="{{ number }}" {% if row.group == number %}selected{% endif %}>Отбор {{ number }}</option>{% endfor %}
+                                </select>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <p class="stage-builder__hint mt-2 mb-3">После сохранения состав отборов фиксируется, а матчи создаются сразу.</p>
+                <button class="btn btn-primary" type="submit">Сохранить отборы и создать матчи</button>
+            </form>
+        </div>
     </details>
-    {% elif not has_stages %}
-    <div class="alert">В этом турнире уже созданы обычные матчи. Свободный сценарий выбирается до первого сохранения пар.</div>
+    {% elif not can_create_stages and not has_stages %}
+    <div class="alert alert-info" data-persist-messages="true">В этом турнире уже созданы обычные матчи. Конструктор этапов доступен до первого сохранения пар.</div>
     {% endif %}
+
     {% if qualifiers_done and not knockouts_created and not stages_closed %}
-    <section class="pairs-card mb-4"><h2 class="h4">2. Две олимпийские сетки</h2>
-        <p>Все матчи отбора завершены. Ниже — его таблицы. Выберите для каждого участника основную или утешительную сетку и задайте порядок посева. Вы можете отправить в утешительную и четвёртые места.</p>
-        <p>В каждой сетке должно быть минимум двое. Позиции посева внутри сетки должны различаться. При неполной сетке первые позиции получают проход без игры; остальные играют соседними парами по порядку посева. Победители продолжают по созданному дереву.</p>
-        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="knockouts">
-            <div class="table-responsive"><table class="table"><thead><tr><th scope="col">Участник</th><th scope="col">Сетка</th><th scope="col">Порядок посева</th></tr></thead><tbody>
-            {% for row in stage_rows %}<tr><td>{{ row.entity.name }}</td><td>
-                <select class="form-select" name="branch_{{ row.entity.token }}" aria-label="Сетка: {{ row.entity.name }}" required>
-                    <option value="">Выберите сетку</option>
-                    <option value="main" {% if row.branch == 'main' %}selected{% endif %}>Основная</option>
-                    <option value="consolation" {% if row.branch == 'consolation' %}selected{% endif %}>Утешительная</option>
-                </select>
-            </td><td><input class="form-control" type="number" min="1" max="{{ stage_rows|length }}" name="seed_{{ row.entity.token }}" value="{{ row.seed }}" aria-label="Посев: {{ row.entity.name }}" required></td></tr>{% endfor %}
-            </tbody></table></div>
-            <p>Обе сетки сохраняются одновременно. После этого результаты отбора зафиксированы.</p>
+    <section class="pairs-card mb-4">
+        <div class="stage-card-head">
+            <h2 class="pairs-card__title">2. Две олимпийские сетки</h2>
+            <p class="pairs-card__text">Все матчи отбора завершены. Выберите для каждого участника основную или утешительную сетку и задайте порядок посева (минимум двое в каждой сетке, номера посева внутри сетки не повторяются).</p>
+        </div>
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="knockouts">
+            <div class="table-responsive">
+                <table class="stage-table">
+                    <thead><tr><th scope="col">Участник</th><th scope="col">Сетка</th><th scope="col">Посев</th></tr></thead>
+                    <tbody>
+                    {% for row in stage_rows %}
+                    <tr>
+                        <td>{{ row.entity.name }}</td>
+                        <td>
+                            <select class="form-control" name="branch_{{ row.entity.token }}" aria-label="Сетка: {{ row.entity.name }}" required>
+                                <option value="">Выберите сетку</option>
+                                <option value="main" {% if row.branch == 'main' %}selected{% endif %}>Основная</option>
+                                <option value="consolation" {% if row.branch == 'consolation' %}selected{% endif %}>Утешительная</option>
+                            </select>
+                        </td>
+                        <td><input class="form-control stage-builder__seed" type="number" min="1" max="{{ stage_rows|length }}" name="seed_{{ row.entity.token }}" value="{{ row.seed }}" aria-label="Посев: {{ row.entity.name }}" required></td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p class="stage-builder__hint mt-2 mb-3">Обе сетки сохраняются одновременно. После этого результаты отбора фиксируются.</p>
             <button class="btn btn-primary" type="submit">Создать обе олимпийские сетки</button>
         </form>
     </section>
-    {% elif has_stages and not custom_stages and not qualifiers_done %}<p class="alert">Завершите все матчи кругового отбора — затем здесь появится составление двух сеток.</p>{% endif %}
-    {% if stages_closed %}<p class="alert">{{ tournament.get_status_display }}. Редактирование закрыто.</p>{% endif %}
+    {% elif has_stages and not custom_stages and not qualifiers_done %}
+    <p class="alert alert-info" data-persist-messages="true">Завершите все матчи кругового отбора — затем здесь появится составление двух сеток.</p>
+    {% endif %}
+
+    {% if stages_closed %}
+    <p class="alert alert-info" data-persist-messages="true">{{ tournament.get_status_display }}. Редактирование закрыто.</p>
+    {% endif %}
+
     {% include 'tournaments/_manual_stages.html' %}
 </div>
 <script defer src="{% static 'js/tournament_stage_builder.js' %}"></script>

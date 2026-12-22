@@ -225,6 +225,22 @@ def cancel_tournament(
         logger.info("Tournament %s already cancelled", tournament.slug)
         return True
 
+    if tournament.is_retroactive:
+        tournament.status = TournamentStatus.CANCELLED
+        tournament.save(update_fields=["status", "updated_at"])
+        original.status = tournament.status
+        tournament.postpayment_invoices.filter(
+            status__in=(
+                TournamentPostpaymentInvoice.Status.PENDING,
+                TournamentPostpaymentInvoice.Status.EXPIRED,
+            )
+        ).update(status=TournamentPostpaymentInvoice.Status.CANCELLED)
+        logger.info(
+            "Retroactive tournament %s cancelled silently (no notifications, no FT operations)",
+            tournament.slug,
+        )
+        return True
+
     covered_users = [
         user
         for user in _users_with_subscription_coverage(tournament)

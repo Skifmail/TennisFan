@@ -3076,6 +3076,7 @@ def tournament_manage_cancel(request, slug):
     if tournament.status == TournamentStatus.CANCELLED:
         messages.info(request, "Турнир уже отменён.")
         return redirect("tournament_manage", slug=slug)
+    was_retroactive = bool(tournament.is_retroactive)
     cancel_tournament(
         tournament,
         notify_message=(
@@ -3083,7 +3084,13 @@ def tournament_manage_cancel(request, slug):
             "Лимит регистраций на турниры восстановлен (+1)."
         ),
     )
-    messages.success(request, "Турнир отменён.")
+    if was_retroactive:
+        messages.success(
+            request,
+            "Турнир отменён без отправки уведомлений и без операций с FT.",
+        )
+    else:
+        messages.success(request, "Турнир отменён.")
     return redirect("tournament_manage", slug=slug)
 
 

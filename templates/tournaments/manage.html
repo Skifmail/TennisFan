@@ -89,7 +89,7 @@
         </div>
     </header>
 
-        {% if tournament.is_retroactive %}
+        {% if tournament.is_retroactive and tournament.status != 'cancelled' %}
         <section class="card manage-card mb-4" data-retroactive-banner aria-labelledby="retroactive-active-heading">
             <div class="card-body">
                 <h2 id="retroactive-active-heading" class="section-title mb-2">

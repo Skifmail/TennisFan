@@ -1,38 +1,560 @@
-.stage-builder, .stage-builder__fields, .stage-builder__roster {
+/*
+ * tournament-stage-builder.css
+ *
+ * Описание: Конструктор ручных этапов турнира (круговые группы, олимпийские сетки,
+ * свободные матчи и подведение итогов) в фирменной изумрудно-золотой палитре платформы.
+ * Используется на: templates/tournaments/manage_stages.html
+ */
+
+.stage-page {
+    --stage-gold: #e9c87e;
+    --stage-cream: #f1e6cf;
+    --stage-muted: rgb(241 230 207 / 64%);
+    --stage-line: rgb(166 130 74 / 22%);
+    --stage-line-strong: rgb(166 130 74 / 42%);
+    --stage-surface: rgb(1 43 28 / 78%);
+    --stage-surface-deep: rgb(2 30 21 / 88%);
+}
+
+/* Хлебные крошки */
+.stage-crumbs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+}
+
+.stage-crumbs__link {
+    color: var(--stage-muted);
+    text-decoration: none;
+    transition: color 160ms ease;
+}
+
+.stage-crumbs__link:hover {
+    color: var(--stage-gold);
+}
+
+.stage-crumbs__sep {
+    color: rgb(241 230 207 / 28%);
+}
+
+/* Подзаголовок и описание в hero */
+.stage-page .pairs-hero__subtitle {
+    margin: 0.35rem 0 0.5rem;
+    color: var(--stage-gold);
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.stage-page .pairs-hero__desc {
+    margin: 0;
+    max-width: 72ch;
+    color: var(--stage-muted);
+    font-size: 0.92rem;
+    line-height: 1.55;
+}
+
+/* Пошаговая подсказка (3 шага) */
+.stage-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.85rem;
+    margin: 0 0 var(--spacing-xl);
+    padding: 0;
+    list-style: none;
+}
+
+.stage-steps__item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.95rem 1rem;
+    border: 1px solid var(--stage-line);
+    border-radius: var(--radius-lg);
+    background: linear-gradient(180deg, rgb(1 43 28 / 68%), rgb(2 30 21 / 82%));
+}
+
+.stage-steps__num {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 1.85rem;
+    height: 1.85rem;
+    border: 1px solid var(--stage-line-strong);
+    border-radius: 50%;
+    background: rgb(166 130 74 / 16%);
+    color: var(--stage-gold);
+    font-size: 0.875rem;
+    font-weight: 700;
+}
+
+.stage-steps__title {
+    display: block;
+    margin-bottom: 0.2rem;
+    color: var(--stage-cream);
+    font-size: 0.92rem;
+    font-weight: 600;
+}
+
+.stage-steps__text {
+    margin: 0;
+    color: var(--stage-muted);
+    font-size: 0.82rem;
+    line-height: 1.45;
+}
+
+/* Заголовок карточки */
+.stage-card-head {
+    margin-bottom: 1.15rem;
+}
+
+/* Конструктор этапа */
+.stage-builder,
+.stage-builder__fields,
+.stage-builder__roster {
     display: grid;
     gap: 1rem;
 }
-.stage-builder { margin-top: 1rem; }
-.stage-builder__fields, .stage-builder__roster {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+
+.stage-builder {
+    margin-top: 0.5rem;
 }
-.stage-builder fieldset { min-width: 0; border: 0; padding: 0; }
-.stage-builder legend { font-weight: 600; }
-.stage-builder__fields label { display: grid; gap: .4rem; }
+
+.stage-builder__fields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+}
+
+.stage-builder__field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-width: 0;
+}
+
+.stage-builder__label {
+    color: var(--stage-cream);
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+.stage-builder__hint {
+    color: var(--stage-muted);
+    font-size: 0.8rem;
+    line-height: 1.4;
+}
+
+.stage-page .form-control {
+    width: 100%;
+    height: 2.85rem;
+    box-sizing: border-box;
+    padding: 0 0.85rem;
+    border: 1px solid var(--stage-line-strong);
+    border-radius: var(--radius-md);
+    background-color: var(--stage-surface);
+    color: var(--stage-cream);
+    font-size: 0.9rem;
+    line-height: 1.4;
+    color-scheme: dark;
+    transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.stage-page .form-control::placeholder {
+    color: rgb(241 230 207 / 40%);
+}
+
+.stage-page .form-control:focus {
+    outline: none;
+    border-color: var(--stage-gold);
+    box-shadow: 0 0 0 3px rgb(233 200 126 / 18%);
+}
+
+.stage-page select.form-control {
+    padding-right: 2.25rem;
+    cursor: pointer;
+}
+
+/* Быстрые чипы выбора раздела/тура */
+.stage-builder__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.15rem;
+}
+
+.stage-chip {
+    padding: 0.22rem 0.6rem;
+    border: 1px solid var(--stage-line);
+    border-radius: 999px;
+    background: rgb(166 130 74 / 10%);
+    color: var(--stage-cream);
+    font-size: 0.76rem;
+    line-height: 1.3;
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.stage-chip:hover {
+    border-color: var(--stage-gold);
+    background: rgb(166 130 74 / 22%);
+    color: var(--stage-gold);
+}
+
+/* Подсказка по выбранному формату */
+.stage-builder__format-hint {
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--stage-line);
+    border-left: 3px solid var(--stage-gold);
+    border-radius: var(--radius-md);
+    background: rgb(166 130 74 / 8%);
+    color: var(--stage-cream);
+    font-size: 0.875rem;
+    line-height: 1.5;
+}
+
+.stage-builder__format-hint:empty {
+    display: none;
+}
+
+/* Состав участников */
+.stage-builder__fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.stage-builder__legend {
+    margin-bottom: 0.2rem;
+    color: var(--stage-cream);
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.stage-builder__roster-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+}
+
+.stage-builder__roster-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.stage-builder__counter {
+    padding: 0.28rem 0.65rem;
+    border: 1px solid var(--stage-line);
+    border-radius: 999px;
+    background: rgb(1 43 28 / 60%);
+    color: var(--stage-gold);
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.stage-builder__roster {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17.5rem), 1fr));
+    gap: 0.65rem;
+}
+
 .stage-builder__member {
     display: flex;
     align-items: center;
-    gap: .75rem;
-    padding: .5rem .75rem;
-    border: 1px solid var(--color-border-light);
-    border-radius: .5rem;
+    gap: 0.65rem;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--stage-line);
+    border-radius: var(--radius-md);
+    background: rgb(1 43 28 / 50%);
+    min-width: 0;
+    transition: border-color 150ms ease, background-color 150ms ease;
 }
-.stage-builder__member label { flex: 1; cursor: pointer; padding-block: .5rem; }
-.stage-builder__member .form-control { width: 4.5rem; }
-.stage-builder__member:has(input:checked) { border-color: var(--color-primary); }
-.stage-builder button { justify-self: start; }
-.stage-builder__note { display: block; color: var(--color-text-secondary); }
-.stage-builder [hidden] { display: none; }
 
-.stage-builder__range, .stage-builder__range > span:last-child {
+.stage-builder__member:hover {
+    border-color: var(--stage-line-strong);
+}
+
+.stage-builder__member:has(input:checked) {
+    border-color: var(--stage-gold);
+    background: rgb(166 130 74 / 14%);
+}
+
+.stage-builder__member--busy {
+    opacity: 0.6;
+}
+
+.stage-builder__member-label {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 0;
+    margin: 0;
+    cursor: pointer;
+}
+
+.stage-builder__member-label input[type="checkbox"] {
+    flex: 0 0 auto;
+    width: 1.1rem;
+    height: 1.1rem;
+    accent-color: var(--stage-gold);
+    cursor: pointer;
+}
+
+.stage-builder__member-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.stage-builder__member-name {
+    color: var(--stage-cream);
+    font-size: 0.9rem;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+.stage-builder__note {
+    display: block;
+    color: var(--stage-muted);
+    font-size: 0.78rem;
+}
+
+.stage-builder__note-inline {
+    color: var(--stage-muted);
+    font-size: 0.82rem;
+}
+
+.stage-builder__seed {
+    width: 4.5rem !important;
+    height: 2.25rem !important;
+    flex-shrink: 0;
+    text-align: center;
+}
+
+.stage-builder__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding-top: 0.25rem;
+}
+
+.stage-builder [hidden] {
+    display: none;
+}
+
+/* Подведение итогов */
+.stage-builder__range,
+.stage-builder__range > span:last-child {
     display: flex;
     align-items: center;
-    gap: .75rem;
+    gap: 0.75rem;
 }
+
 .stage-builder__range {
     justify-content: space-between;
-    padding-block: .4rem;
-    border-bottom: 1px solid var(--color-border-light);
+    flex-wrap: wrap;
+    padding-block: 0.55rem;
+    border-bottom: 1px solid var(--stage-line);
+    color: var(--stage-cream);
 }
-.stage-builder__range .form-control { width: 5rem; }
-#placement-preview { margin-top: 1.5rem; }
+
+.stage-builder__range .form-control {
+    width: 5rem;
+    height: 2.35rem;
+    text-align: center;
+}
+
+.stage-preview {
+    margin-top: 1.5rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--stage-line);
+}
+
+/* Альтернативная готовая схема (details) */
+.stage-preset {
+    padding: 0;
+    overflow: hidden;
+}
+
+.stage-preset__summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: clamp(1rem, 2.2vw, 1.35rem) clamp(1.1rem, 2.5vw, 1.6rem);
+    color: var(--stage-cream);
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+
+.stage-preset__summary::-webkit-details-marker {
+    display: none;
+}
+
+.stage-preset__summary::after {
+    content: "▾";
+    color: var(--stage-gold);
+    font-size: 1rem;
+    transition: transform 160ms ease;
+}
+
+.stage-preset[open] .stage-preset__summary::after {
+    transform: rotate(180deg);
+}
+
+.stage-preset__title {
+    font-size: 1rem;
+}
+
+.stage-preset__badge {
+    margin-left: auto;
+    padding: 0.2rem 0.6rem;
+    border: 1px solid var(--stage-line);
+    border-radius: 999px;
+    background: rgb(166 130 74 / 12%);
+    color: var(--stage-gold);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.stage-preset__body {
+    padding: 0 clamp(1.1rem, 2.5vw, 1.6rem) clamp(1.1rem, 2.5vw, 1.6rem);
+    border-top: 1px solid var(--stage-line);
+    padding-top: 1rem;
+}
+
+/* Таблицы в фирменном стиле */
+.stage-page .table-responsive {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.stage-table,
+.stage-page .table {
+    width: 100%;
+    border-collapse: collapse;
+    color: var(--stage-cream);
+    font-size: 0.9rem;
+}
+
+.stage-table th,
+.stage-page .table th {
+    padding: 0.65rem 0.75rem;
+    border-bottom: 1px solid var(--stage-line-strong);
+    color: var(--stage-gold);
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-align: left;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+}
+
+.stage-table td,
+.stage-page .table td {
+    padding: 0.65rem 0.75rem;
+    border-bottom: 1px solid var(--stage-line);
+    vertical-align: middle;
+}
+
+.stage-table tbody tr:last-child td,
+.stage-page .table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+/* Добавление произвольного матча внутри этапа */
+.stage-add-match {
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--stage-line);
+    border-radius: var(--radius-md);
+    background: rgb(1 43 28 / 45%);
+}
+
+.stage-add-match__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.stage-add-match__sep {
+    color: var(--stage-muted);
+    text-align: center;
+}
+
+/* Карточки матчей внутри этапов */
+.stage-page .bracket-match {
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--stage-line);
+    border-radius: var(--radius-md);
+    background: rgb(1 43 28 / 48%);
+}
+
+.stage-page .bracket-match a {
+    color: var(--stage-gold);
+}
+
+/* Мобильная адаптация */
+@media (max-width: 900px) {
+    .stage-steps {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .stage-builder__fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .stage-add-match__row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .stage-add-match__sep {
+        display: none;
+    }
+
+    .stage-add-match__submit,
+    .stage-builder__actions .btn {
+        width: 100%;
+    }
+}
+
+@media (max-width: 600px) {
+    .stage-page {
+        padding-top: var(--spacing-lg) !important;
+    }
+
+    .stage-builder__roster {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .stage-builder__roster-head {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .stage-builder__roster-tools {
+        justify-content: flex-start;
+    }
+
+    .stage-preset__badge {
+        margin-left: 0;
+    }
+
+    .stage-table th,
+    .stage-table td,
+    .stage-page .table th,
+    .stage-page .table td {
+        padding: 0.55rem 0.5rem;
+        font-size: 0.84rem;
+    }
+}

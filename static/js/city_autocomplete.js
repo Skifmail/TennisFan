@@ -21,42 +21,64 @@
     }
 
     /**
+     * Проверить, является ли элемент полем ввода города/населённого пункта.
+     * @param {Element|null} el
+     * @returns {boolean}
+     */
+    function matchesCityField(el) {
+        if (!el || el.tagName !== "INPUT" || !isTextLikeCityInput(el)) return false;
+        if (el.readOnly || el.disabled) return false;
+        var name = (el.getAttribute("name") || "").toLowerCase();
+        var id = (el.getAttribute("id") || "").toLowerCase();
+        var cls = (el.getAttribute("class") || "").toLowerCase();
+        return (
+            name === "city" ||
+            (id !== "" && id.indexOf("city") !== -1) ||
+            (cls !== "" && cls.indexOf("city") !== -1)
+        );
+    }
+
+    /**
      * Находит все input-поля, относящиеся к городу.
      * @returns {HTMLInputElement[]}
      */
     function findCityInputs() {
-        var seen = {};
         var result = [];
 
         function add(el) {
-            if (!el || seen[el]) return;
-            seen[el] = true;
+            if (!el || result.indexOf(el) !== -1) return;
             result.push(el);
         }
 
         /* name="city" без атрибута type не матчится на input[type="text"] в querySelector */
         var byName = document.querySelectorAll('input[name="city"]');
         for (var i = 0; i < byName.length; i++) {
-            if (isTextLikeCityInput(byName[i])) {
+            if (isTextLikeCityInput(byName[i]) && !byName[i].readOnly && !byName[i].disabled) {
                 add(byName[i]);
             }
         }
 
-        var inputs = document.querySelectorAll('input[type="text"], input[type="search"]');
+        var inputs = document.querySelectorAll("input");
         for (var j = 0; j < inputs.length; j++) {
-            var el = inputs[j];
-            var name = (el.getAttribute("name") || "").toLowerCase();
-            var id = (el.getAttribute("id") || "").toLowerCase();
-            var cls = (el.getAttribute("class") || "").toLowerCase();
-            if (
-                name === "city" ||
-                (id && id.indexOf("city") !== -1) ||
-                (cls && cls.indexOf("city") !== -1)
-            ) {
-                add(el);
+            if (matchesCityField(inputs[j])) {
+                add(inputs[j]);
             }
         }
         return result;
+    }
+
+    /**
+     * Получить код выбранной страны из той же формы (если поле country присутствует).
+     * @param {HTMLInputElement} input
+     * @returns {string}
+     */
+    function resolveFormCountry(input) {
+        var form = input.closest("form");
+        if (!form) return "";
+        var countryEl = form.querySelector('select[name="country"], input[name="country"]');
+        if (!countryEl || !countryEl.value) return "";
+        var val = String(countryEl.value).trim().toUpperCase();
+        return val.length === 2 ? val : "";
     }
 
     /**
@@ -125,16 +147,39 @@
             var value = typeof item === "string"
                 ? item
                 : (item.value || item.label || item.name || "");
+            var region = typeof item === "object" && item ? (item.region || "") : "";
             var row = document.createElement("div");
             row.className = "city-autocomplete__item";
             row.setAttribute("role", "option");
             row.setAttribute("data-index", index);
             row.setAttribute("data-value", value);
-            row.textContent = label;
             row.style.background = "#ffffff";
             row.style.color = "#0f172a";
             row.style.padding = "8px 12px";
             row.style.cursor = "pointer";
+            row.style.display = "flex";
+            row.style.alignItems = "baseline";
+            row.style.justifyContent = "space-between";
+            row.style.gap = "8px";
+
+            var titleSpan = document.createElement("span");
+            titleSpan.textContent = label;
+            row.appendChild(titleSpan);
+
+            if (
+                region &&
+                region.toLowerCase() !== label.toLowerCase() &&
+                label.toLowerCase().indexOf(region.toLowerCase()) === -1
+            ) {
+                var regionSpan = document.createElement("span");
+                regionSpan.className = "city-autocomplete__region";
+                regionSpan.textContent = region;
+                regionSpan.style.fontSize = "0.8em";
+                regionSpan.style.color = "#64748b";
+                regionSpan.style.textAlign = "right";
+                regionSpan.style.flexShrink = "0";
+                row.appendChild(regionSpan);
+            }
 
             // Используем mousedown, чтобы успеть выбрать до blur/focus смены (особенно в админке)
             function handleSelect(event) {
@@ -205,6 +250,10 @@
             }
 
             var url = API_URL + "?q=" + encodeURIComponent(query);
+            var country = resolveFormCountry(input);
+            if (country) {
+                url += "&country=" + encodeURIComponent(country);
+            }
             fetch(url, { signal: abortController.signal })
                 .then(function (res) {
                     return res.json();
@@ -297,6 +346,11 @@
         for (var i = 0; i < inputs.length; i++) {
             attachToInput(inputs[i]);
         }
+        document.addEventListener("focusin", function (e) {
+            if (matchesCityField(e.target)) {
+                attachToInput(e.target);
+            }
+        });
     }
 
     if (document.readyState === "loading") {

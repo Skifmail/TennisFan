@@ -286,7 +286,8 @@ def locality_tokens(value: str) -> list[str]:
     """Разбить строку населённого пункта на сравнимые названия.
 
     «Раменское, Жуковский» даёт оба города. Хвост вроде «Архангельская
-    область» отбрасывается: это регион, а не второй город.
+    область» или название страны («Минск, Беларусь») отбрасывается: это регион,
+    а не второй город.
 
     Args:
         value: Строка из профиля или фильтра.
@@ -294,13 +295,17 @@ def locality_tokens(value: str) -> list[str]:
     Returns:
         list[str]: Названия без типа поселения, в нижнем регистре.
     """
+    from apps.core.countries import normalize_country_code
+
     raw = (value or "").strip()
     if not raw:
         return []
     tokens: list[str] = []
     seen: set[str] = set()
-    for part in re.split(r"[,;/|]", raw):
+    for idx, part in enumerate(re.split(r"[,;/|]", raw)):
         if _REGION_TAIL_RE.search(part):
+            continue
+        if idx > 0 and normalize_country_code(part.strip(), default=""):
             continue
         token = strip_settlement_prefix(part)
         if not token or token in seen:
@@ -411,17 +416,29 @@ def parse_yandex_locality(geo: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _extract_yandex_region(geo: dict[str, Any], meta: dict[str, Any]) -> str:
-    """Достать субъект РФ из AddressDetails или description."""
+    """Достать субъект РФ или зарубежный регион/страну из AddressDetails или description."""
 
+    raw_name = (geo.get("name") or "").strip().casefold()
     try:
-        area = (
-            meta.get("AddressDetails", {})
-            .get("Country", {})
-            .get("AdministrativeArea", {})
-            .get("AdministrativeAreaName")
+        country_info = meta.get("AddressDetails", {}).get("Country", {}) or {}
+        country_code = str(country_info.get("CountryNameCode") or "").strip().upper()
+        country_name = str(country_info.get("CountryName") or "").strip()
+        area_raw = country_info.get("AdministrativeArea", {}).get(
+            "AdministrativeAreaName"
         )
+        area = str(area_raw).strip() if area_raw else ""
+        is_russia = (
+            not (country_code or country_name)
+            or country_code == "RU"
+            or country_name.casefold() in {"россия", "российская федерация", "russia"}
+        )
+        if not is_russia:
+            if area and area.casefold() != raw_name and country_name:
+                return f"{area}, {country_name}"[:100]
+            if country_name:
+                return country_name[:100]
         if area:
-            return str(area).strip()
+            return area[:100]
     except (AttributeError, TypeError):
         pass
     description = (geo.get("description") or "").strip()
@@ -551,6 +568,7 @@ def fetch_yandex_localities(
     api_key: str,
     referer: str = "",
     limit: int = YANDEX_SUGGEST_LIMIT,
+    country_code: str = "",
 ) -> list[dict[str, Any]]:
     """Найти населённые пункты через Yandex Geocoder (kind=locality).
 
@@ -559,6 +577,7 @@ def fetch_yandex_localities(
         api_key: Ключ Geocoder API.
         referer: Referer, если ключ ограничен по домену.
         limit: Максимум результатов.
+        country_code: Необязательный код страны ISO alpha-2 для уточнения поиска.
 
     Returns:
         Список словарей ``parse_yandex_locality``; пустой список при ошибке.
@@ -567,11 +586,13 @@ def fetch_yandex_localities(
     if not api_key or not (query or "").strip():
         return []
 
+    from apps.core.countries import get_country_geocode_name
     from apps.courts.geocoder import _request_yandex
 
     geocode_query = query.strip()
-    if "Россия" not in geocode_query and "Russia" not in geocode_query:
-        geocode_query = f"{geocode_query}, Россия"
+    country_name = get_country_geocode_name(country_code) if country_code else ""
+    if country_name and country_name.casefold() not in geocode_query.casefold():
+        geocode_query = f"{geocode_query}, {country_name}"
 
     members = _request_yandex(
         geocode_query,

@@ -15,6 +15,11 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from apps.core.contact_utils import normalize_max_contact, normalize_phone
+from apps.core.countries import (
+    COUNTRY_CHOICES,
+    DEFAULT_COUNTRY_CODE,
+    normalize_country_code,
+)
 
 from .age import registration_age_error
 from .models import Player
@@ -105,6 +110,21 @@ class UserRegistrationForm(forms.ModelForm):
             }
         ),
         help_text="На этот адрес придёт письмо для подтверждения аккаунта.",
+    )
+    country = forms.ChoiceField(
+        label="Страна *",
+        choices=COUNTRY_CHOICES,
+        initial=DEFAULT_COUNTRY_CODE,
+        required=False,
+        error_messages={
+            "invalid_choice": "Выберите страну из списка.",
+        },
+        widget=forms.Select(
+            attrs={
+                "class": "form-control js-country-select",
+                "data-sync-phone": "#id_phone",
+            }
+        ),
     )
     city = forms.CharField(
         label="Населённый пункт *",
@@ -212,6 +232,13 @@ class UserRegistrationForm(forms.ModelForm):
             raise forms.ValidationError(DUPLICATE_EMAIL_MESSAGE)
         return email
 
+    def clean_country(self) -> str:
+        """Нормализовать выбранную страну к ISO alpha-2 (по умолчанию РФ)."""
+        return normalize_country_code(
+            self.cleaned_data.get("country"),
+            default=DEFAULT_COUNTRY_CODE,
+        )
+
     def clean_city(self) -> str:
         city = (self.cleaned_data.get("city") or "").strip()
         if not city:
@@ -236,7 +263,14 @@ class UserRegistrationForm(forms.ModelForm):
         if not phone_raw:
             raise forms.ValidationError("Укажите телефон.")
 
-        normalized = normalize_phone(phone_raw)
+        raw_country = self.cleaned_data.get("country") or self.data.get(
+            self.add_prefix("country")
+        )
+        default_region = normalize_country_code(
+            str(raw_country) if raw_country else None,
+            default=DEFAULT_COUNTRY_CODE,
+        )
+        normalized = normalize_phone(phone_raw, default_region=default_region)
         if not normalized:
             raise forms.ValidationError(
                 "Введите корректный номер телефона: выберите страну и укажите "
@@ -377,6 +411,7 @@ class PlayerProfileForm(forms.ModelForm):
             "birth_date",
             "gender",
             "forehand",
+            "country",
             "city",
             "bio",
             "telegram",
@@ -390,6 +425,12 @@ class PlayerProfileForm(forms.ModelForm):
             ),
             "gender": forms.Select(attrs={"class": "form-control"}),
             "forehand": forms.Select(attrs={"class": "form-control"}),
+            "country": forms.Select(
+                attrs={
+                    "class": "form-control js-country-select",
+                    "data-sync-phone-if-empty": "#id_phone",
+                }
+            ),
             "city": forms.TextInput(
                 attrs={
                     "class": "form-control",
@@ -410,6 +451,7 @@ class PlayerProfileForm(forms.ModelForm):
             "birth_date": "Дата рождения",
             "gender": "Пол",
             "forehand": "Ведущая рука",
+            "country": "Страна",
             "city": "Населённый пункт",
             "bio": "О себе",
             "telegram": "Telegram",
@@ -430,6 +472,12 @@ class PlayerProfileForm(forms.ModelForm):
             self.fields["last_name"].initial = user.last_name
             self.fields["phone"].initial = user.phone
         self.fields["birth_date"].input_formats = ["%Y-%m-%d"]
+        country_field = self.fields.get("country")
+        if country_field is not None:
+            country_field.required = False
+            country_field.choices = list(COUNTRY_CHOICES)
+            if not getattr(self.instance, "country", None):
+                country_field.initial = DEFAULT_COUNTRY_CODE
         for fn in ("gender", "forehand"):
             f = self.fields.get(fn)
             if f and hasattr(f, "choices") and f.choices:
@@ -474,6 +522,14 @@ class PlayerProfileForm(forms.ModelForm):
             "Дождитесь окончания подписки или отмените её в профиле, после этого можно будет сменить населённый пункт."
         )
 
+    def clean_country(self) -> str:
+        """Сохранить валидный код страны, по умолчанию использовав текущий или РФ."""
+        fallback = getattr(self.instance, "country", None) or DEFAULT_COUNTRY_CODE
+        return normalize_country_code(
+            self.cleaned_data.get("country"),
+            default=normalize_country_code(fallback, default=DEFAULT_COUNTRY_CODE),
+        )
+
     def clean_avatar(self):
         """Корректно обработать очистку аватара через чекбокс ClearableFileInput."""
         if self.data.get("avatar-clear"):
@@ -485,7 +541,16 @@ class PlayerProfileForm(forms.ModelForm):
         raw = (self.cleaned_data.get("phone") or "").strip()
         if not raw:
             return ""
-        normalized = normalize_phone(raw)
+        raw_country = (
+            self.cleaned_data.get("country")
+            or self.data.get(self.add_prefix("country"))
+            or getattr(self.instance, "country", None)
+        )
+        default_region = normalize_country_code(
+            str(raw_country) if raw_country else None,
+            default=DEFAULT_COUNTRY_CODE,
+        )
+        normalized = normalize_phone(raw, default_region=default_region)
         if normalized:
             return normalized
         original = str(getattr(self.user, "phone", "") or "").strip()

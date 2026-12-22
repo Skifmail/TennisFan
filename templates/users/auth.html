@@ -102,6 +102,14 @@
                                     {% endfor %}
                                 {% endif %}
                             </div>
+                            <div class="form-group" id="field-country">
+                                <label class="form-label" for="id_country">{{ register_form.country.label }}</label>
+                                {{ register_form.country }}
+                                <div class="field-error" id="country-error"></div>
+                                {% for error in register_form.country.errors %}
+                                    <p class="text-error form-error">{{ error }}</p>
+                                {% endfor %}
+                            </div>
                             <div class="form-group" id="field-city">
                                 <label class="form-label" for="id_city">{{ register_form.city.label }}</label>
                                 {{ register_form.city }}
@@ -349,6 +357,7 @@
         const emailField = document.getElementById('id_email');
         const passwordField = document.getElementById('id_password');
         const passwordConfirmField = document.getElementById('id_password_confirm');
+        const countryField = document.getElementById('id_country');
         const cityField = document.getElementById('id_city');
         const ntrpField = document.getElementById('id_ntrp_level');
         const phoneField = document.getElementById('id_phone');
@@ -356,6 +365,7 @@
         const emailError = document.getElementById('email-error');
         const passwordError = document.getElementById('password-error');
         const passwordConfirmError = document.getElementById('password_confirm-error');
+        const countryError = document.getElementById('country-error');
         const cityError = document.getElementById('city-error');
         const ntrpError = document.getElementById('ntrp-error');
         const firstNameError = document.getElementById('first_name-error');
@@ -549,6 +559,12 @@
                 check: function (value) {
                     return validateEmail(value.trim()) ? '' : 'Введите корректный email.';
                 }
+            },
+            {
+                input: countryField,
+                hint: countryError,
+                empty: 'Выберите страну.',
+                check: function () { return ''; }
             },
             {
                 input: cityField,

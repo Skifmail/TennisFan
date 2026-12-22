@@ -57,6 +57,7 @@
                     {% include 'users/partials/profile_edit_field.html' with field=form.last_name %}
                     {% include 'users/partials/profile_edit_field.html' with field=form.birth_date %}
                     {% include 'users/partials/profile_edit_field.html' with field=form.gender hint='Необязательное поле.' %}
+                    <div class="profile-editor__wide">{% include 'users/partials/profile_edit_field.html' with field=form.country %}</div>
                     <div class="profile-editor__wide">{% include 'users/partials/profile_edit_field.html' with field=form.city %}</div>
                     <div class="profile-editor__wide">{% include 'users/partials/profile_edit_field.html' with field=form.bio hint='Например, когда и где любите играть и какого соперника ищете.' %}</div>
                 </div>

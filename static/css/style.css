@@ -22,6 +22,7 @@
 @import url('./components/autocomplete.css');
 @import url('./pages/profile.css');
 @import url('./pages/profile-edit.css');
+@import url('./components/country-select.css');
 @import url('./pages/matches.css');
 @import url('./pages/contacts.css');
 @import url('./pages/auth.css');

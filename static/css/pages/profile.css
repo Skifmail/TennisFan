@@ -628,6 +628,18 @@
     text-transform: uppercase;
 }
 
+.profile-country {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-width: 0;
+}
+
+.profile-country__flag {
+    display: inline-block;
+    flex-shrink: 0;
+}
+
 .profile-metrics {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));

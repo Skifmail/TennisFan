@@ -89,6 +89,13 @@
                     {% if request.user == player.user %}
                     <p><strong>Ваш ID в системе</strong> <code>{{ player.id }}</code></p>
                     {% endif %}
+                    <p>
+                        <strong>Страна</strong>
+                        <span class="profile-country">
+                            <span class="{{ player.country_flag_css_class }} profile-country__flag" aria-hidden="true"></span>
+                            <span>{{ player.country_display_name }}</span>
+                        </span>
+                    </p>
                     <p><strong>Населённый пункт</strong> {{ player.city }}</p>
                     <p><strong>Дата рождения</strong> {{ player.birth_date|date:"d.m.Y" }}</p>
                     {% if player.calculated_age %}<p><strong>Возраст</strong> {{ player.calculated_age }} {{ player.calculated_age|years_suffix }}</p>{% endif %}

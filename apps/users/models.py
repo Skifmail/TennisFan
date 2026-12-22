@@ -15,6 +15,14 @@ from apps.core.contact_utils import (
     build_whatsapp_url,
     get_max_display_contact,
 )
+from apps.core.countries import (
+    COUNTRY_CHOICES,
+    DEFAULT_COUNTRY_CODE,
+    get_country_flag_css_class,
+    get_country_flag_emoji,
+    get_country_name,
+    normalize_country_code,
+)
 from apps.core.sports import Sport
 from config.validators import CompressImageFieldsMixin, validate_image_max_2mb
 
@@ -147,6 +155,13 @@ class Player(CompressImageFieldsMixin, models.Model):
         blank=True,
         storage=None,  # Use default storage from settings
         validators=[validate_image_max_2mb],
+    )
+    country = models.CharField(
+        "Страна",
+        max_length=2,
+        choices=COUNTRY_CHOICES,
+        default=DEFAULT_COUNTRY_CODE,
+        blank=True,
     )
     city = models.CharField("Населённый пункт", max_length=100, blank=True, default="")
     ntrp_level = models.DecimalField(
@@ -291,10 +306,26 @@ class Player(CompressImageFieldsMixin, models.Model):
         return years
 
     @property
+    def country_display_name(self) -> str:
+        """Локализованное название страны игрока (по умолчанию Российская Федерация)."""
+        return get_country_name(self.country or DEFAULT_COUNTRY_CODE)
+
+    @property
+    def country_flag_css_class(self) -> str:
+        """CSS-класс флага страны для спрайта ``intl-tel-input``."""
+        return get_country_flag_css_class(self.country or DEFAULT_COUNTRY_CODE)
+
+    @property
+    def country_flag_emoji(self) -> str:
+        """Unicode-флаг страны игрока."""
+        return get_country_flag_emoji(self.country or DEFAULT_COUNTRY_CODE)
+
+    @property
     def calculated_age(self):
         return self._calculate_age(self.birth_date)
 
     def save(self, *args, **kwargs):
+        self.country = normalize_country_code(self.country)
         self.age = self._calculate_age(self.birth_date)
         super().save(*args, **kwargs)
 

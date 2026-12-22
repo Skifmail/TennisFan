@@ -1,0 +1,16 @@
+{% if field %}
+<div class="upa-toggle{% if field.errors %} upa-toggle--error{% endif %}{% if field.field.disabled %} upa-toggle--disabled{% endif %}">
+    <label class="upa-toggle__row" for="{{ field.id_for_label }}">
+        <span class="upa-toggle__box">{{ field }}</span>
+        <span class="upa-toggle__content">
+            <span class="upa-toggle__title">{{ label_override|default:field.label }}</span>
+            {% if help_override %}
+            <span class="upa-toggle__desc">{{ help_override }}</span>
+            {% elif field.help_text %}
+            <span class="upa-toggle__desc">{{ field.help_text|safe }}</span>
+            {% endif %}
+        </span>
+    </label>
+    {{ field.errors }}
+</div>
+{% endif %}

@@ -1,0 +1,17 @@
+{% if field %}
+<div class="upa-field{% if field.errors %} upa-field--error{% endif %}{% if span == 'full' %} upa-field--full{% endif %}">
+    <label class="upa-label" for="{{ field.id_for_label }}">
+        <span>{{ label_override|default:field.label }}</span>
+        {% if field.field.required %}<span class="upa-req" aria-hidden="true">*</span>{% endif %}
+    </label>
+    <div class="upa-widget-wrap">
+        {{ field }}
+    </div>
+    {{ field.errors }}
+    {% if help_override %}
+    <div class="upa-help">{{ help_override }}</div>
+    {% elif field.help_text %}
+    <div class="upa-help">{{ field.help_text|safe }}</div>
+    {% endif %}
+</div>
+{% endif %}

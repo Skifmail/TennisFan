@@ -1,24 +1,40 @@
-"""Users admin configuration."""
+"""Конфигурация Django Admin для единого раздела «Игроки» и связанных моделей users."""
+
+from __future__ import annotations
 
 from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any, cast
 
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
+from django.contrib.admin.utils import get_deleted_objects as admin_get_deleted_objects
+from django.contrib.admin.views.main import ChangeList
+from django.contrib.admin.widgets import FilteredSelectMultiple
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.contrib.auth.models import Group, Permission
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.db.models import Count, Max, Min, Q, QuerySet, Sum
-from django.http import HttpRequest, HttpResponse
-from django.urls import reverse
+from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.urls import URLPattern, path, reverse
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.safestring import mark_safe
 
+from apps.core.countries import get_country_flag_emoji, get_country_name
+from apps.core.sports import Sport
 from apps.tournaments.postpayment import phone_to_tel_href
 
+from .admin_services import (
+    build_player_card_context,
+    build_players_changelist_summary,
+    get_unlinked_users_list,
+)
 from .models import (
     Notification,
-    NtrpTestResult,
     Player,
     PlayerCRM,
     PlayerSportProfile,
@@ -29,40 +45,33 @@ from .skill_levels import skill_with_ntrp
 
 
 def _case_variants_for_cyrillic(value: str) -> list[str]:
-    """
-    Сгенерировать варианты регистра для поиска по кириллице.
+    """Сгенерировать варианты регистра для поиска по кириллице.
 
-    Поиск выполняется через case-sensitive `contains`, поэтому для регистронезависимости
-    подставляем варианты: `lower/upper/title`.
+    Поиск выполняется через case-sensitive ``contains``, поэтому для
+    регистронезависимости подставляем варианты ``lower/upper/title``.
 
     Args:
         value: Исходная строка токена поиска.
 
     Returns:
-        Список уникальных вариантов, пригодных для `__contains`.
+        Список уникальных вариантов, пригодных для ``__contains``.
     """
-
     variants = [value, value.lower(), value.upper(), value.title()]
-    # Убираем дубликаты с сохранением порядка.
     return list(dict.fromkeys(v for v in variants if v))
 
 
 def _phone_variants_for_search(token: str) -> list[str]:
-    """
-    Нормализовать телефонный токен для поиска в `User.phone`.
+    """Нормализовать телефонный токен для поиска в ``User.phone``.
 
-    Поддерживаются варианты ввода:
-    - `+79381138222`
-    - `79381138222`
-    - `9381138222`
+    Поддерживаются варианты ввода ``+79381138222``, ``79381138222``,
+    ``89381138222`` и ``9381138222``.
 
     Args:
         token: Строка из поля поиска админки.
 
     Returns:
-        Список вариантов, которые можно подставлять в `__contains`.
+        Список вариантов, которые можно подставлять в ``__contains``.
     """
-
     digits = "".join(ch for ch in token if ch.isdigit())
     if not digits:
         return []
@@ -74,7 +83,6 @@ def _phone_variants_for_search(token: str) -> list[str]:
         elif digits.startswith("7"):
             normalized_digits = digits
     elif len(digits) == 10:
-        # Для РФ 10 цифр обычно начинаются с 9 (9XXXXXXXXX), приводим к 7XXXXXXXXXX.
         normalized_digits = "7" + digits
 
     if not normalized_digits:
@@ -90,25 +98,103 @@ def _phone_variants_for_search(token: str) -> list[str]:
     return list(dict.fromkeys(variants))
 
 
+def _cascade_deleted_objects_for_users(
+    users: Sequence[User] | QuerySet[User],
+    request: HttpRequest,
+    admin_site: admin.AdminSite,
+) -> tuple[list[Any], dict[str, int], set[str], list[Any]]:
+    """Подготовить дерево каскадного удаления аккаунтов с правом суперпользователя.
+
+    Запрет ручного удаления уведомлений и журналов не блокирует полное удаление
+    аккаунта суперпользователем. Список последствий сохраняется на экране подтверждения.
+
+    Args:
+        users: Удаляемые пользователи.
+        request: Запрос администратора.
+        admin_site: Экземпляр ``AdminSite``.
+
+    Returns:
+        Кортеж ``(deleted_objects, model_count, perms_needed, protected)``.
+    """
+    deleted, model_count, perms_needed, protected = admin_get_deleted_objects(
+        users, request, admin_site
+    )
+    if cast(User, request.user).is_superuser:
+        perms_needed = set()
+    return list(deleted), dict(model_count), set(perms_needed), list(protected)
+
+
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
-    """Admin configuration for User model."""
+    """Служебная конфигурация UserAdmin.
+
+    Скрыта из левого меню в пользу единого раздела «Игроки», но остаётся
+    зарегистрированной для работы ``autocomplete_fields``, ``raw_id_fields``,
+    смены пароля и редактирования редких системных аккаунтов без профиля ``Player``.
+    """
+
+    def get_model_perms(self, request: HttpRequest) -> dict[str, bool]:
+        """Скрыть пункт «Пользователи» из навигации админки (объединён с «Игроки»).
+
+        Args:
+            request: Запрос администратора.
+
+        Returns:
+            Пустой словарь прав для меню.
+        """
+        return {}
 
     def get_deleted_objects(
         self, objs: Sequence[User] | QuerySet[User], request: HttpRequest
     ) -> tuple[list[Any], dict[str, int], set[str], list[Any]]:
-        """Разрешает суперпользователю удалить аккаунт вместе с его историей.
+        """Разрешить суперпользователю удалить аккаунт вместе с его историей."""
+        return _cascade_deleted_objects_for_users(objs, request, self.admin_site)
 
-        Запрет ручного удаления уведомлений и журналов не должен блокировать
-        каскадное удаление аккаунта. Список последствий и защищённых объектов
-        сохраняется для штатного экрана подтверждения Django.
+    def changelist_view(
+        self, request: HttpRequest, extra_context: dict[str, Any] | None = None
+    ) -> HttpResponse:
+        """Перенаправить прямой вход в список пользователей в единый раздел «Игроки».
+
+        Сохраняет штатную работу всплывающих окон ``raw_id_fields`` и POST-действий.
         """
-        deleted, counts, permissions, protected = super().get_deleted_objects(
-            objs, request
+        if (
+            request.method == "GET"
+            and "_popup" not in request.GET
+            and "_to_field" not in request.GET
+        ):
+            return HttpResponseRedirect(reverse("admin:users_player_changelist"))
+        return super().changelist_view(request, extra_context=extra_context)
+
+    def change_view(
+        self,
+        request: HttpRequest,
+        object_id: str,
+        form_url: str = "",
+        extra_context: dict[str, Any] | None = None,
+    ) -> HttpResponse:
+        """Перенаправить карточку пользователя в единую карточку игрока, если она есть."""
+        if request.method == "GET" and "_popup" not in request.GET:
+            player = Player.objects.filter(user_id=object_id).only("pk").first()
+            if player is not None:
+                return HttpResponseRedirect(
+                    reverse("admin:users_player_change", args=[player.pk])
+                )
+        return super().change_view(
+            request, object_id, form_url=form_url, extra_context=extra_context
         )
-        if cast(User, request.user).is_superuser:
-            permissions = set()
-        return deleted, counts, permissions, protected
+
+    def user_change_password(
+        self, request: HttpRequest, id: str, form_url: str = ""
+    ) -> HttpResponse:
+        """После смены пароля вернуть администратора обратно в единую карточку игрока."""
+        response = super().user_change_password(request, id, form_url=form_url)
+        if isinstance(response, HttpResponseRedirect):
+            player = Player.objects.filter(user_id=id).only("pk").first()
+            if player is not None:
+                return HttpResponseRedirect(
+                    reverse("admin:users_player_change", args=[player.pk])
+                )
+        return response
 
     readonly_fields = (
         "last_login",
@@ -182,18 +268,7 @@ class UserAdmin(BaseUserAdmin):
         queryset: QuerySet[User],
         search_term: str,
     ) -> tuple[QuerySet[User], bool]:
-        """
-        Выполнить поиск по email/ФИО/телефону с учетом регистра кириллицы.
-
-        Args:
-            request: Текущий HTTP-запрос админки.
-            queryset: Базовый queryset для фильтрации.
-            search_term: Строка поиска из формы админки.
-
-        Returns:
-            Кортеж (queryset, may_have_duplicates).
-        """
-
+        """Выполнить поиск по email/ФИО/телефону с учётом регистра кириллицы."""
         if not search_term:
             return queryset, False
 
@@ -225,14 +300,7 @@ class UserAdmin(BaseUserAdmin):
 
     @admin.display(description="Согласия и акцепты")
     def legal_acceptances_summary(self, obj: User | None) -> str:
-        """Показать сводку по юридическим согласиям пользователя.
-
-        Args:
-            obj (User | None): Пользователь, открытый в админке.
-
-        Returns:
-            str: HTML-блок со списком юридических согласий.
-        """
+        """Показать сводку по юридическим согласиям пользователя."""
         if obj is None:
             return "Сохраните пользователя, чтобы увидеть историю согласий."
 
@@ -246,7 +314,6 @@ class UserAdmin(BaseUserAdmin):
         )[:5]
 
         sections: list[str] = []
-
         if legal_logs:
             legal_rows = format_html_join(
                 "",
@@ -303,14 +370,7 @@ class UserAdmin(BaseUserAdmin):
 
     @admin.display(description="Подписка")
     def subscription_summary(self, obj: User | None) -> str:
-        """Показать сводку по текущей подписке пользователя.
-
-        Args:
-            obj (User | None): Пользователь, открытый в админке.
-
-        Returns:
-            str: HTML-блок с данными о подписке.
-        """
+        """Показать сводку по текущей подписке пользователя."""
         if obj is None:
             return "Сохраните пользователя, чтобы увидеть подписку."
 
@@ -353,14 +413,7 @@ class UserAdmin(BaseUserAdmin):
 
     @admin.display(description="Сохранённые способы оплаты")
     def payment_methods_summary(self, obj: User | None) -> str:
-        """Показать сохранённые карты и статус автосписания.
-
-        Args:
-            obj (User | None): Пользователь, открытый в админке.
-
-        Returns:
-            str: HTML-блок с картами пользователя.
-        """
+        """Показать сохранённые карты и статус автосписания."""
         if obj is None:
             return "Сохраните пользователя, чтобы увидеть способы оплаты."
 
@@ -390,14 +443,7 @@ class UserAdmin(BaseUserAdmin):
 
     @admin.display(description="История оплат")
     def payments_summary(self, obj: User | None) -> str:
-        """Показать агрегированную сводку и последние оплаты пользователя.
-
-        Args:
-            obj (User | None): Пользователь, открытый в админке.
-
-        Returns:
-            str: HTML-блок со сводкой по оплатам.
-        """
+        """Показать агрегированную сводку и последние оплаты пользователя."""
         if obj is None:
             return "Сохраните пользователя, чтобы увидеть историю оплат."
 
@@ -451,226 +497,486 @@ class UserAdmin(BaseUserAdmin):
         )
 
 
-class PlayerAdminForm(forms.ModelForm):
-    """Форма редактирования игрока с числовым отображением уровней силы в селекте."""
+# ---------------------------------------------------------------------------
+# Единая форма и конфигурация раздела «Игроки» (User + Player в одном месте)
+# ---------------------------------------------------------------------------
 
+
+class PlayerAdminForm(forms.ModelForm):
+    """Единая форма редактирования и создания игрока вместе с аккаунтом User."""
+
+    _current_user: User | None = None
+
+    # Поля аккаунта User
+    email = forms.EmailField(
+        label="Email (логин для входа)",
+        required=False,
+        widget=forms.EmailInput(attrs={"placeholder": "name@example.com"}),
+    )
+    first_name = forms.CharField(
+        label="Имя",
+        max_length=150,
+        required=False,
+        widget=forms.TextInput(attrs={"placeholder": "Имя игрока"}),
+    )
+    last_name = forms.CharField(
+        label="Фамилия",
+        max_length=150,
+        required=False,
+        widget=forms.TextInput(attrs={"placeholder": "Фамилия игрока"}),
+    )
+    phone = forms.CharField(
+        label="Телефон",
+        max_length=20,
+        required=False,
+        widget=forms.TextInput(attrs={"placeholder": "+7 999 000 00 00"}),
+    )
+    email_verified = forms.BooleanField(
+        label="Email подтверждён",
+        required=False,
+        initial=True,
+        help_text="Если включено, игроку не нужно переходить по ссылке из письма подтверждения.",
+    )
+    is_active = forms.BooleanField(
+        label="Аккаунт активен (разрешён вход)",
+        required=False,
+        initial=True,
+        help_text="Выключите вместо удаления, чтобы временно закрыть игроку вход на платформу.",
+    )
+    is_staff = forms.BooleanField(
+        label="Доступ в админ-панель (персонал)",
+        required=False,
+        initial=False,
+        help_text="Разрешает пользователю входить в административную панель по выданным правам.",
+    )
+    is_superuser = forms.BooleanField(
+        label="Суперпользователь (полные права)",
+        required=False,
+        initial=False,
+        help_text="Даёт полный доступ ко всем разделам админки без ограничений.",
+    )
+    groups = forms.ModelMultipleChoiceField(
+        queryset=Group.objects.all(),
+        required=False,
+        label="Группы прав",
+        widget=FilteredSelectMultiple("группы", is_stacked=False),
+        help_text="Назначает готовый набор прав сотруднику (например, модератор или тренер).",
+    )
+    user_permissions = forms.ModelMultipleChoiceField(
+        queryset=Permission.objects.select_related("content_type").all(),
+        required=False,
+        label="Индивидуальные права",
+        widget=FilteredSelectMultiple("права пользователя", is_stacked=False),
+        help_text="Точечные права поверх групп (для обычных игроков оставляйте пустым).",
+    )
+
+    # Поля создания нового аккаунта (только на форме добавления)
+    existing_user = forms.ModelChoiceField(
+        queryset=User.objects.none(),
+        required=False,
+        label="Существующий системный аккаунт (необязательно)",
+        help_text="Оставьте пустым для создания нового аккаунта или выберите уже созданный аккаунт без анкеты.",
+    )
+    password1 = forms.CharField(
+        label="Пароль для входа",
+        required=False,
+        strip=False,
+        widget=forms.PasswordInput(
+            attrs={
+                "autocomplete": "new-password",
+                "placeholder": "Необязательно (можно сбросить по почте)",
+            }
+        ),
+        help_text="Если оставить пустым, игрок сможет войти через соцсети или задать пароль через «Забыли пароль».",
+    )
+    password2 = forms.CharField(
+        label="Повторите пароль",
+        required=False,
+        strip=False,
+        widget=forms.PasswordInput(
+            attrs={
+                "autocomplete": "new-password",
+                "placeholder": "Повторите пароль",
+            }
+        ),
+    )
+
+    # Понятные подписи игровых полей
     skill_level = forms.ChoiceField(
         choices=[(code, skill_with_ntrp(code)) for code, _ in SkillLevel.choices],
-        label="Уровень силы",
+        label="Категория силы",
         required=True,
+        help_text="Словесная ступень уровня игрока для допуска в турниры.",
     )
 
     class Meta:
         model = Player
-        fields = "__all__"
+        fields = (
+            "avatar",
+            "country",
+            "city",
+            "birth_date",
+            "gender",
+            "forehand",
+            "bio",
+            "telegram",
+            "whatsapp",
+            "max_contact",
+            "skill_level",
+            "ntrp_level",
+            "total_points",
+            "hidden_rating",
+            "matches_played",
+            "matches_won",
+            "tennis_entry_level_set",
+            "is_verified",
+            "is_legend",
+            "is_hidden_on_home",
+            "has_ever_paid_subscription",
+            "is_bye",
+        )
+        labels = {
+            "ntrp_level": "Точный индекс силы (NTRP)",
+            "total_points": "Рейтинг FAN (очки)",
+            "hidden_rating": "Скрытый рейтинг",
+            "matches_played": "Сыграно матчей",
+            "matches_won": "Выиграно матчей",
+            "tennis_entry_level_set": "Стартовый уровень зафиксирован",
+            "is_verified": "Профиль проверен и подтверждён",
+            "is_legend": "Статус «Легенда»",
+            "is_hidden_on_home": "Скрыть из рейтинга на главной",
+            "has_ever_paid_subscription": "Уже использовал первую подписку за 1 ₽",
+            "is_bye": "Служебный игрок «Свободный круг (bye)»",
+        }
+        widgets = {
+            "bio": forms.Textarea(
+                attrs={
+                    "rows": 3,
+                    "placeholder": "Короткий рассказ игрока о себе, опыте и стиле игры…",
+                }
+            ),
+            "telegram": forms.TextInput(attrs={"placeholder": "@username или ссылка"}),
+            "whatsapp": forms.TextInput(attrs={"placeholder": "+79990000000"}),
+            "max_contact": forms.TextInput(
+                attrs={"placeholder": "Ссылка на профиль MAX или телефон"}
+            ),
+            "city": forms.TextInput(attrs={"placeholder": "Начните вводить город…"}),
+        }
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Инициализировать форму значениями связанного пользователя и правами редактора."""
+        super().__init__(*args, **kwargs)
+        is_editing = bool(self.instance and self.instance.pk)
+        editor = self._current_user
+        can_manage_privileges = bool(editor and editor.is_superuser)
 
-class NtrpTestResultInline(admin.TabularInline):
-    """Inline-отображение результатов теста NTRP в карточке игрока."""
+        if is_editing:
+            account = self.instance.user
+            self.fields["email"].initial = account.email or ""
+            self.fields["first_name"].initial = account.first_name
+            self.fields["last_name"].initial = account.last_name
+            self.fields["phone"].initial = account.phone
+            self.fields["email_verified"].initial = account.email_verified
+            self.fields["is_active"].initial = account.is_active
+            self.fields["is_staff"].initial = account.is_staff
+            self.fields["is_superuser"].initial = account.is_superuser
+            self.fields["groups"].initial = account.groups.all()
+            self.fields["user_permissions"].initial = account.user_permissions.all()
+            self.fields.pop("existing_user", None)
+            self.fields.pop("password1", None)
+            self.fields.pop("password2", None)
+        else:
+            self.fields["existing_user"].queryset = User.objects.filter(
+                player__isnull=True
+            ).order_by("email")
 
-    model = NtrpTestResult
-    extra = 0
-    can_delete = False
-    readonly_fields = (
-        "created_at",
-        "source",
-        "total_score",
-        "level",
-        "starting_points",
-        "applied_to_rating",
-        "answers_display",
-    )
-    fields = readonly_fields
+        if not can_manage_privileges:
+            for priv_field in (
+                "is_staff",
+                "is_superuser",
+                "groups",
+                "user_permissions",
+            ):
+                if priv_field in self.fields:
+                    self.fields[priv_field].disabled = True
 
-    def has_add_permission(self, request, obj=None) -> bool:
-        """Запретить ручное добавление результатов теста из админки."""
-        return False
+    def clean(self) -> dict[str, Any]:
+        """Провалидировать уникальность email, пароль и защиту от самоблокировки."""
+        cleaned_data = cast(dict[str, Any], super().clean())
+        is_editing = bool(self.instance and self.instance.pk)
+        existing_user = cast(User | None, cleaned_data.get("existing_user"))
+        target_user: User | None = self.instance.user if is_editing else existing_user
 
-    @admin.display(description="Ответы по вопросам")
-    def answers_display(self, obj: NtrpTestResult) -> str:
-        """Отформатированные ответы на вопросы теста для отображения в админке.
+        raw_email = (cleaned_data.get("email") or "").strip().lower()
+        normalized_email: str | None = raw_email or None
+        cleaned_data["email"] = normalized_email
 
-        Табличное представление, адаптированное под мобильные устройства.
-
-        Args:
-            obj (NtrpTestResult): Экземпляр результата теста.
-
-        Returns:
-            str: HTML-разметка таблицы с ответами.
-        """
-        if not obj or not obj.answers:
-            return "Ответы отсутствуют."
-
-        rows: list[str] = []
-        for raw in obj.answers:
-            index_raw = raw.get("index")
-            num = index_raw + 1 if isinstance(index_raw, int) else "—"
-            score = raw.get("option_score")
-            label = raw.get("option_label") or ""
-            question = raw.get("question") or ""
-            # Короткий заголовок вопроса + сам ответ
-            answer_text = f"<div class='ntrp-answer-question'>{question}</div><div class='ntrp-answer-text'>{label}</div>"
-            rows.append(
-                f"<tr>"
-                f"<td class='ntrp-cell-index'>{num}</td>"
-                f"<td class='ntrp-cell-score'>{score if score is not None else '—'}</td>"
-                f"<td class='ntrp-cell-answer'>{answer_text}</td>"
-                f"</tr>"
+        if not is_editing and existing_user is None and not normalized_email:
+            self.add_error(
+                "email",
+                "Укажите email для нового игрока (или выберите существующий системный аккаунт).",
             )
 
-        table_html = """
-<style>
-  .ntrp-answers-table {
-    width: 100%;
-    border-collapse: collapse;
-    margin: 0.5rem 0;
-    font-size: 13px;
-  }
-  .ntrp-answers-table th,
-  .ntrp-answers-table td {
-    border: 1px solid #ddd;
-    padding: 4px 6px;
-    vertical-align: top;
-    white-space: normal;
-  }
-  .ntrp-answers-table th {
-    background: #f5f5f5;
-    font-weight: 600;
-    text-align: left;
-  }
-  .ntrp-answer-question {
-    font-weight: 600;
-    margin-bottom: 2px;
-  }
-  .ntrp-answer-text {
-    font-weight: 400;
-  }
-</style>
-<table class="ntrp-answers-table">
-  <thead>
-    <tr>
-      <th>№</th>
-      <th>Баллы</th>
-      <th>Ответ</th>
-    </tr>
-  </thead>
-  <tbody>
-    __ROWS_PLACEHOLDER__
-  </tbody>
-</table>
-"""
+        if normalized_email:
+            conflict_qs = User.objects.filter(email__iexact=normalized_email)
+            if target_user is not None:
+                conflict_qs = conflict_qs.exclude(pk=target_user.pk)
+            if conflict_qs.exists():
+                self.add_error(
+                    "email",
+                    "Аккаунт с таким email уже существует в базе.",
+                )
 
-        table_html = table_html.replace("__ROWS_PLACEHOLDER__", "".join(rows))
+        if not is_editing and existing_user is None:
+            pw1 = cleaned_data.get("password1") or ""
+            pw2 = cleaned_data.get("password2") or ""
+            if pw1 or pw2:
+                if pw1 != pw2:
+                    self.add_error("password2", "Пароли не совпадают.")
+                else:
+                    try:
+                        validate_password(pw1)
+                    except ValidationError as exc:
+                        self.add_error("password1", exc)
 
-        return cast(str, mark_safe(table_html))
+        editor = self._current_user
+        if (
+            target_user is not None
+            and editor is not None
+            and target_user.pk == editor.pk
+        ):
+            if not cleaned_data.get("is_active", True):
+                self.add_error(
+                    "is_active",
+                    "Нельзя заблокировать собственный аккаунт, под которым вы вошли в админку.",
+                )
+            if not cleaned_data.get("is_staff", True):
+                self.add_error(
+                    "is_staff",
+                    "Нельзя снять доступ в админ-панель у собственного аккаунта.",
+                )
+            if editor.is_superuser and not cleaned_data.get("is_superuser", True):
+                self.add_error(
+                    "is_superuser",
+                    "Нельзя снять права суперпользователя у собственного аккаунта.",
+                )
+
+        return cleaned_data
+
+
+class PlayerSportProfileInlineForm(forms.ModelForm):
+    """Форма дополнительных видов спорта (Падел и др.) без дублирования Тенниса."""
+
+    class Meta:
+        model = PlayerSportProfile
+        fields = (
+            "sport",
+            "skill_level",
+            "ntrp_level",
+            "total_points",
+            "hidden_rating",
+            "matches_played",
+            "matches_won",
+            "entry_level_set",
+        )
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Оставить в списке выбора только дополнительные виды спорта (не Теннис)."""
+        super().__init__(*args, **kwargs)
+        non_tennis_choices = [
+            (code, label) for code, label in Sport.choices if code != Sport.TENNIS
+        ]
+        if non_tennis_choices and "sport" in self.fields:
+            self.fields["sport"].choices = non_tennis_choices
+            if not self.instance.pk:
+                self.fields["sport"].initial = non_tennis_choices[0][0]
 
 
 class PlayerSportProfileInline(admin.TabularInline):
-    """Профили силы по виду спорта."""
+    """Дополнительные спортивные профили игрока (Падел)."""
 
     model = PlayerSportProfile
+    form = PlayerSportProfileInlineForm
     extra = 0
+    verbose_name = "Дополнительный вид спорта"
+    verbose_name_plural = "Дополнительные виды спорта (Падел)"
     fields = (
         "sport",
+        "skill_level",
         "ntrp_level",
         "total_points",
         "hidden_rating",
-        "skill_level",
         "matches_played",
         "matches_won",
         "entry_level_set",
     )
 
+    def get_queryset(self, request: HttpRequest) -> QuerySet[PlayerSportProfile]:
+        """Исключить зеркальный профиль Тенниса, редактируемый прямо в карточке игрока."""
+        return super().get_queryset(request).exclude(sport=Sport.TENNIS)
+
+
+class PlayerCountryUsedFilter(admin.SimpleListFilter):
+    """Фильтр стран, показывающий только страны, которые реально есть у игроков."""
+
+    title = "Страна"
+    parameter_name = "country_used"
+
+    def lookups(
+        self, request: HttpRequest, model_admin: admin.ModelAdmin
+    ) -> list[tuple[str, str]]:
+        """Собрать компактный список реально используемых стран с флагами."""
+        codes = (
+            Player.objects.exclude(country="")
+            .values_list("country", flat=True)
+            .distinct()
+        )
+        items: list[tuple[str, str]] = []
+        for code in sorted(set(codes)):
+            flag = get_country_flag_emoji(code)
+            name = get_country_name(code)
+            label = f"{flag} {name}".strip() if flag else name
+            items.append((code, label))
+        return items
+
+    def queryset(
+        self, request: HttpRequest, queryset: QuerySet[Player]
+    ) -> QuerySet[Player]:
+        """Отфильтровать игроков по выбранному коду страны."""
+        value = self.value()
+        if not value:
+            return queryset
+        return queryset.filter(country=value)
+
+
+class PlayerAccountRoleFilter(admin.SimpleListFilter):
+    """Фильтр игроков по состоянию аккаунта, ролям и подтверждению почты."""
+
+    title = "Аккаунт и доступ"
+    parameter_name = "account_role"
+
+    def lookups(
+        self, request: HttpRequest, model_admin: admin.ModelAdmin
+    ) -> list[tuple[str, str]]:
+        """Вернуть варианты фильтрации по аккаунту User."""
+        return [
+            ("active", "Активные аккаунты"),
+            ("blocked", "Вход заблокирован"),
+            ("staff", "Персонал и администраторы"),
+            ("superuser", "Суперпользователи"),
+            ("unverified_email", "Email не подтверждён"),
+        ]
+
+    def queryset(
+        self, request: HttpRequest, queryset: QuerySet[Player]
+    ) -> QuerySet[Player]:
+        """Применить фильтр к связанной модели User."""
+        val = self.value()
+        if val == "active":
+            return queryset.filter(user__is_active=True)
+        if val == "blocked":
+            return queryset.filter(user__is_active=False)
+        if val == "staff":
+            return queryset.filter(user__is_staff=True)
+        if val == "superuser":
+            return queryset.filter(user__is_superuser=True)
+        if val == "unverified_email":
+            return queryset.filter(user__email_verified=False)
+        return queryset
+
+
+class PlayerSubscriptionStatusFilter(admin.SimpleListFilter):
+    """Фильтр игроков по наличию платной подписки и балансу FT."""
+
+    title = "Подписка и FT"
+    parameter_name = "sub_state"
+
+    def lookups(
+        self, request: HttpRequest, model_admin: admin.ModelAdmin
+    ) -> list[tuple[str, str]]:
+        """Варианты фильтрации по подписке."""
+        return [
+            ("paid", "Активная платная подписка"),
+            ("free", "Бесплатный тариф / без подписки"),
+            ("has_ft", "Есть баланс FT (> 0)"),
+        ]
+
+    def queryset(
+        self, request: HttpRequest, queryset: QuerySet[Player]
+    ) -> QuerySet[Player]:
+        """Применить фильтр по подписке пользователя."""
+        val = self.value()
+        now = timezone.now()
+        paid_q = (
+            Q(user__subscription__is_active=True)
+            & ~Q(user__subscription__tier__name="free")
+            & (
+                Q(user__subscription__end_date__isnull=True)
+                | Q(user__subscription__end_date__gt=now)
+            )
+        )
+        if val == "paid":
+            return queryset.filter(paid_q)
+        if val == "free":
+            return queryset.exclude(paid_q)
+        if val == "has_ft":
+            return queryset.filter(user__subscription__fancoin_balance__gt=0)
+        return queryset
+
+
+class PlayerChangeList(ChangeList):
+    """Список игроков с поддержкой служебного параметра просмотра системных аккаунтов."""
+
+    def get_filters_params(
+        self, params: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Исключить ``unlinked_accounts`` из ORM-фильтров таблицы ``Player``."""
+        lookup_params = dict(super().get_filters_params(params))
+        lookup_params.pop("unlinked_accounts", None)
+        return lookup_params
+
 
 @admin.register(Player)
 class PlayerAdmin(admin.ModelAdmin):
-    """Admin configuration for Player model."""
+    """Единый раздел управления игроками и их аккаунтами в Django Admin."""
 
     form = PlayerAdminForm
-    inlines = (NtrpTestResultInline, PlayerSportProfileInline)
+    inlines = (PlayerSportProfileInline,)
+    change_list_template = "admin/users/player/change_list.html"
+    change_form_template = "admin/users/player/change_form.html"
     ordering = ("-created_at",)
+    list_per_page = 40
+
+    def get_changelist(self, request: HttpRequest, **kwargs: Any) -> type[ChangeList]:
+        """Вернуть кастомный ChangeList, игнорирующий служебный параметр среза."""
+        return PlayerChangeList
 
     class Media:
-        """Подключить автодополнение населённых пунктов в карточке игрока."""
+        """Подключить автодополнение городов, контроль несохранённых правок и стили."""
 
-        js = ("js/city_autocomplete.js",)
+        js = ("js/city_autocomplete.js", "admin/js/users_player_admin.js")
+        css = {"all": ("admin/css/users_player_admin.css",)}
 
     list_display = (
-        "user_email",
-        "user_last_name",
-        "user_first_name",
+        "player_identity_col",
+        "contacts_col",
+        "location_col",
+        "strength_col",
+        "matches_col",
+        "subscription_col",
         "is_verified",
-        "country_display",
-        "city",
-        "skill_level_with_ntrp",
-        "gender",
-        "ntrp_level",
-        "total_points",
-        "matches_played",
-        "matches_won",
-        "is_bye",
-        "is_legend",
-        "is_hidden_on_home",
+        "activity_col",
     )
-
-    @admin.display(description="Страна", ordering="country")
-    def country_display(self, obj: Player) -> str:
-        """Вернуть флаг и локализованное название страны игрока."""
-        flag = obj.country_flag_emoji
-        name = obj.country_display_name
-        return f"{flag} {name}".strip() if flag else name
-
-    @admin.display(description="Email", ordering="user__email")
-    def user_email(self, obj: Player) -> str:
-        """Вернуть email пользователя игрока.
-
-        Args:
-            obj: Экземпляр игрока.
-
-        Returns:
-            Email пользователя.
-        """
-
-        return cast(str, obj.user.email)
-
-    @admin.display(description="Фамилия", ordering="user__last_name")
-    def user_last_name(self, obj: Player) -> str:
-        """Вернуть фамилию пользователя игрока.
-
-        Args:
-            obj: Экземпляр игрока.
-
-        Returns:
-            Фамилия пользователя.
-        """
-
-        return cast(str, obj.user.last_name)
-
-    @admin.display(description="Имя", ordering="user__first_name")
-    def user_first_name(self, obj: Player) -> str:
-        """Вернуть имя пользователя игрока.
-
-        Args:
-            obj: Экземпляр игрока.
-
-        Returns:
-            Имя пользователя.
-        """
-
-        return cast(str, obj.user.first_name)
-
-    @admin.display(description="Уровень силы")
-    def skill_level_with_ntrp(self, obj: Player) -> str:
-        """Возвращает уровень силы с числовым диапазоном NTRP."""
-        return skill_with_ntrp(obj.skill_level) if obj.skill_level else ""
-
+    list_display_links = ("player_identity_col",)
+    list_editable = ("is_verified",)
     list_filter = (
-        "country",
-        "city",
+        "is_verified",
+        PlayerAccountRoleFilter,
+        PlayerSubscriptionStatusFilter,
         "skill_level",
         "gender",
+        PlayerCountryUsedFilter,
         "forehand",
-        "is_verified",
         "is_legend",
         "is_hidden_on_home",
         "is_bye",
@@ -680,10 +986,255 @@ class PlayerAdmin(admin.ModelAdmin):
         "user__first_name",
         "user__last_name",
         "user__phone",
+        "city",
+        "telegram",
+        "whatsapp",
     )
-    list_editable = ("is_verified", "is_legend", "is_hidden_on_home")
-    raw_id_fields = ("user",)
-    readonly_fields = ("created_at", "updated_at")
+    actions = (
+        "action_verify_players",
+        "action_unverify_players",
+        "action_activate_accounts",
+        "action_block_accounts",
+        "action_hide_on_home",
+        "action_show_on_home",
+    )
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Player]:
+        """Оптимизировать выборку связей User и подписки для быстрого списка."""
+        return (
+            super()
+            .get_queryset(request)
+            .select_related(
+                "user",
+                "user__subscription",
+                "user__subscription__tier",
+            )
+        )
+
+    def get_urls(self) -> list[URLPattern]:
+        """Добавить служебный маршрут создания анкеты игрока для системного аккаунта."""
+        urls = cast(list[URLPattern], super().get_urls())
+        custom: list[URLPattern] = [
+            path(
+                "create-from-user/<int:user_id>/",
+                self.admin_site.admin_view(self.create_player_from_user_view),
+                name="users_player_create_from_user",
+            ),
+        ]
+        return custom + urls
+
+    def create_player_from_user_view(
+        self, request: HttpRequest, user_id: int
+    ) -> HttpResponse:
+        """Создать профиль ``Player`` для существующего системного ``User`` в 1 клик."""
+        if not self.has_add_permission(request):
+            raise PermissionDenied
+        if request.method != "POST":
+            return HttpResponseRedirect(reverse("admin:users_player_changelist"))
+
+        account = User.objects.filter(pk=user_id).first()
+        if account is None:
+            self.message_user(request, "Пользователь не найден.", level=messages.ERROR)
+            return HttpResponseRedirect(reverse("admin:users_player_changelist"))
+
+        player, created = Player.objects.get_or_create(user=account)
+        if created:
+            self.message_user(
+                request,
+                f"Анкета игрока создана для аккаунта {account.email or account.pk}.",
+                level=messages.SUCCESS,
+            )
+        return HttpResponseRedirect(
+            reverse("admin:users_player_change", args=[player.pk])
+        )
+
+    def get_form(
+        self,
+        request: HttpRequest,
+        obj: Player | None = None,
+        change: bool = False,
+        **kwargs: Any,
+    ) -> type[forms.ModelForm]:
+        """Передать текущего администратора в форму для проверки привилегий."""
+        base_form = super().get_form(request, obj=obj, change=change, **kwargs)
+        current_user = cast(User, request.user)
+
+        class RequestAwarePlayerAdminForm(base_form):  # type: ignore[valid-type,misc]
+            _current_user = current_user
+
+        return RequestAwarePlayerAdminForm
+
+    def save_model(
+        self,
+        request: HttpRequest,
+        obj: Player,
+        form: forms.ModelForm,
+        change: bool,
+    ) -> None:
+        """Атомарно сохранить данные аккаунта ``User`` и анкеты ``Player``."""
+        cd = form.cleaned_data
+        editor = cast(User, request.user)
+
+        with transaction.atomic():
+            if change:
+                account = obj.user
+                account.email = cd.get("email")
+                account.first_name = cd.get("first_name") or ""
+                account.last_name = cd.get("last_name") or ""
+                account.phone = cd.get("phone") or ""
+                account.email_verified = bool(cd.get("email_verified"))
+                account.is_active = bool(cd.get("is_active"))
+                if editor.is_superuser:
+                    account.is_staff = bool(cd.get("is_staff"))
+                    account.is_superuser = bool(cd.get("is_superuser"))
+                account.save()
+            else:
+                existing_user = cast(User | None, cd.get("existing_user"))
+                if existing_user is not None:
+                    account = existing_user
+                    if cd.get("email") is not None:
+                        account.email = cd.get("email")
+                    if cd.get("first_name"):
+                        account.first_name = cd["first_name"]
+                    if cd.get("last_name"):
+                        account.last_name = cd["last_name"]
+                    if cd.get("phone"):
+                        account.phone = cd["phone"]
+                    account.email_verified = bool(cd.get("email_verified"))
+                    account.is_active = bool(cd.get("is_active"))
+                    if editor.is_superuser:
+                        account.is_staff = bool(cd.get("is_staff"))
+                        account.is_superuser = bool(cd.get("is_superuser"))
+                    account.save()
+                else:
+                    account = User(
+                        email=cd.get("email"),
+                        first_name=cd.get("first_name") or "",
+                        last_name=cd.get("last_name") or "",
+                        phone=cd.get("phone") or "",
+                        email_verified=bool(cd.get("email_verified")),
+                        is_active=bool(cd.get("is_active")),
+                        is_staff=(
+                            bool(cd.get("is_staff")) if editor.is_superuser else False
+                        ),
+                        is_superuser=(
+                            bool(cd.get("is_superuser"))
+                            if editor.is_superuser
+                            else False
+                        ),
+                    )
+                    pw1 = cd.get("password1") or ""
+                    if pw1:
+                        account.set_password(pw1)
+                    else:
+                        account.set_unusable_password()
+                    account.save()
+                obj.user = account
+
+            if editor.is_superuser:
+                account.groups.set(cd.get("groups") or [])
+                account.user_permissions.set(cd.get("user_permissions") or [])
+
+            super().save_model(request, obj, form, change)
+
+    def _safe_unsaved_redirect(
+        self, request: HttpRequest
+    ) -> HttpResponseRedirect | None:
+        """Вернуть безопасный редирект после «Сохранить и перейти» в окне подтверждения."""
+        target = (request.POST.get("_unsaved_redirect_to") or "").strip()
+        if not target:
+            return None
+        if url_has_allowed_host_and_scheme(
+            target,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        ):
+            return HttpResponseRedirect(target)
+        return None
+
+    def response_add(
+        self,
+        request: HttpRequest,
+        obj: Player,
+        post_url_continue: str | None = None,
+    ) -> HttpResponse:
+        """После создания игрока перейти по целевой ссылке, если выбран выход с сохранением."""
+        response = super().response_add(request, obj, post_url_continue)
+        custom_redirect = self._safe_unsaved_redirect(request)
+        return custom_redirect if custom_redirect is not None else response
+
+    def response_change(
+        self,
+        request: HttpRequest,
+        obj: Player,
+    ) -> HttpResponse:
+        """После сохранения карточки игрока перейти по целевой ссылке, если выбран выход с сохранением."""
+        response = super().response_change(request, obj)
+        custom_redirect = self._safe_unsaved_redirect(request)
+        return custom_redirect if custom_redirect is not None else response
+
+    def get_deleted_objects(
+        self, objs: Sequence[Player] | QuerySet[Player], request: HttpRequest
+    ) -> tuple[list[Any], dict[str, int], set[str], list[Any]]:
+        """Показать полное каскадное удаление аккаунта ``User`` вместе с ``Player``."""
+        user_ids = [item.user_id for item in objs]
+        users = User.objects.filter(pk__in=user_ids)
+        return _cascade_deleted_objects_for_users(users, request, self.admin_site)
+
+    def delete_model(self, request: HttpRequest, obj: Player) -> None:
+        """Удалить весь аккаунт пользователя вместе с профилем игрока без осиротевших записей."""
+        if obj.user_id == request.user.pk:
+            self.message_user(
+                request,
+                "Нельзя удалить собственный аккаунт администратора.",
+                level=messages.ERROR,
+            )
+            return
+        obj.user.delete()
+
+    def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Player]) -> None:
+        """Массово удалить выбранные аккаунты и анкеты игроков, защищая текущий аккаунт."""
+        user_ids = list(
+            queryset.exclude(user_id=request.user.pk).values_list("user_id", flat=True)
+        )
+        if user_ids:
+            User.objects.filter(pk__in=user_ids).delete()
+
+    def changelist_view(
+        self, request: HttpRequest, extra_context: dict[str, Any] | None = None
+    ) -> HttpResponse:
+        """Передать KPI-сводку и список системных аккаунтов в шаблон списка игроков."""
+        context = dict(extra_context or {})
+        summary = build_players_changelist_summary()
+        scope = request.GET.get("unlinked_accounts") == "1"
+        context["players_summary"] = summary
+        context["show_unlinked_accounts"] = scope
+        if scope:
+            context["unlinked_users"] = get_unlinked_users_list()
+        context["crm_changelist_url"] = reverse("admin:users_playercrm_changelist")
+        return super().changelist_view(request, extra_context=context)
+
+    def render_change_form(
+        self,
+        request: HttpRequest,
+        context: dict[str, Any],
+        add: bool = False,
+        change: bool = False,
+        form_url: str = "",
+        obj: Player | None = None,
+    ) -> HttpResponse:
+        """Обогатить карточку игрока сводкой аккаунта, подписок, оплат, матчей и тестов."""
+        editor = cast(User, request.user)
+        context["can_manage_privileges"] = bool(editor.is_superuser)
+        if obj is not None and obj.pk:
+            context["pcard"] = build_player_card_context(obj)
+        else:
+            context["unlinked_users_count"] = User.objects.filter(
+                player__isnull=True
+            ).count()
+        return super().render_change_form(
+            request, context, add=add, change=change, form_url=form_url, obj=obj
+        )
 
     def get_search_results(
         self,
@@ -691,18 +1242,7 @@ class PlayerAdmin(admin.ModelAdmin):
         queryset: QuerySet[Player],
         search_term: str,
     ) -> tuple[QuerySet[Player], bool]:
-        """
-        Выполнить поиск по email/ФИО/телефону игрока с учетом регистра кириллицы.
-
-        Args:
-            request: Текущий HTTP-запрос админки.
-            queryset: Базовый queryset для фильтрации.
-            search_term: Строка поиска из формы админки.
-
-        Returns:
-            Кортеж (queryset, may_have_duplicates).
-        """
-
+        """Поиск по ФИО, email, телефону, городу и мессенджерам с учётом кириллицы."""
         if not search_term:
             return queryset, False
 
@@ -712,49 +1252,321 @@ class PlayerAdmin(admin.ModelAdmin):
 
         combined_q = Q()
         for token in tokens:
-            email_q = Q(user__email__icontains=token)
-
-            name_q = Q()
+            token_q = (
+                Q(user__email__icontains=token)
+                | Q(telegram__icontains=token)
+                | Q(whatsapp__icontains=token)
+            )
             for variant in _case_variants_for_cyrillic(token):
-                name_q |= Q(user__last_name__contains=variant)
-                name_q |= Q(user__first_name__contains=variant)
+                token_q |= Q(user__last_name__contains=variant)
+                token_q |= Q(user__first_name__contains=variant)
+                token_q |= Q(city__contains=variant)
 
-            token_q = email_q | name_q
-
-            phone_variants = _phone_variants_for_search(token)
-            if phone_variants:
-                phone_q = Q()
-                for variant in phone_variants:
-                    phone_q |= Q(user__phone__contains=variant)
-                token_q |= phone_q
+            for phone_variant in _phone_variants_for_search(token):
+                token_q |= Q(user__phone__contains=phone_variant)
+                token_q |= Q(whatsapp__contains=phone_variant)
 
             combined_q &= token_q
 
         return queryset.filter(combined_q), False
 
-    fieldsets = (
-        ("Пользователь", {"fields": ("user", "avatar")}),
-        (
-            "Основная информация",
-            {
-                "fields": (
-                    "skill_level",
-                    "birth_date",
-                    "gender",
-                    "forehand",
-                    "country",
-                    "city",
-                    "age",
+    # ------------------------------------------------------------------
+    # Колонки единого списка «Игроки»
+    # ------------------------------------------------------------------
+
+    @admin.display(description="Игрок и аккаунт", ordering="user__last_name")
+    def player_identity_col(self, obj: Player) -> str:
+        """Компактная карточка игрока: аватар, ФИО, email и статусные бейджи."""
+        user = obj.user
+        full_name = (
+            f"{user.last_name} {user.first_name}".strip()
+            or user.email
+            or f"Игрок #{obj.pk}"
+        )
+        email = user.email or "Без email"
+
+        avatar_html: str
+        avatar_url = ""
+        if obj.avatar:
+            try:
+                avatar_url = obj.avatar.url
+            except ValueError:
+                avatar_url = ""
+        if avatar_url:
+            avatar_html = str(
+                format_html(
+                    '<img src="{}" alt="" class="upa-list-avatar" loading="lazy">',
+                    avatar_url,
                 )
-            },
-        ),
-        ("О себе", {"fields": ("bio",)}),
-        ("Уровень силы", {"fields": ("ntrp_level",)}),
-        ("Контакты", {"fields": ("telegram", "whatsapp", "max_contact")}),
-        ("Статистика", {"fields": ("total_points", "matches_played", "matches_won")}),
-        ("Статус", {"fields": ("is_verified", "is_legend", "is_hidden_on_home")}),
-        ("Даты", {"fields": ("created_at", "updated_at")}),
-    )
+            )
+        else:
+            initials = (
+                f"{(user.last_name or '')[:1]}{(user.first_name or '')[:1]}".upper()
+                or (email[:2].upper() if email else "ИГ")
+            )
+            avatar_html = str(
+                format_html(
+                    '<span class="upa-list-avatar upa-list-avatar--initials">{}</span>',
+                    initials,
+                )
+            )
+
+        badges: list[str] = []
+        if user.is_superuser:
+            badges.append(
+                '<span class="upa-mini-badge upa-mini-badge--indigo">Суперадмин</span>'
+            )
+        elif user.is_staff:
+            badges.append(
+                '<span class="upa-mini-badge upa-mini-badge--indigo">Персонал</span>'
+            )
+        if not user.is_active:
+            badges.append(
+                '<span class="upa-mini-badge upa-mini-badge--danger">Заблокирован</span>'
+            )
+        if user.email and not user.email_verified:
+            badges.append(
+                '<span class="upa-mini-badge upa-mini-badge--warn">Почта не подтв.</span>'
+            )
+        if obj.is_legend:
+            badges.append(
+                '<span class="upa-mini-badge upa-mini-badge--gold">Легенда</span>'
+            )
+        if obj.is_hidden_on_home:
+            badges.append(
+                '<span class="upa-mini-badge upa-mini-badge--muted">Скрыт с главной</span>'
+            )
+        if obj.is_bye:
+            badges.append(
+                '<span class="upa-mini-badge upa-mini-badge--muted">Bye</span>'
+            )
+
+        badges_html = (
+            f'<div class="upa-list-badges">{"".join(badges)}</div>' if badges else ""
+        )
+        return cast(
+            str,
+            format_html(
+                '<div class="upa-list-identity">'
+                "{}"
+                '<div class="upa-list-identity__body">'
+                '<div class="upa-list-identity__name">{}</div>'
+                '<div class="upa-list-identity__sub">{}</div>'
+                "{}"
+                "</div>"
+                "</div>",
+                mark_safe(avatar_html),
+                full_name,
+                email,
+                mark_safe(badges_html),
+            ),
+        )
+
+    @admin.display(description="Контакты", ordering="user__phone")
+    def contacts_col(self, obj: Player) -> str:
+        """Телефон и быстрые индикаторы мессенджеров."""
+        phone = (obj.user.phone or "").strip()
+        tel = phone_to_tel_href(phone)
+        channels: list[str] = []
+        if obj.telegram:
+            channels.append('<span class="upa-chan-chip">TG</span>')
+        if obj.whatsapp:
+            channels.append('<span class="upa-chan-chip">WA</span>')
+        if obj.max_contact:
+            channels.append('<span class="upa-chan-chip">MAX</span>')
+        channels_html = (
+            f'<div class="upa-chan-row">{"".join(channels)}</div>' if channels else ""
+        )
+        if tel:
+            phone_html = str(
+                format_html(
+                    '<a href="{}" class="upa-phone-link" onclick="event.stopPropagation();">{}</a>',
+                    tel,
+                    phone,
+                )
+            )
+        elif phone:
+            phone_html = str(format_html("<span>{}</span>", phone))
+        else:
+            phone_html = '<span class="upa-quiet">Нет телефона</span>'
+        return cast(
+            str,
+            format_html("{}{}", mark_safe(phone_html), mark_safe(channels_html)),
+        )
+
+    @admin.display(description="Локация", ordering="city")
+    def location_col(self, obj: Player) -> str:
+        """Флаг страны и населённый пункт в одной аккуратной ячейке."""
+        flag = obj.country_flag_emoji
+        country = obj.country_display_name
+        city = (obj.city or "").strip()
+        if city:
+            return cast(
+                str,
+                format_html(
+                    '<div class="upa-loc-city">{} {}</div>'
+                    '<div class="upa-loc-sub">{}</div>',
+                    flag,
+                    city,
+                    country,
+                ),
+            )
+        return cast(
+            str,
+            format_html(
+                '<div class="upa-loc-city">{} {}</div>'
+                '<div class="upa-quiet">Город не указан</div>',
+                flag,
+                country,
+            ),
+        )
+
+    @admin.display(description="Сила и FAN", ordering="-total_points")
+    def strength_col(self, obj: Player) -> str:
+        """Понятное отображение категории, числового NTRP и очков FAN без дублей."""
+        skill_title = obj.get_skill_level_display() if obj.skill_level else "—"
+        return cast(
+            str,
+            format_html(
+                '<div class="upa-strength-top">'
+                '<span class="upa-ntrp-pill">NTRP {}</span>'
+                '<strong class="upa-fan-pts">{} FAN</strong>'
+                "</div>"
+                '<div class="upa-loc-sub">{}</div>',
+                f"{obj.ntrp_level:.2f}",
+                f"{obj.total_points:.0f}",
+                skill_title,
+            ),
+        )
+
+    @admin.display(description="Матчи", ordering="-matches_played")
+    def matches_col(self, obj: Player) -> str:
+        """Сыгранные матчи, победы и процент побед."""
+        if not obj.matches_played:
+            return cast(str, mark_safe('<span class="upa-quiet">0 матчей</span>'))
+        return cast(
+            str,
+            format_html(
+                '<div class="upa-tabular"><strong>{}</strong> игр · <strong>{}</strong> поб.</div>'
+                '<div class="upa-loc-sub">Винрейт {}%</div>',
+                obj.matches_played,
+                obj.matches_won,
+                obj.win_rate,
+            ),
+        )
+
+    @admin.display(description="Подписка")
+    def subscription_col(self, obj: Player) -> str:
+        """Текущий тариф подписки и баланс FT."""
+        try:
+            sub = obj.user.subscription
+        except Exception:
+            sub = None
+
+        if sub is None:
+            return cast(str, mark_safe('<span class="upa-quiet">Бесплатный</span>'))
+
+        tier_label = sub.tier.get_name_display()
+        is_paid = not getattr(sub.tier, "is_free_tier", sub.tier.name == "free")
+        is_valid = bool(sub.is_valid()) if hasattr(sub, "is_valid") else sub.is_active
+        ft_html = (
+            str(
+                format_html(
+                    '<div class="upa-loc-sub">Баланс: {} FT</div>',
+                    sub.fancoin_balance,
+                )
+            )
+            if sub.fancoin_balance
+            else ""
+        )
+        tone = (
+            "upa-mini-badge--ok" if (is_paid and is_valid) else "upa-mini-badge--muted"
+        )
+        return cast(
+            str,
+            format_html(
+                '<span class="upa-mini-badge {}">{}</span>{}',
+                tone,
+                tier_label,
+                mark_safe(ft_html),
+            ),
+        )
+
+    @admin.display(description="Активность", ordering="-created_at")
+    def activity_col(self, obj: Player) -> str:
+        """Дата регистрации и последнего входа на сайт."""
+        reg_str = timezone.localtime(obj.created_at).strftime("%d.%m.%Y")
+        last_login = obj.user.last_login
+        login_str = (
+            f"вход {timezone.localtime(last_login).strftime('%d.%m.%Y')}"
+            if last_login
+            else "ещё не входил"
+        )
+        return cast(
+            str,
+            format_html(
+                '<div class="upa-tabular">Рег. {}</div>'
+                '<div class="upa-loc-sub">{}</div>',
+                reg_str,
+                login_str,
+            ),
+        )
+
+    # ------------------------------------------------------------------
+    # Массовые действия в списке «Игроки»
+    # ------------------------------------------------------------------
+
+    @admin.action(description="Подтвердить выбранных игроков")
+    def action_verify_players(
+        self, request: HttpRequest, queryset: QuerySet[Player]
+    ) -> None:
+        """Массово установить ``is_verified=True``."""
+        updated = queryset.update(is_verified=True)
+        self.message_user(request, f"Подтверждено игроков: {updated}.")
+
+    @admin.action(description="Снять подтверждение у выбранных игроков")
+    def action_unverify_players(
+        self, request: HttpRequest, queryset: QuerySet[Player]
+    ) -> None:
+        """Массово установить ``is_verified=False``."""
+        updated = queryset.update(is_verified=False)
+        self.message_user(request, f"Снято подтверждение у игроков: {updated}.")
+
+    @admin.action(description="Разблокировать вход на сайт (активировать аккаунты)")
+    def action_activate_accounts(
+        self, request: HttpRequest, queryset: QuerySet[Player]
+    ) -> None:
+        """Массово активировать связанные аккаунты ``User``."""
+        user_ids = list(queryset.values_list("user_id", flat=True))
+        updated = User.objects.filter(pk__in=user_ids).update(is_active=True)
+        self.message_user(request, f"Разблокировано аккаунтов: {updated}.")
+
+    @admin.action(description="Заблокировать вход на сайт (без удаления истории)")
+    def action_block_accounts(
+        self, request: HttpRequest, queryset: QuerySet[Player]
+    ) -> None:
+        """Массово деактивировать выбранные аккаунты, кроме текущего администратора."""
+        user_ids = list(
+            queryset.exclude(user_id=request.user.pk).values_list("user_id", flat=True)
+        )
+        updated = User.objects.filter(pk__in=user_ids).update(is_active=False)
+        self.message_user(request, f"Заблокировано аккаунтов: {updated}.")
+
+    @admin.action(description="Скрыть из блока рейтинга на главной")
+    def action_hide_on_home(
+        self, request: HttpRequest, queryset: QuerySet[Player]
+    ) -> None:
+        """Массово установить ``is_hidden_on_home=True``."""
+        updated = queryset.update(is_hidden_on_home=True)
+        self.message_user(request, f"Скрыто с главной страницы: {updated}.")
+
+    @admin.action(description="Вернуть отображение в рейтинге на главной")
+    def action_show_on_home(
+        self, request: HttpRequest, queryset: QuerySet[Player]
+    ) -> None:
+        """Массово установить ``is_hidden_on_home=False``."""
+        updated = queryset.update(is_hidden_on_home=False)
+        self.message_user(request, f"Возвращено на главную страницу: {updated}.")
 
 
 @admin.register(Notification)
@@ -777,42 +1589,19 @@ class NotificationAdmin(admin.ModelAdmin):
     search_fields = ("message", "user__email")
 
     def has_add_permission(self, request: HttpRequest) -> bool:
-        """Направляет ручную отправку в центр с проверкой каналов и аудитории.
-
-        Args:
-            request: Запрос администратора.
-
-        Returns:
-            False: отправка выполняется через ручные рассылки.
-        """
+        """Направляет ручную отправку в центр с проверкой каналов и аудитории."""
         return False
 
     def has_change_permission(
         self, request: HttpRequest, obj: Notification | None = None
     ) -> bool:
-        """Не позволяет подменить получателя или содержимое истории.
-
-        Args:
-            request: Запрос администратора.
-            obj: Запись ЛК.
-
-        Returns:
-            False: доступна штатная страница просмотра Django Admin.
-        """
+        """Не позволяет подменить получателя или содержимое истории."""
         return False
 
     def has_delete_permission(
         self, request: HttpRequest, obj: Notification | None = None
     ) -> bool:
-        """Сохраняет историю независимо от настроек доставки.
-
-        Args:
-            request: Запрос администратора.
-            obj: Запись ЛК.
-
-        Returns:
-            False: записи не удаляются через старый интерфейс.
-        """
+        """Сохраняет историю независимо от настроек доставки."""
         return False
 
 
@@ -863,13 +1652,15 @@ class CRMOutreachStatusFilter(admin.SimpleListFilter):
     def lookups(
         self, request: HttpRequest, model_admin: admin.ModelAdmin
     ) -> list[tuple[str, str]]:
+        """Вернуть статусы прозвона турниров."""
         from apps.tournaments.models import TournamentOutreachStatus
 
-        return list(TournamentOutreachStatus.choices)
+        return [(code, str(label)) for code, label in TournamentOutreachStatus.choices]
 
     def queryset(
         self, request: HttpRequest, queryset: QuerySet[PlayerCRM]
     ) -> QuerySet[PlayerCRM]:
+        """Отфильтровать клиентов по статусу прозвона."""
         value = self.value()
         if not value:
             return queryset
@@ -885,6 +1676,7 @@ class CRMCallbackFilter(admin.SimpleListFilter):
     def lookups(
         self, request: HttpRequest, model_admin: admin.ModelAdmin
     ) -> list[tuple[str, str]]:
+        """Вернуть варианты активности CRM."""
         return [
             ("due_today", "Перезвонить сегодня"),
             ("overdue", "Просроченные перезвоны"),
@@ -896,6 +1688,7 @@ class CRMCallbackFilter(admin.SimpleListFilter):
     def queryset(
         self, request: HttpRequest, queryset: QuerySet[PlayerCRM]
     ) -> QuerySet[PlayerCRM]:
+        """Отфильтровать клиентов по дате перезвона и наличию контактов."""
         from apps.tournaments.models import TournamentOutreachStatus
 
         value = self.value()
@@ -1298,6 +2091,7 @@ class PlayerCRMAdmin(admin.ModelAdmin):
                 and rec.callback_date is not None
             )
             phone = (player.user.phone or "").strip()
+            player_url = reverse("admin:users_player_change", args=[player.pk])
             context["crm"] = {
                 "player": player,
                 "full_name": player.user.get_full_name().strip() or player.user.email,
@@ -1310,12 +2104,8 @@ class PlayerCRMAdmin(admin.ModelAdmin):
                 ),
                 "telegram": player.telegram,
                 "whatsapp": player.whatsapp,
-                "player_admin_url": reverse(
-                    "admin:users_player_change", args=[player.pk]
-                ),
-                "user_admin_url": reverse(
-                    "admin:users_user_change", args=[player.user_id]
-                ),
+                "player_admin_url": player_url,
+                "user_admin_url": player_url,
                 "kpis": {
                     "tournaments_played": len(participated_ids),
                     "tournaments_contacted": len(records),

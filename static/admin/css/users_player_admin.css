@@ -1,0 +1,1418 @@
+/* Единая дизайн-система раздела «Игроки» в Django Admin (светлая и тёмная темы) */
+
+.upa-shell,
+.upa-cl-header,
+.upa-unlinked-panel,
+.model-player #changelist {
+    --upa-ease: cubic-bezier(0.23, 1, 0.32, 1);
+    --upa-bg: var(--body-bg, #ffffff);
+    --upa-bg-alt: var(--darkened-bg, #f8fafc);
+    --upa-fg: var(--body-fg, #1f2328);
+    --upa-muted: var(--body-quiet-color, #656d76);
+    --upa-border: var(--border-color, #d0d7de);
+    --upa-hairline: var(--hairline-color, #e5e7eb);
+    --upa-accent: var(--primary, #417690);
+    --upa-btn-bg: var(--button-bg, #417690);
+    --upa-btn-fg: var(--button-fg, #ffffff);
+    --upa-danger: var(--error-fg, #dc2626);
+    box-sizing: border-box;
+}
+
+.upa-shell *,
+.upa-cl-header *,
+.upa-unlinked-panel * {
+    box-sizing: border-box;
+}
+
+/* Снятие узких ограничений ширины стандартного Django Admin */
+.app-users.model-player #content-start,
+.app-users.model-player #content,
+.app-users.model-player #content-main {
+    min-width: 0;
+    max-width: 100%;
+    float: none;
+    width: 100%;
+}
+
+.upa-shell {
+    max-width: 90rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.15rem;
+}
+
+.upa-tabular {
+    font-variant-numeric: tabular-nums;
+}
+
+.upa-quiet {
+    color: var(--upa-muted);
+    font-size: 0.8rem;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Кнопки, бейджи и пилюли                                                    */
+/* -------------------------------------------------------------------------- */
+
+.upa-btn,
+a.upa-btn:link,
+a.upa-btn:visited {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.38rem;
+    padding: 0.46rem 0.85rem;
+    border-radius: 8px;
+    font-size: 0.83rem;
+    font-weight: 600;
+    line-height: 1.25;
+    text-decoration: none;
+    cursor: pointer;
+    color: var(--upa-fg);
+    background: var(--upa-bg-alt);
+    border: 1px solid var(--upa-border);
+    transition: border-color 140ms var(--upa-ease), background-color 140ms var(--upa-ease), transform 120ms var(--upa-ease);
+    white-space: nowrap;
+}
+
+.upa-btn:active {
+    transform: scale(0.98);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .upa-btn:hover,
+    a.upa-btn:hover {
+        border-color: var(--upa-accent);
+        text-decoration: none;
+    }
+}
+
+.upa-btn--sm,
+a.upa-btn--sm:link,
+a.upa-btn--sm:visited {
+    padding: 0.32rem 0.68rem;
+    font-size: 0.78rem;
+    border-radius: 7px;
+}
+
+.upa-btn--primary,
+a.upa-btn--primary:link,
+a.upa-btn--primary:visited {
+    background: var(--upa-btn-bg);
+    color: var(--upa-btn-fg);
+    border-color: transparent;
+}
+
+.upa-btn--call,
+a.upa-btn--call:link,
+a.upa-btn--call:visited {
+    background: #16a34a;
+    color: #ffffff;
+    border-color: #15803d;
+}
+
+.upa-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.62rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+.upa-badge--neutral {
+    background: var(--upa-bg-alt);
+    color: var(--upa-fg);
+    border: 1px solid var(--upa-border);
+}
+
+.upa-badge--ok,
+.upa-mini-badge--ok {
+    background: rgba(34, 197, 94, 0.16);
+    color: #16a34a;
+    border: 1px solid rgba(34, 197, 94, 0.36);
+}
+
+.upa-badge--warn,
+.upa-mini-badge--warn {
+    background: rgba(245, 158, 11, 0.16);
+    color: #d97706;
+    border: 1px solid rgba(245, 158, 11, 0.38);
+}
+
+.upa-badge--danger,
+.upa-mini-badge--danger {
+    background: rgba(239, 68, 68, 0.16);
+    color: #ef4444;
+    border: 1px solid rgba(239, 68, 68, 0.38);
+}
+
+.upa-badge--indigo,
+.upa-mini-badge--indigo {
+    background: rgba(99, 102, 241, 0.16);
+    color: #6366f1;
+    border: 1px solid rgba(99, 102, 241, 0.38);
+}
+
+.upa-badge--gold,
+.upa-mini-badge--gold {
+    background: rgba(234, 179, 8, 0.18);
+    color: #ca8a04;
+    border: 1px solid rgba(234, 179, 8, 0.42);
+}
+
+.upa-badge--muted,
+.upa-mini-badge--muted {
+    background: rgba(148, 163, 184, 0.14);
+    color: var(--upa-muted);
+    border: 1px solid var(--upa-border);
+}
+
+[data-theme="dark"] .upa-badge--ok,
+[data-theme="dark"] .upa-mini-badge--ok {
+    color: #4ade80;
+}
+
+[data-theme="dark"] .upa-badge--warn,
+[data-theme="dark"] .upa-mini-badge--warn {
+    color: #fbbf24;
+}
+
+[data-theme="dark"] .upa-badge--danger,
+[data-theme="dark"] .upa-mini-badge--danger {
+    color: #f87171;
+}
+
+[data-theme="dark"] .upa-badge--indigo,
+[data-theme="dark"] .upa-mini-badge--indigo {
+    color: #a5b4fc;
+}
+
+[data-theme="dark"] .upa-badge--gold,
+[data-theme="dark"] .upa-mini-badge--gold {
+    color: #fde047;
+}
+
+.upa-mini-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.12rem 0.48rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+
+.upa-ntrp-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.14rem 0.52rem;
+    border-radius: 6px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: rgba(59, 130, 246, 0.15);
+    color: #3b82f6;
+    border: 1px solid rgba(59, 130, 246, 0.34);
+    white-space: nowrap;
+}
+
+[data-theme="dark"] .upa-ntrp-pill {
+    color: #60a5fa;
+}
+
+.upa-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.24rem 0.6rem;
+    border-radius: 7px;
+    font-size: 0.76rem;
+    color: var(--upa-muted);
+    background: var(--upa-bg-alt);
+    border: 1px solid var(--upa-border);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Список «Игроки» (Changelist)                                               */
+/* -------------------------------------------------------------------------- */
+
+/* Прячем дублирующую стандартную кнопку «Добавить игрока» в правом углу,
+   так как она уже вынесена в верхнюю панель раздела */
+.model-player.change-list .object-tools {
+    display: none;
+}
+
+.upa-cl-header {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    padding: 1rem 1.2rem;
+    margin-bottom: 1rem;
+    background: var(--upa-bg);
+    border: 1px solid var(--upa-border);
+    border-radius: 12px;
+}
+
+.upa-cl-header__top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.85rem;
+}
+
+.upa-cl-header__title {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--upa-fg);
+}
+
+.upa-cl-header__subtitle {
+    margin: 0.2rem 0 0;
+    font-size: 0.82rem;
+    color: var(--upa-muted);
+}
+
+.upa-cl-header__actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.upa-kpi-chips {
+    display: flex;
+    align-items: stretch;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+}
+
+.upa-kpi-chip,
+a.upa-kpi-chip:link,
+a.upa-kpi-chip:visited {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.42rem 0.78rem;
+    border-radius: 9px;
+    background: var(--upa-bg-alt);
+    border: 1px solid var(--upa-border);
+    color: var(--upa-fg);
+    text-decoration: none;
+    font-size: 0.8rem;
+    transition: border-color 140ms var(--upa-ease), background-color 140ms var(--upa-ease);
+}
+
+.upa-kpi-chip--dashed {
+    border-style: dashed;
+}
+
+.upa-kpi-chip--active,
+a.upa-kpi-chip--active:link,
+a.upa-kpi-chip--active:visited {
+    border-color: var(--upa-accent);
+    background: var(--selected-bg, rgba(65, 118, 144, 0.14));
+}
+
+.upa-kpi-chip__label {
+    color: var(--upa-muted);
+    font-weight: 500;
+}
+
+.upa-kpi-chip--active .upa-kpi-chip__label {
+    color: var(--upa-fg);
+    font-weight: 600;
+}
+
+.upa-kpi-chip__val {
+    font-size: 0.88rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.upa-kpi-chip__val--ok {
+    color: #16a34a;
+}
+
+.upa-kpi-chip__val--warn {
+    color: #d97706;
+}
+
+.upa-kpi-chip__val--danger {
+    color: #ef4444;
+}
+
+[data-theme="dark"] .upa-kpi-chip__val--ok {
+    color: #4ade80;
+}
+
+[data-theme="dark"] .upa-kpi-chip__val--warn {
+    color: #fbbf24;
+}
+
+[data-theme="dark"] .upa-kpi-chip__val--danger {
+    color: #f87171;
+}
+
+/* Ячейки таблицы игроков */
+.upa-list-identity {
+    display: flex;
+    align-items: center;
+    gap: 0.68rem;
+    min-width: 13rem;
+}
+
+.upa-list-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+    border: 1px solid var(--upa-border);
+}
+
+.upa-list-avatar--initials {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--upa-fg);
+    background: var(--upa-bg-alt);
+}
+
+.upa-list-identity__body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+    min-width: 0;
+}
+
+.upa-list-identity__name {
+    font-weight: 700;
+    font-size: 0.86rem;
+    color: var(--link-fg, var(--upa-accent));
+    line-height: 1.25;
+}
+
+.upa-list-identity__sub {
+    font-size: 0.76rem;
+    color: var(--upa-muted);
+    overflow-wrap: anywhere;
+}
+
+.upa-list-badges {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin-top: 0.15rem;
+}
+
+.upa-phone-link {
+    font-weight: 600;
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.upa-chan-row {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin-top: 0.2rem;
+}
+
+.upa-chan-chip {
+    display: inline-block;
+    padding: 0.06rem 0.36rem;
+    border-radius: 4px;
+    font-size: 0.66rem;
+    font-weight: 700;
+    background: var(--upa-bg-alt);
+    border: 1px solid var(--upa-border);
+    color: var(--upa-muted);
+}
+
+.upa-loc-city {
+    font-weight: 600;
+    font-size: 0.83rem;
+    white-space: nowrap;
+}
+
+.upa-loc-sub {
+    font-size: 0.75rem;
+    color: var(--upa-muted);
+    margin-top: 0.12rem;
+}
+
+.upa-strength-top {
+    display: flex;
+    align-items: center;
+    gap: 0.42rem;
+    white-space: nowrap;
+}
+
+.upa-fan-pts {
+    font-size: 0.84rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.model-player #result_list td,
+.model-player #result_list th {
+    vertical-align: middle;
+    padding-top: 0.62rem;
+    padding-bottom: 0.62rem;
+}
+
+/* Панель системных аккаунтов без анкеты */
+.upa-unlinked-panel {
+    padding: 1rem 1.2rem;
+    margin-bottom: 1rem;
+    background: var(--upa-bg);
+    border: 1px solid var(--upa-border);
+    border-radius: 12px;
+}
+
+.upa-panel__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.85rem;
+}
+
+.upa-panel__title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--upa-fg);
+}
+
+.upa-panel__desc {
+    margin: 0.22rem 0 0;
+    font-size: 0.81rem;
+    color: var(--upa-muted);
+    max-width: 58rem;
+}
+
+.upa-table-wrap {
+    overflow-x: auto;
+}
+
+.upa-data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.83rem;
+}
+
+.upa-data-table th,
+.upa-data-table td {
+    padding: 0.55rem 0.7rem;
+    text-align: left;
+    border-bottom: 1px solid var(--upa-hairline);
+    vertical-align: middle;
+}
+
+.upa-inline-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.42rem;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Шапка и KPI единой карточки игрока (Change Form)                           */
+/* -------------------------------------------------------------------------- */
+
+.upa-hero {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem;
+    padding: 1.2rem 1.35rem;
+    background: var(--upa-bg);
+    border: 1px solid var(--upa-border);
+    border-radius: 14px;
+}
+
+.upa-hero__identity {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    min-width: 0;
+    flex: 1 1 32rem;
+}
+
+.upa-hero__avatar {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 2px solid var(--upa-border);
+    flex-shrink: 0;
+}
+
+.upa-hero__avatar--initials {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
+    font-weight: 800;
+    color: var(--upa-fg);
+    background: var(--upa-bg-alt);
+}
+
+.upa-hero__main {
+    display: flex;
+    flex-direction: column;
+    gap: 0.48rem;
+    min-width: 0;
+}
+
+.upa-hero__title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.upa-hero__name {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 800;
+    color: var(--upa-fg);
+    line-height: 1.2;
+}
+
+.upa-hero__meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    font-size: 0.82rem;
+    color: var(--upa-muted);
+}
+
+.upa-hero__contacts {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-top: 0.15rem;
+}
+
+.upa-hero__links {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.upa-add-banner {
+    padding: 1rem 1.25rem;
+    background: var(--upa-bg);
+    border: 1px solid var(--upa-border);
+    border-radius: 12px;
+}
+
+.upa-add-banner__title {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--upa-fg);
+}
+
+.upa-add-banner__desc {
+    margin: 0.25rem 0 0;
+    font-size: 0.84rem;
+    color: var(--upa-muted);
+}
+
+/* KPI карточки */
+.upa-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.85rem;
+}
+
+.upa-kpi-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.32rem;
+    padding: 0.9rem 1.05rem;
+    background: var(--upa-bg);
+    border: 1px solid var(--upa-border);
+    border-radius: 12px;
+}
+
+.upa-kpi-card__label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--upa-muted);
+}
+
+.upa-kpi-card__main {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.upa-kpi-card__value {
+    font-size: 1.25rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: var(--upa-fg);
+}
+
+.upa-kpi-card__value--ok {
+    color: #16a34a;
+}
+
+[data-theme="dark"] .upa-kpi-card__value--ok {
+    color: #4ade80;
+}
+
+.upa-kpi-card__sub {
+    font-size: 0.77rem;
+    color: var(--upa-muted);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Двухколоночная сетка карточек редактирования                               */
+/* -------------------------------------------------------------------------- */
+
+.upa-main-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.15rem;
+    align-items: start;
+    margin-bottom: 1.15rem;
+}
+
+.upa-col {
+    display: flex;
+    flex-direction: column;
+    gap: 1.15rem;
+    min-width: 0;
+}
+
+.upa-card {
+    padding: 1.15rem 1.25rem;
+    background: var(--upa-bg);
+    border: 1px solid var(--upa-border);
+    border-radius: 13px;
+    min-width: 0;
+}
+
+.upa-card__head {
+    margin-bottom: 1rem;
+    padding-bottom: 0.7rem;
+    border-bottom: 1px solid var(--upa-hairline);
+}
+
+.upa-card__head--row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+}
+
+.upa-card__title {
+    margin: 0;
+    font-size: 0.98rem;
+    font-weight: 700;
+    color: var(--upa-fg);
+}
+
+.upa-card__sub {
+    margin: 0.2rem 0 0;
+    font-size: 0.79rem;
+    color: var(--upa-muted);
+}
+
+/* Внутренние сетки полей внутри карточек */
+.upa-fields-grid {
+    display: grid;
+    gap: 0.85rem 0.95rem;
+    margin-bottom: 0.85rem;
+}
+
+.upa-fields-grid:last-child {
+    margin-bottom: 0;
+}
+
+.upa-fields-grid--1 {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.upa-fields-grid--2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.upa-fields-grid--3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.upa-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.32rem;
+    min-width: 0;
+}
+
+.upa-field--full {
+    grid-column: 1 / -1;
+}
+
+.upa-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.22rem;
+    font-size: 0.81rem;
+    font-weight: 600;
+    color: var(--upa-fg);
+    line-height: 1.3;
+}
+
+.upa-req {
+    color: var(--upa-danger);
+    font-weight: 700;
+}
+
+.upa-widget-wrap {
+    width: 100%;
+    min-width: 0;
+}
+
+.upa-widget-wrap input[type="text"],
+.upa-widget-wrap input[type="email"],
+.upa-widget-wrap input[type="password"],
+.upa-widget-wrap input[type="number"],
+.upa-widget-wrap input[type="date"],
+.upa-widget-wrap input[type="url"],
+.upa-widget-wrap select,
+.upa-widget-wrap textarea {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: 2.35rem;
+    padding: 0.45rem 0.7rem;
+    border-radius: 8px;
+    border: 1px solid var(--upa-border);
+    background: var(--upa-bg-alt);
+    color: var(--upa-fg);
+    font-size: 0.86rem;
+    transition: border-color 140ms var(--upa-ease), box-shadow 140ms var(--upa-ease);
+}
+
+.upa-widget-wrap textarea {
+    min-height: 4.8rem;
+    resize: vertical;
+}
+
+.upa-widget-wrap input:focus,
+.upa-widget-wrap select:focus,
+.upa-widget-wrap textarea:focus {
+    outline: none;
+    border-color: var(--upa-accent);
+    box-shadow: 0 0 0 2px rgba(65, 118, 144, 0.2);
+}
+
+.upa-field--error .upa-widget-wrap input,
+.upa-field--error .upa-widget-wrap select,
+.upa-field--error .upa-widget-wrap textarea {
+    border-color: var(--upa-danger);
+}
+
+/* Аккуратный вывод загрузки аватара */
+.upa-widget-wrap p.file-upload {
+    margin: 0;
+    padding: 0.55rem 0.7rem;
+    border-radius: 8px;
+    border: 1px dashed var(--upa-border);
+    background: var(--upa-bg-alt);
+    font-size: 0.8rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.upa-help {
+    font-size: 0.75rem;
+    line-height: 1.35;
+    color: var(--upa-muted);
+}
+
+.upa-password-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    min-height: 2.35rem;
+    padding: 0.36rem 0.65rem;
+    border-radius: 8px;
+    border: 1px solid var(--upa-border);
+    background: var(--upa-bg-alt);
+}
+
+/* Переключатели (чекбоксы в виде читаемых карточек) */
+.upa-toggles-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+    margin-top: 0.9rem;
+}
+
+.upa-toggles-grid--single {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.upa-toggle {
+    border: 1px solid var(--upa-border);
+    border-radius: 10px;
+    background: var(--upa-bg-alt);
+    padding: 0.62rem 0.75rem;
+    transition: border-color 140ms var(--upa-ease);
+}
+
+.upa-toggle:has(input:checked) {
+    border-color: var(--upa-accent);
+    background: var(--selected-bg, rgba(65, 118, 144, 0.09));
+}
+
+.upa-toggle--disabled {
+    opacity: 0.65;
+}
+
+.upa-toggle__row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    cursor: pointer;
+    margin: 0;
+}
+
+.upa-toggle--disabled .upa-toggle__row {
+    cursor: not-allowed;
+}
+
+.upa-toggle__box {
+    display: inline-flex;
+    padding-top: 0.1rem;
+    flex-shrink: 0;
+}
+
+.upa-toggle__box input[type="checkbox"] {
+    width: 1.05rem;
+    height: 1.05rem;
+    cursor: inherit;
+}
+
+.upa-toggle__content {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+}
+
+.upa-toggle__title {
+    font-size: 0.83rem;
+    font-weight: 600;
+    color: var(--upa-fg);
+    line-height: 1.25;
+}
+
+.upa-toggle__desc {
+    font-size: 0.74rem;
+    color: var(--upa-muted);
+    line-height: 1.32;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Сворачиваемые секции (Права доступа, привязка системного аккаунта)         */
+/* -------------------------------------------------------------------------- */
+
+.upa-details {
+    margin-bottom: 1.15rem;
+    background: var(--upa-bg);
+    border: 1px solid var(--upa-border);
+    border-radius: 13px;
+    overflow: hidden;
+}
+
+.upa-details__summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.9rem 1.25rem;
+    cursor: pointer;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--upa-fg);
+    user-select: none;
+}
+
+.upa-details__hint {
+    font-size: 0.79rem;
+    font-weight: 500;
+    color: var(--upa-muted);
+}
+
+.upa-details__body {
+    padding: 0.95rem 1.25rem 1.2rem;
+    border-top: 1px solid var(--upa-hairline);
+}
+
+.upa-callout-note {
+    padding: 0.6rem 0.85rem;
+    margin-bottom: 0.85rem;
+    border-radius: 8px;
+    background: var(--upa-bg-alt);
+    border: 1px solid var(--upa-border);
+    font-size: 0.81rem;
+    color: var(--upa-muted);
+}
+
+.upa-permissions-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+/* Адаптация виджета FilteredSelectMultiple под полную ширину карточки */
+.upa-permissions-stack .selector {
+    width: 100%;
+    max-width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.upa-permissions-stack .selector-available,
+.upa-permissions-stack .selector-chosen {
+    flex: 1 1 20rem;
+    width: auto;
+    min-width: 0;
+}
+
+.upa-permissions-stack .selector select {
+    width: 100% !important;
+    min-height: 12rem;
+}
+
+/* Стилизация инлайна дополнительных видов спорта (Падел) */
+.model-player .inline-group {
+    margin: 0 0 1.15rem;
+    background: var(--upa-bg);
+    border: 1px solid var(--upa-border);
+    border-radius: 13px;
+    overflow: hidden;
+}
+
+.model-player .inline-group .tabular fieldset.module {
+    background: transparent;
+    border: none;
+    margin: 0;
+}
+
+.model-player .inline-group h2 {
+    background: var(--upa-bg-alt);
+    color: var(--upa-fg);
+    font-size: 0.92rem;
+    font-weight: 700;
+    text-transform: none;
+    letter-spacing: 0;
+    padding: 0.8rem 1.25rem;
+    border-bottom: 1px solid var(--upa-hairline);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Информационные панели под формой (Оплаты, Турниры, NTRP, Согласия)         */
+/* -------------------------------------------------------------------------- */
+
+.upa-info-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.15rem;
+    margin-top: 1.25rem;
+    align-items: start;
+}
+
+.upa-kv-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+    margin-bottom: 1rem;
+}
+
+.upa-kv-item {
+    padding: 0.6rem 0.75rem;
+    border-radius: 9px;
+    background: var(--upa-bg-alt);
+    border: 1px solid var(--upa-hairline);
+    display: flex;
+    flex-direction: column;
+    gap: 0.16rem;
+}
+
+.upa-kv-item__label {
+    font-size: 0.73rem;
+    color: var(--upa-muted);
+}
+
+.upa-kv-item__val {
+    font-size: 0.86rem;
+    color: var(--upa-fg);
+    font-variant-numeric: tabular-nums;
+}
+
+.upa-subblock {
+    margin-top: 0.95rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--upa-hairline);
+}
+
+.upa-subblock:first-of-type {
+    margin-top: 0;
+}
+
+.upa-subblock__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.upa-subblock__title {
+    margin: 0 0 0.5rem;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--upa-fg);
+}
+
+.upa-subblock__head .upa-subblock__title {
+    margin-bottom: 0;
+}
+
+.upa-link-sm {
+    font-size: 0.77rem;
+    font-weight: 600;
+}
+
+.upa-compact-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.42rem;
+}
+
+.upa-compact-list__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.48rem 0.68rem;
+    border-radius: 8px;
+    background: var(--upa-bg-alt);
+    border: 1px solid var(--upa-hairline);
+    font-size: 0.81rem;
+}
+
+.upa-empty-inline {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--upa-muted);
+}
+
+.upa-chip-cloud {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.upa-tour-chip,
+a.upa-tour-chip:link,
+a.upa-tour-chip:visited {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    padding: 0.45rem 0.7rem;
+    border-radius: 8px;
+    background: var(--upa-bg-alt);
+    border: 1px solid var(--upa-border);
+    color: var(--upa-fg);
+    text-decoration: none;
+    font-size: 0.8rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    a.upa-tour-chip:hover {
+        border-color: var(--upa-accent);
+    }
+}
+
+/* История тестов NTRP */
+.upa-ntrp-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.upa-ntrp-item {
+    padding: 0.7rem 0.85rem;
+    border-radius: 10px;
+    background: var(--upa-bg-alt);
+    border: 1px solid var(--upa-border);
+}
+
+.upa-ntrp-item__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    font-size: 0.82rem;
+}
+
+.upa-ntrp-answers {
+    margin-top: 0.55rem;
+    padding-top: 0.55rem;
+    border-top: 1px solid var(--upa-hairline);
+}
+
+.upa-ntrp-answers summary {
+    cursor: pointer;
+    font-size: 0.79rem;
+    font-weight: 600;
+    color: var(--link-fg, var(--upa-accent));
+}
+
+.upa-ntrp-qa-grid {
+    list-style: none;
+    margin: 0.6rem 0 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+
+.upa-ntrp-qa {
+    padding: 0.5rem 0.65rem;
+    border-radius: 7px;
+    background: var(--upa-bg);
+    border: 1px solid var(--upa-hairline);
+    font-size: 0.77rem;
+}
+
+.upa-ntrp-qa__q {
+    font-weight: 600;
+    color: var(--upa-fg);
+    margin-bottom: 0.2rem;
+}
+
+.upa-ntrp-qa__a {
+    color: var(--upa-muted);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Адаптивность для планшетов и мобильных экранов                             */
+/* -------------------------------------------------------------------------- */
+
+@media (max-width: 1200px) {
+    .upa-kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .upa-main-grid,
+    .upa-info-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 720px) {
+    .upa-kpi-grid,
+    .upa-fields-grid--2,
+    .upa-fields-grid--3,
+    .upa-toggles-grid,
+    .upa-kv-grid,
+    .upa-ntrp-qa-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .upa-hero__identity {
+        flex-direction: column;
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Модальное окно несохранённых изменений в карточке игрока                   */
+/* -------------------------------------------------------------------------- */
+
+.upa-unsaved-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(15, 23, 42, 0.56);
+    backdrop-filter: blur(3px);
+    opacity: 0;
+    transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.upa-unsaved-backdrop[hidden] {
+    display: none;
+}
+
+.upa-unsaved-backdrop.is-open {
+    opacity: 1;
+}
+
+.upa-unsaved-dialog {
+    width: min(100%, 28.5rem);
+    padding: 1.35rem 1.45rem;
+    background: var(--body-bg, #ffffff);
+    color: var(--body-fg, #1f2328);
+    border: 1px solid var(--border-color, #d0d7de);
+    border-radius: 14px;
+    box-shadow: 0 22px 48px rgba(15, 23, 42, 0.28);
+    transform: scale(0.96) translateY(6px);
+    transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+    box-sizing: border-box;
+}
+
+.upa-unsaved-backdrop.is-open .upa-unsaved-dialog {
+    transform: scale(1) translateY(0);
+}
+
+.upa-unsaved-head {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    margin-bottom: 0.55rem;
+}
+
+.upa-unsaved-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.18);
+    border: 1px solid rgba(245, 158, 11, 0.42);
+    color: #d97706;
+    font-size: 0.95rem;
+    font-weight: 800;
+    flex-shrink: 0;
+}
+
+[data-theme="dark"] .upa-unsaved-icon {
+    color: #fbbf24;
+}
+
+.upa-unsaved-title {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--body-fg, #1f2328);
+}
+
+.upa-unsaved-text {
+    margin: 0 0 1.2rem;
+    font-size: 0.88rem;
+    line-height: 1.5;
+    color: var(--body-quiet-color, #656d76);
+}
+
+.upa-unsaved-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.52rem;
+}
+
+.upa-unsaved-btn {
+    width: 100%;
+    padding: 0.6rem 0.95rem;
+    border-radius: 9px;
+    font: inherit;
+    font-size: 0.86rem;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease, border-color 140ms ease;
+}
+
+.upa-unsaved-btn:active {
+    transform: scale(0.98);
+}
+
+.upa-unsaved-btn:focus-visible {
+    outline: 2px solid var(--primary, #417690);
+    outline-offset: 2px;
+}
+
+.upa-unsaved-btn--save {
+    background: #16a34a;
+    color: #ffffff;
+    border-color: #15803d;
+}
+
+.upa-unsaved-btn--discard {
+    background: rgba(239, 68, 68, 0.1);
+    color: #dc2626;
+    border-color: rgba(239, 68, 68, 0.35);
+}
+
+[data-theme="dark"] .upa-unsaved-btn--discard {
+    background: rgba(239, 68, 68, 0.16);
+    color: #f87171;
+    border-color: rgba(248, 113, 113, 0.38);
+}
+
+.upa-unsaved-btn--stay {
+    background: var(--darkened-bg, #f8fafc);
+    color: var(--body-fg, #1f2328);
+    border-color: var(--border-color, #d0d7de);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .upa-unsaved-btn--save:hover {
+        background: #15803d;
+    }
+
+    .upa-unsaved-btn--discard:hover {
+        background: rgba(239, 68, 68, 0.18);
+    }
+
+    .upa-unsaved-btn--stay:hover {
+        border-color: var(--primary, #417690);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .upa-unsaved-backdrop,
+    .upa-unsaved-dialog,
+    .upa-unsaved-btn {
+        transition: none !important;
+    }
+}

@@ -1,0 +1,137 @@
+{% extends "admin/change_list.html" %}
+{% load i18n admin_urls static %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/users_player_admin.css' %}">
+{% endblock %}
+
+{% block content %}
+{% if not is_popup and players_summary %}
+<section class="upa-cl-header" aria-label="Сводка и быстрые фильтры раздела Игроки">
+    <div class="upa-cl-header__top">
+        <div class="upa-cl-header__intro">
+            <h2 class="upa-cl-header__title">База игроков и аккаунтов</h2>
+            <p class="upa-cl-header__subtitle">
+                Единый раздел: данные входа, анкета игрока, уровень силы, подписки, оплаты и права доступа в одном месте.
+            </p>
+        </div>
+        <div class="upa-cl-header__actions">
+            {% if crm_changelist_url %}
+            <a href="{{ crm_changelist_url }}" class="upa-btn">CRM звонков и турниров</a>
+            {% endif %}
+            {% if has_add_permission %}
+            <a href="{% url cl.opts|admin_urlname:'add' %}" class="upa-btn upa-btn--primary">+ Добавить игрока</a>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="upa-kpi-chips" role="navigation" aria-label="Быстрые срезы игроков">
+        <a href="?" class="upa-kpi-chip{% if not request.GET %} upa-kpi-chip--active{% endif %}">
+            <span class="upa-kpi-chip__label">Все игроки</span>
+            <strong class="upa-kpi-chip__val">{{ players_summary.total }}</strong>
+        </a>
+        <a href="?is_verified__exact=1" class="upa-kpi-chip{% if request.GET.is_verified__exact == '1' %} upa-kpi-chip--active{% endif %}">
+            <span class="upa-kpi-chip__label">Подтверждены</span>
+            <strong class="upa-kpi-chip__val upa-kpi-chip__val--ok">{{ players_summary.verified }}</strong>
+        </a>
+        <a href="?is_verified__exact=0" class="upa-kpi-chip{% if request.GET.is_verified__exact == '0' %} upa-kpi-chip--active{% endif %}">
+            <span class="upa-kpi-chip__label">Ожидают проверки</span>
+            <strong class="upa-kpi-chip__val{% if players_summary.unverified %} upa-kpi-chip__val--warn{% endif %}">{{ players_summary.unverified }}</strong>
+        </a>
+        <a href="?sub_state=paid" class="upa-kpi-chip{% if request.GET.sub_state == 'paid' %} upa-kpi-chip--active{% endif %}">
+            <span class="upa-kpi-chip__label">Платные подписки</span>
+            <strong class="upa-kpi-chip__val">{{ players_summary.paid_subscriptions }}</strong>
+        </a>
+        <a href="?account_role=staff" class="upa-kpi-chip{% if request.GET.account_role == 'staff' %} upa-kpi-chip--active{% endif %}">
+            <span class="upa-kpi-chip__label">Персонал и админы</span>
+            <strong class="upa-kpi-chip__val">{{ players_summary.staff }}</strong>
+        </a>
+        {% if players_summary.inactive or request.GET.account_role == 'blocked' %}
+        <a href="?account_role=blocked" class="upa-kpi-chip{% if request.GET.account_role == 'blocked' %} upa-kpi-chip--active{% endif %}">
+            <span class="upa-kpi-chip__label">Заблокированы</span>
+            <strong class="upa-kpi-chip__val upa-kpi-chip__val--danger">{{ players_summary.inactive }}</strong>
+        </a>
+        {% endif %}
+        {% if players_summary.unlinked_users_count or show_unlinked_accounts %}
+        <a href="{% if show_unlinked_accounts %}?{% else %}?unlinked_accounts=1{% endif %}" class="upa-kpi-chip upa-kpi-chip--dashed{% if show_unlinked_accounts %} upa-kpi-chip--active{% endif %}">
+            <span class="upa-kpi-chip__label">Системные аккаунты без анкеты</span>
+            <strong class="upa-kpi-chip__val">{{ players_summary.unlinked_users_count }}</strong>
+        </a>
+        {% endif %}
+    </div>
+</section>
+
+{% if show_unlinked_accounts %}
+<section class="upa-panel upa-unlinked-panel" aria-label="Системные и технические аккаунты без анкеты игрока">
+    <div class="upa-panel__head">
+        <div>
+            <h3 class="upa-panel__title">Системные и гостевые аккаунты без анкеты игрока ({{ unlinked_users|length }})</h3>
+            <p class="upa-panel__desc">
+                Сюда попадают технические учётные записи (например, созданные через консоль или гостевой донат). Вы можете в один клик создать для них полноценную карточку игрока или отредактировать системный аккаунт напрямую.
+            </p>
+        </div>
+        <a href="?" class="upa-btn upa-btn--sm">Скрыть список</a>
+    </div>
+
+    {% if unlinked_users %}
+    <div class="upa-table-wrap">
+        <table class="upa-data-table">
+            <thead>
+                <tr>
+                    <th>Email / логин</th>
+                    <th>Имя</th>
+                    <th>Телефон</th>
+                    <th>Статус и роли</th>
+                    <th>Создан</th>
+                    <th>Действия</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in unlinked_users %}
+                <tr>
+                    <td><strong>{{ u.email }}</strong></td>
+                    <td>{{ u.full_name }}</td>
+                    <td>{{ u.phone|default:"—" }}</td>
+                    <td>
+                        <div class="upa-list-badges">
+                            {% if u.is_superuser %}
+                            <span class="upa-mini-badge upa-mini-badge--indigo">Суперадмин</span>
+                            {% elif u.is_staff %}
+                            <span class="upa-mini-badge upa-mini-badge--indigo">Персонал</span>
+                            {% endif %}
+                            {% if u.is_active %}
+                            <span class="upa-mini-badge upa-mini-badge--ok">Активен</span>
+                            {% else %}
+                            <span class="upa-mini-badge upa-mini-badge--danger">Заблокирован</span>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td class="upa-tabular">{{ u.date_joined|date:"d.m.Y H:i" }}</td>
+                    <td>
+                        <div class="upa-inline-actions">
+                            {% if has_add_permission and u.create_player_url %}
+                            <form method="post" action="{{ u.create_player_url }}" style="display:inline;">
+                                {% csrf_token %}
+                                <button type="submit" class="upa-btn upa-btn--sm upa-btn--primary">Создать анкету игрока</button>
+                            </form>
+                            {% endif %}
+                            {% if u.edit_user_url %}
+                            <a href="{{ u.edit_user_url }}" class="upa-btn upa-btn--sm">Системный аккаунт</a>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="upa-empty">Все зарегистрированные аккаунты уже объединены с карточками игроков.</div>
+    {% endif %}
+</section>
+{% endif %}
+{% endif %}
+
+{{ block.super }}
+{% endblock %}

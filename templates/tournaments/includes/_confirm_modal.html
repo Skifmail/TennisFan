@@ -1,0 +1,99 @@
+<div id="platform-confirm-modal" class="modal-overlay club-confirm-modal" style="display:none;" aria-hidden="true">
+    <div class="modal-dialog club-confirm-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="platform-confirm-title" aria-describedby="platform-confirm-text">
+        <div class="club-confirm-modal__eyebrow" data-confirm-eyebrow>Подтверждение</div>
+        <h3 id="platform-confirm-title" class="modal-dialog__title club-confirm-modal__title" data-confirm-title>Подтвердите действие</h3>
+        <p id="platform-confirm-text" class="modal-dialog__text club-confirm-modal__text" data-confirm-text></p>
+        <div class="modal-dialog__actions club-confirm-modal__actions">
+            <button type="button" class="btn btn-sm club-confirm-modal__btn club-confirm-modal__btn--secondary" data-confirm-cancel>Отмена</button>
+            <button type="button" class="btn btn-sm btn-primary club-confirm-modal__btn club-confirm-modal__btn--primary" data-confirm-ok>Подтвердить</button>
+        </div>
+    </div>
+</div>
+<script>
+(function() {
+    if (window.__platformConfirmModalBound) return;
+    window.__platformConfirmModalBound = true;
+
+    var modal = document.getElementById('platform-confirm-modal');
+    if (!modal) return;
+    var eyebrowEl = modal.querySelector('[data-confirm-eyebrow]');
+    var titleEl = modal.querySelector('[data-confirm-title]');
+    var textEl = modal.querySelector('[data-confirm-text]');
+    var okBtn = modal.querySelector('[data-confirm-ok]');
+    var pendingForm = null;
+    var pendingSubmitter = null;
+
+    function closeModal() {
+        pendingForm = null;
+        pendingSubmitter = null;
+        modal.style.display = 'none';
+        modal.setAttribute('aria-hidden', 'true');
+    }
+
+    function openModal(form, submitter) {
+        pendingForm = form;
+        pendingSubmitter = submitter || null;
+        if (eyebrowEl) {
+            eyebrowEl.textContent = form.getAttribute('data-confirm-eyebrow') || 'Подтверждение';
+        }
+        if (titleEl) {
+            titleEl.textContent = form.getAttribute('data-confirm-title') || 'Подтвердите действие';
+        }
+        if (textEl) {
+            textEl.textContent = form.getAttribute('data-confirm-text') || '';
+        }
+        if (okBtn) {
+            okBtn.textContent = form.getAttribute('data-confirm-ok') || 'Подтвердить';
+            var isDanger = form.getAttribute('data-confirm-tone') === 'danger';
+            okBtn.classList.toggle('btn-danger', isDanger);
+            okBtn.classList.toggle('btn-primary', !isDanger);
+        }
+        modal.style.display = 'flex';
+        modal.setAttribute('aria-hidden', 'false');
+        if (okBtn) okBtn.focus();
+    }
+
+    document.addEventListener('submit', function(event) {
+        var form = event.target;
+        if (!(form instanceof HTMLFormElement)) return;
+        if (!form.hasAttribute('data-confirm-text')) return;
+        if (form.dataset.confirmAccepted === '1') {
+            delete form.dataset.confirmAccepted;
+            return;
+        }
+        event.preventDefault();
+        openModal(form, event.submitter || null);
+    }, true);
+
+    if (okBtn) {
+        okBtn.addEventListener('click', function() {
+            if (!pendingForm) return;
+            var form = pendingForm;
+            var submitter = pendingSubmitter;
+            closeModal();
+            form.dataset.confirmAccepted = '1';
+            if (typeof form.requestSubmit === 'function') {
+                if (submitter && form.contains(submitter)) {
+                    form.requestSubmit(submitter);
+                } else {
+                    form.requestSubmit();
+                }
+            } else {
+                form.submit();
+            }
+        });
+    }
+
+    modal.addEventListener('click', function(event) {
+        if (event.target === modal || event.target.hasAttribute('data-confirm-cancel')) {
+            closeModal();
+        }
+    });
+
+    document.addEventListener('keydown', function(event) {
+        if (event.key === 'Escape' && modal.style.display !== 'none') {
+            closeModal();
+        }
+    });
+})();
+</script>

@@ -1,0 +1,637 @@
+{% extends "admin/change_form.html" %}
+{% load i18n l10n admin_urls static admin_modify %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/users_player_admin.css' %}">
+{% endblock %}
+
+{% block form_top %}
+{{ block.super }}
+<input type="hidden" name="_unsaved_redirect_to" value="">
+{% endblock %}
+
+{% block content %}
+<div class="upa-shell">
+    {% if pcard %}
+    <!-- Шапка единой карточки игрока и аккаунта -->
+    <header class="upa-hero">
+        <div class="upa-hero__identity">
+            <div class="upa-hero__avatar-wrap">
+                {% if pcard.avatar_url %}
+                <img src="{{ pcard.avatar_url }}" alt="{{ pcard.display_title }}" class="upa-hero__avatar">
+                {% else %}
+                <div class="upa-hero__avatar upa-hero__avatar--initials" aria-hidden="true">{{ pcard.initials }}</div>
+                {% endif %}
+            </div>
+
+            <div class="upa-hero__main">
+                <div class="upa-hero__title-row">
+                    <h2 class="upa-hero__name">{{ pcard.display_title }}</h2>
+
+                    {% if pcard.player.is_verified %}
+                    <span class="upa-badge upa-badge--ok">Подтверждён</span>
+                    {% else %}
+                    <span class="upa-badge upa-badge--warn">Не подтверждён</span>
+                    {% endif %}
+
+                    {% if pcard.account.is_active %}
+                    <span class="upa-badge upa-badge--neutral">Вход открыт</span>
+                    {% else %}
+                    <span class="upa-badge upa-badge--danger">Аккаунт заблокирован</span>
+                    {% endif %}
+
+                    {% if pcard.account.is_superuser %}
+                    <span class="upa-badge upa-badge--indigo">Суперпользователь</span>
+                    {% elif pcard.account.is_staff %}
+                    <span class="upa-badge upa-badge--indigo">Персонал админки</span>
+                    {% endif %}
+
+                    {% if pcard.player.is_legend %}
+                    <span class="upa-badge upa-badge--gold">Легенда</span>
+                    {% endif %}
+                    {% if pcard.player.is_hidden_on_home %}
+                    <span class="upa-badge upa-badge--muted">Скрыт с главной</span>
+                    {% endif %}
+                    {% if pcard.player.is_bye %}
+                    <span class="upa-badge upa-badge--muted">Служебный bye</span>
+                    {% endif %}
+                </div>
+
+                <div class="upa-hero__meta">
+                    <span>{{ pcard.country_flag }} {{ pcard.city|default:pcard.country_name }}</span>
+                    {% if pcard.calculated_age %}
+                    <span>· {{ pcard.calculated_age }} лет</span>
+                    {% endif %}
+                    {% if pcard.account.email %}
+                    <span>· <strong>{{ pcard.account.email }}</strong>{% if pcard.account.email_verified %} (почта подтв.){% else %} (почта не подтв.){% endif %}</span>
+                    {% endif %}
+                    <span>· Регистрация: {{ pcard.account.date_joined|date:"d.m.Y H:i" }}</span>
+                    <span>· Последний вход: {% if pcard.account.last_login %}{{ pcard.account.last_login|date:"d.m.Y H:i" }}{% else %}ещё не входил{% endif %}</span>
+                    <span class="upa-quiet">· Игрок #{{ pcard.player.pk }} / Аккаунт #{{ pcard.account.pk }}</span>
+                </div>
+
+                <div class="upa-hero__contacts">
+                    {% if pcard.tel_href %}
+                    <a href="{{ pcard.tel_href }}" class="upa-btn upa-btn--call">Позвонить {{ pcard.phone }}</a>
+                    {% elif pcard.phone %}
+                    <span class="upa-chip">{{ pcard.phone }}</span>
+                    {% endif %}
+
+                    {% if pcard.telegram_url %}
+                    <a href="{{ pcard.telegram_url }}" target="_blank" rel="noopener" class="upa-btn upa-btn--sm">Telegram ↗</a>
+                    {% endif %}
+                    {% if pcard.whatsapp_url %}
+                    <a href="{{ pcard.whatsapp_url }}" target="_blank" rel="noopener" class="upa-btn upa-btn--sm">WhatsApp ↗</a>
+                    {% endif %}
+                    {% if pcard.max_url %}
+                    <a href="{{ pcard.max_url }}" target="_blank" rel="noopener" class="upa-btn upa-btn--sm">MAX ↗</a>
+                    {% endif %}
+                    {% if pcard.account.email %}
+                    <a href="mailto:{{ pcard.account.email }}" class="upa-btn upa-btn--sm">Написать письмо</a>
+                    {% endif %}
+
+                    {% for soc in pcard.social_identities %}
+                    <span class="upa-chip" title="ID: {{ soc.subject }}">Вход: {{ soc.provider_label }}</span>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <div class="upa-hero__links">
+            {% if pcard.public_profile_url %}
+            <a href="{{ pcard.public_profile_url }}" target="_blank" rel="noopener" class="upa-btn">Профиль на сайте ↗</a>
+            {% endif %}
+            {% if pcard.crm_url %}
+            <a href="{{ pcard.crm_url }}" class="upa-btn">CRM звонков и турниров</a>
+            {% endif %}
+            {% if pcard.password_change_url %}
+            <a href="{{ pcard.password_change_url }}" class="upa-btn">Сменить пароль</a>
+            {% endif %}
+        </div>
+    </header>
+
+    <!-- Верхняя сводка KPI -->
+    <section class="upa-kpi-grid" aria-label="Ключевые показатели игрока">
+        <div class="upa-kpi-card">
+            <span class="upa-kpi-card__label">Сила и рейтинг (Теннис)</span>
+            <div class="upa-kpi-card__main">
+                <strong class="upa-kpi-card__value">{{ pcard.player.total_points|floatformat:0 }} FAN</strong>
+                <span class="upa-ntrp-pill">NTRP {{ pcard.player.ntrp_level }}</span>
+            </div>
+            <span class="upa-kpi-card__sub">{{ pcard.skill_label }} · Скрытый: {{ pcard.player.hidden_rating|floatformat:0 }}</span>
+        </div>
+
+        <div class="upa-kpi-card">
+            <span class="upa-kpi-card__label">Матчи и турниры</span>
+            <div class="upa-kpi-card__main">
+                <strong class="upa-kpi-card__value">{{ pcard.player.matches_played }} игр</strong>
+                <span class="upa-badge upa-badge--neutral">{{ pcard.win_rate }}% побед</span>
+            </div>
+            <span class="upa-kpi-card__sub">Побед: {{ pcard.player.matches_won }} · Турниров: {{ pcard.tournaments_count }}</span>
+        </div>
+
+        <div class="upa-kpi-card">
+            <span class="upa-kpi-card__label">Подписка и баланс FT</span>
+            <div class="upa-kpi-card__main">
+                <strong class="upa-kpi-card__value">{{ pcard.subscription.tier_name }}</strong>
+                {% if pcard.subscription.fancoin_balance %}
+                <span class="upa-badge upa-badge--ok">{{ pcard.subscription.fancoin_balance }} FT</span>
+                {% endif %}
+            </div>
+            <span class="upa-kpi-card__sub">
+                {{ pcard.subscription.status_display }}
+                {% if pcard.subscription.admin_url %}
+                · <a href="{{ pcard.subscription.admin_url }}">Управлять →</a>
+                {% endif %}
+            </span>
+        </div>
+
+        <div class="upa-kpi-card">
+            <span class="upa-kpi-card__label">Оплаты на платформе</span>
+            <div class="upa-kpi-card__main">
+                <strong class="upa-kpi-card__value upa-kpi-card__value--ok">{{ pcard.payments.total_paid|floatformat:0 }} ₽</strong>
+                <span class="upa-badge upa-badge--neutral">{{ pcard.payments.total_count }} опл.</span>
+            </div>
+            <span class="upa-kpi-card__sub">
+                Подписок: {{ pcard.payments.subscriptions_count }}, турниров: {{ pcard.payments.tournaments_count }}
+                {% if pcard.payments.all_url %}
+                · <a href="{{ pcard.payments.all_url }}">Все →</a>
+                {% endif %}
+            </span>
+        </div>
+    </section>
+    {% elif add %}
+    <!-- Шапка режима создания нового игрока -->
+    <header class="upa-add-banner">
+        <div>
+            <h2 class="upa-add-banner__title">Создание нового игрока и аккаунта</h2>
+            <p class="upa-add-banner__desc">
+                Учётная запись для входа и спортивная карточка создаются одновременно за один шаг — ничего связывать вручную больше не нужно.
+            </p>
+        </div>
+    </header>
+    {% endif %}
+
+    {{ block.super }}
+</div>
+{% endblock %}
+
+{% block field_sets %}
+{% if adminform.form.fields %}
+{% with f=adminform.form %}
+
+    {% if add and f.existing_user %}
+    {% if unlinked_users_count or f.existing_user.value or f.existing_user.errors %}
+    <details class="upa-details upa-details--top" {% if f.existing_user.value or f.existing_user.errors %}open{% endif %}>
+        <summary class="upa-details__summary">
+            <span>Привязать к уже существующему системному аккаунту без анкеты ({{ unlinked_users_count }})</span>
+            <span class="upa-details__hint">Необязательно — оставьте закрытым, чтобы создать новый аккаунт</span>
+        </summary>
+        <div class="upa-details__body">
+            <div class="upa-fields-grid upa-fields-grid--2">
+                {% include "admin/users/player/_field.html" with field=f.existing_user span="full" %}
+            </div>
+        </div>
+    </details>
+    {% else %}
+    <div style="display:none;">{{ f.existing_user }}</div>
+    {% endif %}
+    {% endif %}
+
+    <div class="upa-main-grid">
+        <!-- Левая колонка: Личные данные + Контакты -->
+        <div class="upa-col">
+            <section class="upa-card">
+                <div class="upa-card__head">
+                    <h3 class="upa-card__title">Личные данные и анкета</h3>
+                    <p class="upa-card__sub">Как игрока видят участники турниров, спаррингов и рейтинга.</p>
+                </div>
+                <div class="upa-fields-grid upa-fields-grid--2">
+                    {% include "admin/users/player/_field.html" with field=f.last_name %}
+                    {% include "admin/users/player/_field.html" with field=f.first_name %}
+                </div>
+                <div class="upa-fields-grid upa-fields-grid--3">
+                    {% include "admin/users/player/_field.html" with field=f.birth_date help_override="Возраст рассчитывается автоматически по дате рождения." %}
+                    {% include "admin/users/player/_field.html" with field=f.gender %}
+                    {% include "admin/users/player/_field.html" with field=f.forehand label_override="Рабочая рука" %}
+                </div>
+                <div class="upa-fields-grid upa-fields-grid--2">
+                    {% include "admin/users/player/_field.html" with field=f.country %}
+                    {% include "admin/users/player/_field.html" with field=f.city %}
+                </div>
+                <div class="upa-fields-grid upa-fields-grid--1">
+                    {% include "admin/users/player/_field.html" with field=f.avatar label_override="Фотография профиля (до 2 МБ)" %}
+                    {% include "admin/users/player/_field.html" with field=f.bio label_override="О себе и игровом опыте" %}
+                </div>
+            </section>
+
+            <section class="upa-card">
+                <div class="upa-card__head">
+                    <h3 class="upa-card__title">Контакты и мессенджеры</h3>
+                    <p class="upa-card__sub">Используются для связи с соперниками, уведомлений и звонков из CRM.</p>
+                </div>
+                <div class="upa-fields-grid upa-fields-grid--2">
+                    {% include "admin/users/player/_field.html" with field=f.phone %}
+                    {% include "admin/users/player/_field.html" with field=f.telegram %}
+                    {% include "admin/users/player/_field.html" with field=f.whatsapp %}
+                    {% include "admin/users/player/_field.html" with field=f.max_contact label_override="Мессенджер MAX" %}
+                </div>
+            </section>
+        </div>
+
+        <!-- Правая колонка: Вход и модерация + Спортивный рейтинг -->
+        <div class="upa-col">
+            <section class="upa-card">
+                <div class="upa-card__head">
+                    <h3 class="upa-card__title">Вход на сайт и статусы профиля</h3>
+                    <p class="upa-card__sub">Логин, пароль, подтверждение анкеты и видимость на платформе.</p>
+                </div>
+
+                {% if add %}
+                <div class="upa-fields-grid upa-fields-grid--1">
+                    {% include "admin/users/player/_field.html" with field=f.email %}
+                </div>
+                <div class="upa-fields-grid upa-fields-grid--2">
+                    {% include "admin/users/player/_field.html" with field=f.password1 %}
+                    {% include "admin/users/player/_field.html" with field=f.password2 %}
+                </div>
+                {% else %}
+                <div class="upa-fields-grid upa-fields-grid--2">
+                    {% include "admin/users/player/_field.html" with field=f.email %}
+                    <div class="upa-field">
+                        <span class="upa-label">Пароль и защита входа</span>
+                        <div class="upa-password-box">
+                            <div class="upa-password-box__state">
+                                {% if pcard and pcard.has_usable_password %}
+                                <span class="upa-mini-badge upa-mini-badge--ok">Пароль установлен</span>
+                                {% else %}
+                                <span class="upa-mini-badge upa-mini-badge--muted">Вход без пароля (соцсети)</span>
+                                {% endif %}
+                            </div>
+                            {% if pcard and pcard.password_change_url %}
+                            <a href="{{ pcard.password_change_url }}" class="upa-btn upa-btn--sm">Сменить / задать пароль</a>
+                            {% endif %}
+                        </div>
+                        <div class="upa-help">Пароль хранится в зашифрованном виде и меняется на отдельной защищённой форме.</div>
+                    </div>
+                </div>
+                {% endif %}
+
+                <div class="upa-toggles-grid">
+                    {% include "admin/users/player/_toggle.html" with field=f.is_verified help_override="Открывает игроку полноценное участие в спаррингах на карте и доверие в профиле." %}
+                    {% include "admin/users/player/_toggle.html" with field=f.is_active help_override="Если выключить, игрок не сможет войти на сайт, но вся история матчей сохранится." %}
+                    {% include "admin/users/player/_toggle.html" with field=f.email_verified %}
+                    {% include "admin/users/player/_toggle.html" with field=f.is_legend help_override="Особый почётный значок «Легенда» в карточке игрока." %}
+                    {% include "admin/users/player/_toggle.html" with field=f.is_hidden_on_home help_override="Исключает игрока из витрины рейтинга на главной странице." %}
+                    {% include "admin/users/player/_toggle.html" with field=f.has_ever_paid_subscription %}
+                    {% include "admin/users/player/_toggle.html" with field=f.is_bye %}
+                </div>
+            </section>
+
+            <section class="upa-card">
+                <div class="upa-card__head">
+                    <h3 class="upa-card__title">Уровень игры и статистика (Теннис)</h3>
+                    <p class="upa-card__sub">Категория допуска в турниры, индекс силы NTRP и турнирные очки FAN.</p>
+                </div>
+                <div class="upa-fields-grid upa-fields-grid--2">
+                    {% include "admin/users/player/_field.html" with field=f.skill_level %}
+                    {% include "admin/users/player/_field.html" with field=f.ntrp_level help_override="Числовая шкала от 1.50 до 7.00." %}
+                </div>
+                <div class="upa-fields-grid upa-fields-grid--2">
+                    {% include "admin/users/player/_field.html" with field=f.total_points help_override="Публичные очки рейтинга силы FAN." %}
+                    {% include "admin/users/player/_field.html" with field=f.hidden_rating help_override="Внутренний расчётный рейтинг матчей." %}
+                </div>
+                <div class="upa-fields-grid upa-fields-grid--2">
+                    {% include "admin/users/player/_field.html" with field=f.matches_played %}
+                    {% include "admin/users/player/_field.html" with field=f.matches_won %}
+                </div>
+                <div class="upa-toggles-grid upa-toggles-grid--single">
+                    {% include "admin/users/player/_toggle.html" with field=f.tennis_entry_level_set help_override="Когда включено, платформа больше не просит игрока пройти стартовый опрос уровня." %}
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <!-- Сворачиваемый блок прав сотрудника и доступа в админку -->
+    <details class="upa-details" {% if f.is_staff.value or f.is_superuser.value or f.is_staff.errors or f.is_superuser.errors or f.groups.errors or f.user_permissions.errors %}open{% endif %}>
+        <summary class="upa-details__summary">
+            <span>Права сотрудника и доступ в админ-панель</span>
+            <span class="upa-details__hint">
+                {% if pcard and pcard.account.is_superuser %}
+                    Активен полный доступ суперпользователя
+                {% elif pcard and pcard.account.is_staff %}
+                    Выдан доступ сотрудника в админку
+                {% else %}
+                    Обычный игрок (без доступа в админ-панель) — нажмите, чтобы настроить роли
+                {% endif %}
+            </span>
+        </summary>
+        <div class="upa-details__body">
+            {% if not can_manage_privileges %}
+            <div class="upa-callout-note">
+                Назначать сотрудников, суперпользователей и группы прав может только суперпользователь.
+            </div>
+            {% endif %}
+            <div class="upa-toggles-grid">
+                {% include "admin/users/player/_toggle.html" with field=f.is_staff %}
+                {% include "admin/users/player/_toggle.html" with field=f.is_superuser %}
+            </div>
+            <div class="upa-permissions-stack">
+                {% include "admin/users/player/_field.html" with field=f.groups span="full" %}
+                {% include "admin/users/player/_field.html" with field=f.user_permissions span="full" %}
+            </div>
+        </div>
+    </details>
+
+{% endwith %}
+{% else %}
+{{ block.super }}
+{% endif %}
+{% endblock %}
+
+{% block after_related_objects %}
+{{ block.super }}
+
+{% if pcard %}
+<div class="upa-info-grid">
+    <!-- 1. Подписка, сохранённые карты и платежи -->
+    <section class="upa-card">
+        <div class="upa-card__head upa-card__head--row">
+            <div>
+                <h3 class="upa-card__title">Подписка, автосписания и платежи</h3>
+                <p class="upa-card__sub">Текущий тариф, привязанные карты ЮKassa и последние транзакции.</p>
+            </div>
+            <div class="upa-inline-actions">
+                {% if pcard.subscription.admin_url %}
+                <a href="{{ pcard.subscription.admin_url }}" class="upa-btn upa-btn--sm">
+                    {% if pcard.subscription.exists %}Открыть подписку{% else %}+ Назначить подписку{% endif %}
+                </a>
+                {% endif %}
+                {% if pcard.payments.all_url %}
+                <a href="{{ pcard.payments.all_url }}" class="upa-btn upa-btn--sm">Все оплаты</a>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="upa-kv-grid">
+            <div class="upa-kv-item">
+                <span class="upa-kv-item__label">Тариф</span>
+                <strong class="upa-kv-item__val">{{ pcard.subscription.tier_name }}</strong>
+            </div>
+            <div class="upa-kv-item">
+                <span class="upa-kv-item__label">Статус подписки</span>
+                <strong class="upa-kv-item__val">{{ pcard.subscription.status_display }}</strong>
+            </div>
+            <div class="upa-kv-item">
+                <span class="upa-kv-item__label">Период действия</span>
+                <strong class="upa-kv-item__val">
+                    {% if pcard.subscription.exists %}
+                        {{ pcard.subscription.start_date|date:"d.m.Y" }} — {% if pcard.subscription.end_date %}{{ pcard.subscription.end_date|date:"d.m.Y" }}{% else %}бессрочно{% endif %}
+                    {% else %}
+                        —
+                    {% endif %}
+                </strong>
+            </div>
+            <div class="upa-kv-item">
+                <span class="upa-kv-item__label">Баланс FAN-tokens</span>
+                <strong class="upa-kv-item__val">{{ pcard.subscription.fancoin_balance }} FT</strong>
+            </div>
+        </div>
+
+        <div class="upa-subblock">
+            <div class="upa-subblock__head">
+                <h4 class="upa-subblock__title">Сохранённые карты для автоплатежей ({{ pcard.saved_methods|length }})</h4>
+                {% if pcard.methods_list_url and pcard.saved_methods %}
+                <a href="{{ pcard.methods_list_url }}" class="upa-link-sm">В журнале карт →</a>
+                {% endif %}
+            </div>
+            {% if pcard.saved_methods %}
+            <ul class="upa-compact-list">
+                {% for m in pcard.saved_methods %}
+                <li class="upa-compact-list__item">
+                    <div>
+                        <strong>{{ m.label }}</strong>
+                        {% if m.club_name %}<span class="upa-quiet">· Клуб: {{ m.club_name }}</span>{% endif %}
+                    </div>
+                    <div class="upa-list-badges">
+                        {% if m.is_active %}
+                        <span class="upa-mini-badge upa-mini-badge--ok">Активна</span>
+                        {% else %}
+                        <span class="upa-mini-badge upa-mini-badge--muted">Отключена</span>
+                        {% endif %}
+                        {% if m.for_subscriptions %}
+                        <span class="upa-mini-badge upa-mini-badge--indigo">Автосписание подписки</span>
+                        {% endif %}
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="upa-empty-inline">Привязанных карт для автоплатежей нет.</p>
+            {% endif %}
+        </div>
+
+        <div class="upa-subblock">
+            <div class="upa-subblock__head">
+                <h4 class="upa-subblock__title">Последние оплаты ({{ pcard.payments.total_count }})</h4>
+            </div>
+            {% if pcard.payments.recent %}
+            <ul class="upa-compact-list">
+                {% for p in pcard.payments.recent %}
+                <li class="upa-compact-list__item">
+                    <div>
+                        {% if p.admin_url %}
+                        <a href="{{ p.admin_url }}"><strong>{{ p.amount }} {{ p.currency }}</strong></a>
+                        {% else %}
+                        <strong>{{ p.amount }} {{ p.currency }}</strong>
+                        {% endif %}
+                        <span>· {{ p.type_label }} ({{ p.item_label }})</span>
+                        {% if p.is_recurring %}<span class="upa-mini-badge upa-mini-badge--muted">Авто</span>{% endif %}
+                    </div>
+                    <div class="upa-quiet upa-tabular">
+                        {{ p.status_label }} · {{ p.paid_at|date:"d.m.Y H:i" }}
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="upa-empty-inline">Платежей пока не было.</p>
+            {% endif %}
+        </div>
+    </section>
+
+    <!-- 2. Турниры и недавние матчи -->
+    <section class="upa-card">
+        <div class="upa-card__head">
+            <h3 class="upa-card__title">Турниры и недавние матчи</h3>
+            <p class="upa-card__sub">Участие в турнирах ({{ pcard.tournaments_count }}) и результаты последних игр.</p>
+        </div>
+
+        <div class="upa-subblock">
+            <h4 class="upa-subblock__title">Последние турниры</h4>
+            {% if pcard.recent_tournaments %}
+            <div class="upa-chip-cloud">
+                {% for t in pcard.recent_tournaments %}
+                <a href="{{ t.admin_url }}" class="upa-tour-chip">
+                    <strong>{{ t.name }}</strong>
+                    <span class="upa-quiet">{% if t.start_date %}{{ t.start_date|date:"d.m.Y" }} · {% endif %}{{ t.status_label }}</span>
+                </a>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="upa-empty-inline">В турнирах пока не участвовал.</p>
+            {% endif %}
+        </div>
+
+        <div class="upa-subblock">
+            <h4 class="upa-subblock__title">Последние матчи</h4>
+            {% if pcard.recent_matches %}
+            <ul class="upa-compact-list">
+                {% for m in pcard.recent_matches %}
+                <li class="upa-compact-list__item">
+                    <div>
+                        {% if m.admin_url %}
+                        <a href="{{ m.admin_url }}"><strong>{{ m.title }}</strong></a>
+                        {% else %}
+                        <strong>{{ m.title }}</strong>
+                        {% endif %}
+                        <span class="upa-quiet">· {{ m.context_label }}</span>
+                    </div>
+                    <div class="upa-list-badges upa-tabular">
+                        <strong>{{ m.score }}</strong>
+                        {% if m.won is True %}
+                        <span class="upa-mini-badge upa-mini-badge--ok">Победа</span>
+                        {% elif m.won is False %}
+                        <span class="upa-mini-badge upa-mini-badge--danger">Поражение</span>
+                        {% else %}
+                        <span class="upa-mini-badge upa-mini-badge--muted">{{ m.status_label }}</span>
+                        {% endif %}
+                        {% if m.fan_delta %}
+                        <span class="upa-quiet">({% if m.fan_delta > 0 %}+{% endif %}{{ m.fan_delta|floatformat:1 }} FAN)</span>
+                        {% endif %}
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="upa-empty-inline">Зафиксированных матчей пока нет.</p>
+            {% endif %}
+        </div>
+    </section>
+
+    <!-- 3. Результаты теста уровня силы NTRP (аккуратные карточки вместо сломанной широкой таблицы) -->
+    <section class="upa-card">
+        <div class="upa-card__head">
+            <h3 class="upa-card__title">Прохождения теста уровня силы (NTRP)</h3>
+            <p class="upa-card__sub">История анкет самооценки и стартовых расчётов уровня.</p>
+        </div>
+
+        {% if pcard.ntrp_tests %}
+        <div class="upa-ntrp-list">
+            {% for test in pcard.ntrp_tests %}
+            <div class="upa-ntrp-item">
+                <div class="upa-ntrp-item__top">
+                    <div class="upa-list-badges">
+                        <span class="upa-ntrp-pill">NTRP {{ test.level }}</span>
+                        <strong>{{ test.starting_points|floatformat:0 }} стартовых FAN</strong>
+                        <span class="upa-quiet">· Сумма баллов: {{ test.total_score }}</span>
+                        {% if test.applied_to_rating %}
+                        <span class="upa-mini-badge upa-mini-badge--ok">Применён к рейтингу</span>
+                        {% else %}
+                        <span class="upa-mini-badge upa-mini-badge--muted">Информационный</span>
+                        {% endif %}
+                    </div>
+                    <div class="upa-quiet upa-tabular">
+                        {{ test.source_label }} · {{ test.created_at|date:"d.m.Y H:i" }}
+                    </div>
+                </div>
+
+                {% if test.answers %}
+                <details class="upa-ntrp-answers">
+                    <summary>Показать ответы анкеты ({{ test.answers|length }})</summary>
+                    <ol class="upa-ntrp-qa-grid">
+                        {% for qa in test.answers %}
+                        <li class="upa-ntrp-qa">
+                            <div class="upa-ntrp-qa__q">{{ qa.num }}. {{ qa.question }}</div>
+                            <div class="upa-ntrp-qa__a">
+                                <span>{{ qa.answer }}</span>
+                                {% if qa.score is not None %}
+                                <span class="upa-quiet">({{ qa.score }} б.)</span>
+                                {% endif %}
+                            </div>
+                        </li>
+                        {% endfor %}
+                    </ol>
+                </details>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="upa-empty-inline">Игрок не проходил тест уровня силы NTRP.</p>
+        {% endif %}
+    </section>
+
+    <!-- 4. Юридические согласия и входы через соцсети -->
+    <section class="upa-card">
+        <div class="upa-card__head">
+            <h3 class="upa-card__title">Юридические согласия и способы входа</h3>
+            <p class="upa-card__sub">Подтверждённые оферты, политика персональных данных и привязанные соцсети.</p>
+        </div>
+
+        <div class="upa-subblock">
+            <h4 class="upa-subblock__title">Привязанные сервисы быстрого входа ({{ pcard.social_identities|length }})</h4>
+            {% if pcard.social_identities %}
+            <ul class="upa-compact-list">
+                {% for soc in pcard.social_identities %}
+                <li class="upa-compact-list__item">
+                    <div>
+                        <strong>{{ soc.provider_label }}</strong>
+                        <span class="upa-quiet">· ID: {{ soc.subject }}</span>
+                    </div>
+                    <span class="upa-quiet upa-tabular">{{ soc.created_at|date:"d.m.Y H:i" }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="upa-empty-inline">Социальные сети для входа не привязаны.</p>
+            {% endif %}
+        </div>
+
+        <div class="upa-subblock">
+            <h4 class="upa-subblock__title">Фиксации согласий на сайте ({{ pcard.legal.site|length }})</h4>
+            {% if pcard.legal.site %}
+            <ul class="upa-compact-list">
+                {% for log in pcard.legal.site %}
+                <li class="upa-compact-list__item">
+                    <div>
+                        <strong>{{ log.document }}</strong>
+                        <span class="upa-quiet">· вер. {{ log.version }}, {{ log.source }}, IP {{ log.ip_address }}</span>
+                    </div>
+                    <span class="upa-quiet upa-tabular">{{ log.accepted_at|date:"d.m.Y H:i" }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="upa-empty-inline">Юридических фиксаций на сайте пока нет.</p>
+            {% endif %}
+        </div>
+
+        {% if pcard.legal.telegram %}
+        <div class="upa-subblock">
+            <h4 class="upa-subblock__title">Согласия Telegram ({{ pcard.legal.telegram|length }})</h4>
+            <ul class="upa-compact-list">
+                {% for tlog in pcard.legal.telegram %}
+                <li class="upa-compact-list__item">
+                    <div>Версия {{ tlog.version }} · IP {{ tlog.ip_address }}</div>
+                    <span class="upa-quiet upa-tabular">{{ tlog.consented_at|date:"d.m.Y H:i" }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+    </section>
+</div>
+{% endif %}
+{% endblock %}

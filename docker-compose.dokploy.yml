@@ -234,9 +234,6 @@ services:
         condition: service_healthy
       release:
         condition: service_completed_successfully
-    deploy:
-      restart_policy:
-        condition: on-failure
 
   # Отдельный Redis: кэш сайта не должен вытеснять события WebSocket.
   chat_redis:
@@ -305,9 +302,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    deploy:
-      restart_policy:
-        condition: on-failure
 
 volumes:
   junior_private_media:

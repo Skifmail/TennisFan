@@ -473,6 +473,7 @@ class CourtScheduleProvider(models.TextChoices):
     RESERVI = "reservi", "1С:Фитнес (Reservi)"
     LUNDAPADEL = "lundapadel", "LundaPadel"
     GO2SPORT = "go2sport", "Go2Sport"
+    S3BOOKING = "s3booking", "S3 Booking"
 
 
 class CourtScheduleSource(models.Model):
@@ -510,7 +511,8 @@ class CourtScheduleSource(models.Model):
             "YCLIENTS: ID формы (напр. 971026) или филиала; "
             "1С:Фитнес (Reservi): UUID api_key / salon_id; "
             "LundaPadel: UUID клуба (preferredClubs); "
-            "Go2Sport: числовой ID клуба (data-id)."
+            "Go2Sport: числовой ID клуба (data-id); "
+            "S3 Booking: ID сайта vid (напр. 8517616) или ID услуги."
         ),
     )
     booking_url = models.URLField(
@@ -528,7 +530,8 @@ class CourtScheduleSource(models.Model):
             "Дополнительные параметры JSON: например master_service_id/widget_url "
             "для VivaCRM, company_id/staff_ids для YCLIENTS, "
             "club_id/room_ids/service_id для Reservi, "
-            "sport_type для LundaPadel, stype для Go2Sport, exclude_keywords."
+            "sport_type для LundaPadel, stype для Go2Sport, "
+            "service_ids/service_labels для S3 Booking, exclude_keywords."
         ),
     )
     is_indoor = models.BooleanField(

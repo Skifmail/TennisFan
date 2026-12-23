@@ -21,6 +21,13 @@ from .providers.go2sport import (
 )
 from .providers.lundapadel import probe_lundapadel_club
 from .providers.reservi import probe_reservi_widget
+from .providers.s3booking import (
+    S3BOOKING_DEFAULT_BOOKING_PATH,
+    extract_s3booking_services,
+    extract_s3booking_site_id,
+    is_s3booking_court_service,
+    is_s3booking_html,
+)
 from .providers.vivacrm import extract_vivacrm_widget_params
 from .types import DetectedScheduleSource
 
@@ -829,7 +836,44 @@ def detect_schedule_sources_from_html(
                     )
                 )
 
-    # 7. Информационное определение пока неподдерживаемых популярных CRM (для отчёта аудита)
+    # 7. S3 Booking (виджет bookingApp / dynamic/command, напр. maks-arena.ru)
+    if is_s3booking_html(clean_html):
+        s3_services = extract_s3booking_services(clean_html)
+        s3_court_services = {
+            service_id: name
+            for service_id, name in s3_services.items()
+            if is_s3booking_court_service(name)
+        }
+        s3_parsed = urlparse(page_url or "")
+        s3_origin = _extract_origin(page_url)
+        s3_booking_path = s3_parsed.path or S3BOOKING_DEFAULT_BOOKING_PATH
+        s3_site_id = extract_s3booking_site_id(clean_html)
+        if not s3_site_id:
+            s3_site_id = s3_parsed.netloc.lower().removeprefix("www.") or "s3booking"
+        s3_cfg: dict[str, Any] = {
+            "booking_path": s3_booking_path,
+            "service_ids": list(s3_court_services.keys()),
+            "service_labels": s3_court_services,
+        }
+        if s3_origin:
+            s3_cfg["origin"] = s3_origin
+        s3_booking_url = f"{s3_origin}{s3_booking_path}" if s3_origin else page_url
+        if s3_court_services:
+            s3_note = f"S3 Booking (кортов: {len(s3_court_services)})"
+        else:
+            s3_note = "S3 Booking (не найдены услуги тенниса/падела)"
+        _add(
+            DetectedScheduleSource(
+                provider=str(CourtScheduleProvider.S3BOOKING),
+                external_id=s3_site_id,
+                booking_url=s3_booking_url,
+                config=s3_cfg,
+                supported=bool(s3_court_services),
+                note=s3_note,
+            )
+        )
+
+    # 8. Информационное определение пока неподдерживаемых популярных CRM (для отчёта аудита)
     mobi_match = _MOBIFITNESS_RE.search(clean_html)
     if mobi_match:
         _add(

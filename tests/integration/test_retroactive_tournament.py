@@ -796,3 +796,128 @@ class RetroactiveTournamentWorkflowTests(TestCase):
         resp_after = self.client.get(manage_url)
         self.assertContains(resp_after, "data-retroactive-banner")
         self.assertContains(resp_after, "Открыть этапы, матчи и завершение")
+
+    def test_nonstandard_score_allowed_only_with_checkbox(self) -> None:
+        """Нестандартный счёт (например, 5:6) принимается при отметке галочки."""
+        t = make_tournament(
+            slug="retro-nonstandard-score",
+            format=TournamentFormat.WEEKEND_DAY,
+            status=TournamentStatus.UPCOMING,
+            start_date=date.today() - timedelta(days=3),
+            registration_deadline=timezone.now() - timedelta(days=4),
+        )
+        t.participants.set(self.players[:2])
+        self.client.post(reverse("tournament_manage_enable_retroactive", args=[t.slug]))
+        stages_url = reverse("tournament_manage_stages", args=[t.slug])
+        add_stage(t, "Этап 1", ManualTournamentStage.Kind.CUSTOM_MATCHES, [])
+        st = t.manual_stages.get(name="Этап 1")
+        match = add_stage_match(
+            t,
+            st.pk,
+            f"p:{self.players[0].pk}",
+            f"p:{self.players[1].pk}",
+            round_name="Матч 1",
+        )
+        result_url = reverse("tournament_manage_match_result", args=[t.slug, match.pk])
+
+        # Без галочки 5:6 отклоняется.
+        resp_reject = self.client.post(
+            result_url,
+            {
+                "winner_id": self.players[1].pk,
+                "score1": 5,
+                "score2": 6,
+                "next": stages_url,
+            },
+        )
+        self.assertRedirects(resp_reject, stages_url)
+        match.refresh_from_db()
+        self.assertNotEqual(match.status, Match.MatchStatus.COMPLETED)
+
+        # С галочкой allow_nonstandard=1 счёт 5:6 успешно сохраняется.
+        resp_ok = self.client.post(
+            result_url,
+            {
+                "winner_id": self.players[1].pk,
+                "score1": 5,
+                "score2": 6,
+                "allow_nonstandard": "1",
+                "next": stages_url,
+            },
+        )
+        self.assertRedirects(resp_ok, stages_url)
+        match.refresh_from_db()
+        self.assertEqual(match.status, Match.MatchStatus.COMPLETED)
+        self.assertEqual(match.winner_id, self.players[1].pk)
+        self.assertEqual((match.player1_set1, match.player2_set1), (5, 6))
+
+    def test_rename_stage_updates_name_tour_and_match_labels(self) -> None:
+        """Организатор может переименовать этап и его тур даже после ввода счетов."""
+        t = make_tournament(
+            slug="retro-rename-stage",
+            format=TournamentFormat.WEEKEND_DAY,
+            status=TournamentStatus.UPCOMING,
+            start_date=date.today() - timedelta(days=3),
+            registration_deadline=timezone.now() - timedelta(days=4),
+        )
+        t.participants.set(self.players[:4])
+        self.client.post(reverse("tournament_manage_enable_retroactive", args=[t.slug]))
+        stages_url = reverse("tournament_manage_stages", args=[t.slug])
+        add_stage(
+            t,
+            "Девушки",
+            ManualTournamentStage.Kind.ROUND,
+            [f"p:{self.players[0].pk}", f"p:{self.players[1].pk}"],
+            tour_name="Основной этап",
+        )
+        add_stage(
+            t,
+            "Мужчины",
+            ManualTournamentStage.Kind.CUSTOM_MATCHES,
+            [],
+            tour_name="Основной этап",
+        )
+        stage = t.manual_stages.get(name="Девушки")
+        match = stage.matches.first()
+        assert match is not None
+        # Вносим результат матча, чтобы проверить переименование этапа с уже сыгранным матчем.
+        self.client.post(
+            reverse("tournament_manage_match_result", args=[t.slug, match.pk]),
+            {
+                "winner_id": match.player1_id,
+                "score1": 6,
+                "score2": 2,
+                "next": stages_url,
+            },
+        )
+
+        # Попытка переименовать в уже занятое имя в том же туре отклоняется.
+        resp_dup = self.client.post(
+            stages_url,
+            {
+                "action": "rename_stage",
+                "stage_id": stage.pk,
+                "name": "Мужчины",
+                "tour_name": "Основной этап",
+            },
+        )
+        self.assertEqual(resp_dup.status_code, 400)
+        stage.refresh_from_db()
+        self.assertEqual(stage.name, "Девушки")
+
+        # Успешное переименование этапа и раздела/тура обновляет и round_name матча.
+        resp_ok = self.client.post(
+            stages_url,
+            {
+                "action": "rename_stage",
+                "stage_id": stage.pk,
+                "name": "Женский разряд",
+                "tour_name": "Групповой этап",
+            },
+        )
+        self.assertRedirects(resp_ok, stages_url)
+        stage.refresh_from_db()
+        match.refresh_from_db()
+        self.assertEqual(stage.name, "Женский разряд")
+        self.assertEqual(stage.tour_name, "Групповой этап")
+        self.assertTrue(match.round_name.startswith("Женский разряд · "))

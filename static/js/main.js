@@ -44,27 +44,48 @@ function initHeroMetricCounters() {
 }
 
 /**
- * Переводит фокус от одного игрока к другому в пределах текущего матча.
+ * Переводит фокус между полями счёта в пределах текущего матча:
+ * автоматически после ввода, а также вручную по Backspace и стрелкам ← / →.
  */
 function initMatchScoreNavigation() {
     document.querySelectorAll('input[data-score-order]').forEach(function (field) {
+        if (!field.form) return;
         const order = Number(field.dataset.scoreOrder);
+        const prev = field.form.querySelector('[data-score-order="' + (order - 1) + '"]');
         const next = field.form.querySelector('[data-score-order="' + (order + 1) + '"]');
-        if (!next) return;
+        if (!prev && !next) return;
 
         let timer;
+        function focusField(target) {
+            if (!target || target.disabled) return;
+            clearTimeout(timer);
+            target.focus();
+            target.select();
+        }
         function advance() {
-            if (document.activeElement !== field || next.disabled) return;
-            next.focus();
-            next.select();
+            if (document.activeElement !== field || !next || next.disabled) return;
+            focusField(next);
         }
 
         field.addEventListener('blur', function () {
             clearTimeout(timer);
         });
+        field.addEventListener('keydown', function (event) {
+            if (event.ctrlKey || event.metaKey || event.altKey) return;
+            if (event.key === 'Backspace' && field.value === '' && prev) {
+                event.preventDefault();
+                focusField(prev);
+            } else if (event.key === 'ArrowLeft' && prev) {
+                event.preventDefault();
+                focusField(prev);
+            } else if (event.key === 'ArrowRight' && next) {
+                event.preventDefault();
+                focusField(next);
+            }
+        });
         field.addEventListener('input', function (event) {
             clearTimeout(timer);
-            if (event.isComposing || event.inputType?.startsWith('delete') ||
+            if (!next || event.isComposing || event.inputType?.startsWith('delete') ||
                 !/^\d+$/.test(field.value) || !field.validity.valid) return;
 
             // Даём дописать двузначный счёт тай-брейка.

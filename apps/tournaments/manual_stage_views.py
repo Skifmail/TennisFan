@@ -28,6 +28,7 @@ from .manual_stages import (
     finish_combined,
     finish_stages,
     placement_signature,
+    rename_manual_stage,
     stage_context,
 )
 
@@ -125,6 +126,17 @@ def manage_stages(request: HttpRequest, slug: str) -> HttpResponse:
                     raise ManualPairingError("Не указан этап для удаления.")
                 delete_manual_stage(tournament, int(stage_id_raw))
                 messages.success(request, "Этап удалён.")
+            elif action == "rename_stage":
+                stage_id_raw = request.POST.get("stage_id", "")
+                if not stage_id_raw.isascii() or not stage_id_raw.isdigit():
+                    raise ManualPairingError("Не указан этап для переименования.")
+                rename_manual_stage(
+                    tournament,
+                    int(stage_id_raw),
+                    request.POST.get("name", ""),
+                    tour_name=request.POST.get("tour_name", ""),
+                )
+                messages.success(request, "Название этапа обновлено.")
             elif action == "preview_places":
                 places, _ = combined_places(tournament, sources)
                 signature = placement_signature(tournament, places)

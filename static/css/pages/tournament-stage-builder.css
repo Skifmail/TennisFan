@@ -472,6 +472,64 @@
     border-bottom: 0;
 }
 
+/* Переименование этапа */
+.stage-head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.5rem;
+}
+
+.stage-rename {
+    position: relative;
+}
+
+.stage-rename > summary {
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+}
+
+.stage-rename > summary::-webkit-details-marker {
+    display: none;
+}
+
+.stage-rename__form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+    padding: 0.7rem 0.85rem;
+    border: 1px solid var(--stage-line-strong);
+    border-radius: var(--radius-md);
+    background: var(--stage-surface-deep);
+}
+
+.stage-rename__field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 11rem;
+    flex: 1 1 11rem;
+}
+
+.stage-rename__label {
+    color: var(--stage-muted);
+    font-size: 0.74rem;
+    font-weight: 600;
+}
+
+.stage-rename__form .form-control {
+    height: 2.25rem;
+    font-size: 0.84rem;
+}
+
+.stage-rename__submit {
+    height: 2.25rem;
+    flex-shrink: 0;
+}
+
 /* Добавление произвольного матча внутри этапа */
 .stage-add-match {
     padding: 0.9rem 1rem;
@@ -492,19 +550,206 @@
     text-align: center;
 }
 
-/* Карточки матчей внутри этапов */
+/* Карточки матчей внутри этапов — компактная сетка 3 в ряд */
+.stage-matches-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.85rem;
+    align-items: start;
+    margin-top: 0.85rem;
+}
+
 .stage-page .bracket-match {
-    padding: 0.9rem 1rem;
+    padding: 0.85rem 0.95rem;
     border: 1px solid var(--stage-line);
     border-radius: var(--radius-md);
     background: rgb(1 43 28 / 48%);
+    min-width: 0;
 }
 
 .stage-page .bracket-match a {
     color: var(--stage-gold);
 }
 
+.stage-match-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.stage-match-card__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.stage-match-card__meta {
+    font-size: 0.78rem;
+    line-height: 1.3;
+    min-width: 0;
+}
+
+.stage-match-card__delete {
+    padding: 0.2rem 0.55rem !important;
+    font-size: 0.75rem !important;
+    line-height: 1.25;
+    flex-shrink: 0;
+}
+
+.stage-match-card__players {
+    margin: 0;
+    color: var(--stage-cream);
+    font-size: 0.92rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.stage-match-card__result {
+    color: var(--stage-muted);
+    font-size: 0.84rem;
+    line-height: 1.4;
+}
+
+.stage-match-card__edit {
+    margin-top: 0.2rem;
+}
+
+.stage-match-card__edit > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--stage-gold);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+}
+
+/* Убираем двойную рамку и дублирование имён внутри карточки матча */
+.stage-match-card .manage-match-result.bracket-match {
+    margin-top: 0.25rem !important;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+
+.stage-match-card .bracket-match-players {
+    display: none;
+}
+
+.stage-match-card .bracket-match-sets {
+    padding: 0.55rem 0 0.45rem;
+    gap: 0.45rem 0.65rem;
+}
+
+.stage-match-card .bracket-set-column-headers {
+    font-size: 0.74rem;
+    padding-bottom: 0.3rem;
+}
+
+.stage-match-card .bracket-set-input {
+    width: 2.35rem;
+    height: 2.1rem;
+    padding: 0.15rem;
+    font-size: 0.88rem;
+}
+
+.stage-match-card .bracket-match-actions {
+    padding: 0.45rem 0 0;
+    gap: 0.5rem;
+}
+
+.stage-match-card .bracket-winner-choices {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.stage-match-card .bracket-radio {
+    font-size: 0.82rem;
+    line-height: 1.3;
+}
+
+.stage-match-card .bracket-submit-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.15rem;
+}
+
+.stage-match-card .bracket-submit-options {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.stage-match-card .bracket-walkover {
+    font-size: 0.78rem;
+}
+
+/* Скрытый по умолчанию Walkover (неявка) */
+.bracket-walkover-disclosure {
+    margin: 0.15rem 0 0.35rem;
+    border: 1px solid var(--stage-line);
+    border-radius: var(--radius-sm, 6px);
+    background: rgb(2 30 21 / 42%);
+}
+
+.bracket-walkover-disclosure__summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.38rem 0.65rem;
+    color: var(--stage-muted);
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    transition: color 140ms ease;
+}
+
+.bracket-walkover-disclosure__summary::-webkit-details-marker {
+    display: none;
+}
+
+.bracket-walkover-disclosure__summary::after {
+    content: "▾";
+    color: var(--stage-gold);
+    font-size: 0.8rem;
+    transition: transform 150ms ease;
+}
+
+.bracket-walkover-disclosure__summary:hover {
+    color: var(--stage-gold);
+}
+
+.bracket-walkover-disclosure[open] .bracket-walkover-disclosure__summary {
+    color: var(--stage-gold);
+    border-bottom: 1px solid var(--stage-line);
+}
+
+.bracket-walkover-disclosure[open] .bracket-walkover-disclosure__summary::after {
+    transform: rotate(180deg);
+}
+
+.bracket-walkover-disclosure .bracket-walkover-form {
+    padding: 0.55rem 0.65rem;
+    border-bottom: 0;
+}
+
 /* Мобильная адаптация */
+@media (max-width: 1120px) {
+    .stage-matches-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
 @media (max-width: 900px) {
     .stage-steps {
         grid-template-columns: minmax(0, 1fr);
@@ -525,6 +770,12 @@
     .stage-add-match__submit,
     .stage-builder__actions .btn {
         width: 100%;
+    }
+}
+
+@media (max-width: 720px) {
+    .stage-matches-grid {
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 

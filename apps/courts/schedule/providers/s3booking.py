@@ -46,6 +46,7 @@ _S3_SITE_VID_RE = re.compile(
 _TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"\s+")
 _COURT_NAME_RE = re.compile(r"(теннис|падел|padel|court|корт)", re.IGNORECASE)
+_PADEL_NAME_RE = re.compile(r"(падел|padel)", re.IGNORECASE)
 _NON_COURT_NAME_RE = re.compile(
     r"(бадминтон|волейбол|настольн|пинг[- ]?понг|футбол|баскетбол|сквош|"
     r"единоборств|бокс|фитнес|танц|гимнаст|бассейн|хоккей|ледов)",
@@ -145,6 +146,47 @@ def is_s3booking_court_service(name: str) -> bool:
     if _NON_COURT_NAME_RE.search(cleaned):
         return False
     return bool(_COURT_NAME_RE.search(cleaned))
+
+
+def s3booking_service_sport(name: str) -> str:
+    """Определить вид спорта услуги S3 Booking по её названию.
+
+    Args:
+        name: Название услуги из виджета бронирования.
+
+    Returns:
+        str: ``padel`` для падел-кортов, ``tennis`` для большого тенниса,
+        пустая строка для остальных услуг.
+    """
+    cleaned = (name or "").strip()
+    if not cleaned:
+        return ""
+    if _PADEL_NAME_RE.search(cleaned):
+        return "padel"
+    if not is_s3booking_court_service(cleaned):
+        return ""
+    return "tennis"
+
+
+def _resolve_court_venue_sport(source: CourtScheduleSource) -> str:
+    """Получить вид спорта корта для фильтрации услуг S3 Booking."""
+    raw = getattr(getattr(source, "court", None), "venue_sport", "") or ""
+    if isinstance(raw, tuple):
+        raw = raw[0] if raw else ""
+    value = str(raw).strip().lower()
+    return value or "tennis"
+
+
+def _matches_venue_sport(label: str, venue_sport: str) -> bool:
+    """Проверить, подходит ли услуга виду спорта карточки корта."""
+    service_sport = s3booking_service_sport(label)
+    if not service_sport:
+        return True
+    if venue_sport == "both":
+        return True
+    if venue_sport == "padel":
+        return service_sport == "padel"
+    return service_sport == "tennis"
 
 
 def parse_s3booking_time_table(html: str) -> list[S3BookingSlot]:
@@ -308,6 +350,7 @@ class S3BookingProvider(BaseScheduleProvider):
             else {}
         )
         page_services: dict[str, str] = {}
+        candidates: list[tuple[str, str]] = []
 
         if service_ids:
             if any(service_id not in labels for service_id in service_ids):
@@ -315,7 +358,7 @@ class S3BookingProvider(BaseScheduleProvider):
                     page_services = self._fetch_booking_services(http, booking_url)
                 except ProviderError:
                     page_services = {}
-            return [
+            candidates = [
                 (
                     service_id,
                     labels.get(service_id)
@@ -324,19 +367,26 @@ class S3BookingProvider(BaseScheduleProvider):
                 )
                 for service_id in service_ids
             ]
+        else:
+            page_services = self._fetch_booking_services(http, booking_url)
+            candidates = [
+                (service_id, name)
+                for service_id, name in page_services.items()
+                if is_s3booking_court_service(name)
+            ]
 
-        page_services = self._fetch_booking_services(http, booking_url)
         include_kw = cfg.get("include_keywords")
         exclude_kw = cfg.get("exclude_keywords")
+        venue_sport = _resolve_court_venue_sport(source)
         selected: list[tuple[str, str]] = []
-        for service_id, name in page_services.items():
-            if not is_s3booking_court_service(name):
-                continue
+        for service_id, name in candidates:
             if not matches_label_filters(
                 name,
                 include_keywords=include_kw,
                 exclude_keywords=exclude_kw,
             ):
+                continue
+            if not _matches_venue_sport(name, venue_sport):
                 continue
             selected.append((service_id, name))
         return selected
@@ -413,7 +463,7 @@ class S3BookingProvider(BaseScheduleProvider):
         if not services:
             return []
 
-        min_booking_min = max(15, int(cfg.get("min_booking_minutes") or 60))
+        min_booking_min = max(15, int(cfg.get("min_booking_minutes") or 30))
         configured_price = to_decimal_price(cfg.get("price_per_hour"))
         configured_step = (
             max(15, int(cfg["step_minutes"])) if cfg.get("step_minutes") else None

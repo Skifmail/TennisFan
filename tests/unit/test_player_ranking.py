@@ -38,3 +38,14 @@ class RankingScoreTests(SimpleTestCase):
     def test_more_wins_with_same_activity_are_higher(self) -> None:
         """При одинаковом числе матчей больше побед — выше позиция."""
         self.assertGreater(ranking_score(10, 20), ranking_score(9, 20))
+
+    def test_score_is_whole_number_as_on_card(self) -> None:
+        """Балл целый: 8 из 11 — это 800 + 11 + 73, половина вверх."""
+        self.assertEqual(ranking_score(8, 11), 884)
+        self.assertEqual(ranking_score(2, 16), 229)
+
+    def test_adjustment_is_added_to_score(self) -> None:
+        """Поправка организатора прибавляется или вычитается целиком."""
+        self.assertEqual(ranking_score(8, 11, 6), 890)
+        self.assertEqual(ranking_score(8, 11, -4), 880)
+        self.assertEqual(ranking_score(0, 0, 5), 5)

@@ -78,6 +78,7 @@ class TestAnalyticsPruneCommand:
         )
         old_presence = Presence.objects.create(
             visitor_key="v" + "a" * 32,
+            day=timezone.localdate() - timedelta(days=3),
             first_seen=now - timedelta(hours=80),
             last_seen=now - timedelta(hours=70),
             current_path="/old/",

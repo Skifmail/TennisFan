@@ -1,15 +1,20 @@
-"""Пересчёт дневных срезов аналитики для графика и карточек периодов."""
+"""Ручной пересчёт дневных итогов аналитики.
+
+По расписанию итоги сохраняет ``analytics_prune`` раз в сутки.
+"""
 
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Any
+from typing import Any, Final
 
 from django.core.management.base import BaseCommand, CommandParser
 from django.utils import timezone
 from loguru import logger
 
-from apps.analytics.services import refresh_daily_stat
+from apps.analytics import archive
+
+DEFAULT_DAYS: Final = 2
 
 
 class Command(BaseCommand):
@@ -26,7 +31,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--days",
             type=int,
-            default=2,
+            default=DEFAULT_DAYS,
             help="Сколько последних дней пересчитать, включая сегодняшний.",
         )
 
@@ -37,18 +42,7 @@ class Command(BaseCommand):
             *args: Позиционные аргументы Django.
             **options: Разобранные опции команды.
         """
-        days = max(1, int(options.get("days") or 2))
+        days = max(1, int(options.get("days") or DEFAULT_DAYS))
         today = timezone.localdate()
-        refreshed = 0
-        for offset in range(days):
-            day = today - timedelta(days=offset)
-            try:
-                refresh_daily_stat(day)
-                refreshed += 1
-            except (
-                Exception
-            ) as exc:  # noqa: BLE001 - один день не должен срывать остальные
-                logger.exception(
-                    "Analytics: не удалось пересчитать срез за {}: {}", day, exc
-                )
-        logger.info("Analytics: пересчитано дневных срезов: {}", refreshed)
+        saved = archive.archive_days(today - timedelta(days=days - 1), today)
+        logger.info("Analytics: пересчитано дневных итогов: {}", saved)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Final
 
-from apps.core.sports import SportArg, sport_code
+from apps.core.sports import Sport, SportArg, sport_code
 
 if TYPE_CHECKING:
     from apps.users.models import Player
@@ -36,17 +36,20 @@ def prepare_ranking_cards(
     from apps.tournaments.season_titles import get_players_season_titles
     from apps.tournaments.utils import get_players_trophies_map
 
+    # Как в сортировке: всё, кроме падела (в том числе фильтр «all»), — теннис.
+    is_padel = sport_code(sport) == Sport.PADEL
+    code = sport_code(Sport.PADEL if is_padel else Sport.TENNIS)
     player_ids = [player.pk for player in players]
-    trophies_map = get_players_trophies_map(player_ids)
-    form_map = get_players_recent_form(player_ids, sport)
-    titles_map = get_players_season_titles(player_ids, sport)
+    trophies_map = get_players_trophies_map(player_ids, sport=code)
+    form_map = get_players_recent_form(player_ids, code)
+    titles_map = get_players_season_titles(player_ids, code)
 
     for position, player in enumerate(players, start=start_position):
         is_on_podium = (
             has_podium and position <= PODIUM_SIZE and player.matches_played > 0
         )
         # Вид спорта для get_rating_changes(): иначе падел покажет дельту тенниса.
-        player._profile_sport = sport_code(sport)
+        player._profile_sport = code
         player.position = position
         player.podium_place = position if is_on_podium else None
         player.trophies = trophies_map.get(player.pk, [])

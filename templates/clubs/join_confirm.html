@@ -24,7 +24,7 @@
                     {% endif %}
                 </div>
                 {% endif %}
-                <button type="submit" class="btn btn-primary">Вступить в клуб</button>
+                <button type="submit" class="btn btn-primary" data-analytics="club_join">Вступить в клуб</button>
                 <a href="{% url 'clubs:club_public_detail' slug=club.slug %}" class="btn btn-ghost">Отмена</a>
             </form>
         </div>

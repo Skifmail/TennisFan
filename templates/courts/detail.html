@@ -202,7 +202,7 @@
                     </div>
                 </div>
                 {% if schedule.booking_url %}
-                <a href="{{ schedule.booking_url }}" class="btn btn-primary court-schedule__cta" target="_blank" rel="noopener noreferrer">
+                <a href="{{ schedule.booking_url }}" class="btn btn-primary court-schedule__cta" data-analytics="court_booking" target="_blank" rel="noopener noreferrer">
                     На сайт клуба &#8599;
                 </a>
                 {% endif %}
@@ -244,6 +244,7 @@
                             target="_blank"
                             rel="noopener noreferrer"
                             class="court-schedule__slot"
+                            data-analytics="court_booking"
                             title="{% if slot.court_labels_joined %}{{ slot.court_labels_joined }} — {% endif %}Перейти к бронированию на сайте клуба"
                         >
                         {% else %}

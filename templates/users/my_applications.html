@@ -88,7 +88,7 @@
                         Открыть турнир
                     </a>
                     {% if row.postpayment_payment_url %}
-                    <a href="{{ row.postpayment_payment_url }}" class="btn btn-primary btn-sm">
+                    <a href="{{ row.postpayment_payment_url }}" class="btn btn-primary btn-sm" data-analytics="tournament_fee_pay">
                         Оплатить взнос
                     </a>
                     {% endif %}

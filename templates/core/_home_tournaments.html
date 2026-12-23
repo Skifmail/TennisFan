@@ -154,10 +154,10 @@
                         <form method="post" action="{% url 'clubs:join_request_create' slug=tournament.home_join_slug %}" class="tournament-table__join-club-form">
                             {% csrf_token %}
                             <input type="hidden" name="next" value="{{ tournament.home_join_next }}">
-                            <button type="submit" class="btn btn-primary btn-sm">Вступить в клуб</button>
+                            <button type="submit" class="btn btn-primary btn-sm" data-analytics="club_join">Вступить в клуб</button>
                         </form>
                     {% elif tournament.home_cta_kind == 'register' %}
-                        <a href="{{ tournament.home_register_url }}" class="btn btn-primary btn-sm">Записаться</a>
+                        <a href="{{ tournament.home_register_url }}" class="btn btn-primary btn-sm" data-analytics="tournament_cta_click">Записаться</a>
                     {% else %}
                         <button type="button" class="btn btn-outline btn-sm btn-disabled" disabled>—</button>
                     {% endif %}

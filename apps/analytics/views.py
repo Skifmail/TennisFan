@@ -3,21 +3,27 @@
 from __future__ import annotations
 
 import re
-from datetime import timedelta
 from typing import Any, Final
 
+from django.conf import settings
 from django.contrib import messages
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
-from django.utils import timezone
 from django.views.decorators.http import require_safe
 from loguru import logger
 
 from apps.analytics import services
+from apps.analytics.models import DeviceKind
 from apps.analytics.tracking import (
+    MAX_PATH_LENGTH,
+    MAX_TITLE_LENGTH,
     analytics_enabled,
     consent_granted,
     device_kind,
+    is_bot,
+    is_flooding,
+    mark_visit_as_tablet,
+    record_client_pageview,
     record_event,
     resolve_visitor_key,
     set_visitor_cookie,
@@ -35,6 +41,7 @@ SELECTED_DAYS_OPTIONS: Final = (
 DEFAULT_SELECTED_DAYS: Final = 30
 MAX_CHART_DAYS: Final = 90
 HISTORY_LIMIT: Final = 100
+ONLINE_LIMIT: Final = 50
 HISTORY_KEY_RE: Final = re.compile(r"[uv][0-9a-f]{32}|u\d+")
 
 
@@ -84,21 +91,8 @@ def analytics_dashboard(request: HttpRequest) -> HttpResponse:
         return redirect("home")
 
     days = _parse_days(request)
-    today = timezone.localdate()
-    start_day = today - timedelta(days=days - 1)
-    start_dt, _ = services.day_bounds(start_day)
-    _, end_dt = services.day_bounds(today)
-
-    period_rows = [
-        {
-            "days": option_days,
-            "label": option_label,
-            "stats": services.range_stats(option_days),
-        }
-        for option_days, option_label in SELECTED_DAYS_OPTIONS
-    ]
+    summary = services.get_summary()
     chart_days = min(days, MAX_CHART_DAYS)
-    chart_points = services.daily_series(chart_days)
 
     history_rows: list[Any] = []
     history_key = str(request.GET.get("visitor", "")).strip()
@@ -107,22 +101,28 @@ def analytics_dashboard(request: HttpRequest) -> HttpResponse:
     if history_key:
         history_rows = services.visitor_history(history_key, limit=HISTORY_LIMIT)
 
+    labels = dict(SELECTED_DAYS_OPTIONS)
     context = {
         "selected_days": days,
-        "selected_label": dict(SELECTED_DAYS_OPTIONS).get(days, "30 дней"),
+        "selected_label": labels[days],
         "day_options": [
             {"days": option_days, "label": option_label, "active": option_days == days}
             for option_days, option_label in SELECTED_DAYS_OPTIONS
         ],
-        "online": services.get_online_snapshot(limit=50),
+        "online": services.get_online_snapshot(limit=ONLINE_LIMIT),
         "online_window_minutes": max(1, round(services.online_window_seconds() / 60)),
-        "period_rows": period_rows,
-        "chart_points": chart_points,
+        "staff_tracked": bool(getattr(settings, "ANALYTICS_TRACK_STAFF", False)),
+        "consent_required": bool(getattr(settings, "ANALYTICS_REQUIRE_CONSENT", True)),
+        "summary": summary,
+        "today": summary.period(1),
+        "period_rows": [
+            {"label": labels[stats.days], "stats": stats} for stats in summary.periods
+        ],
+        "has_unknown_uniques": any(stats.visitors is None for stats in summary.periods),
+        "chart_points": summary.chart(chart_days),
         "chart_days": chart_days,
-        "top_pages": services.top_pages(start_dt, end_dt),
-        "top_referers": services.top_referers(start_dt, end_dt),
-        "top_events": services.top_events(start_dt, end_dt),
-        "devices": services.device_breakdown(start_dt, end_dt),
+        "breakdown": services.get_breakdown(days),
+        "retention_days": services.retention_days(),
         "history_key": history_key,
         "history_rows": history_rows,
         "history_limit": HISTORY_LIMIT,
@@ -132,40 +132,55 @@ def analytics_dashboard(request: HttpRequest) -> HttpResponse:
 
 @require_safe
 def analytics_presence(request: HttpRequest) -> JsonResponse:
-    """Принять heartbeat браузера и продлить присутствие посетителя.
+    """Принять heartbeat браузера и продлить визит посетителя.
 
     Args:
-        request: GET-запрос с параметрами ``p`` (путь) и ``t`` (заголовок).
+        request: GET-запрос с параметрами ``p`` (путь), ``t`` (заголовок),
+            ``v=1`` (страница ещё не записана), ``r`` (источник для ``v=1``)
+            и ``d=tablet`` (iPad).
 
     Returns:
-        JsonResponse: Признак записи и текущее число онлайн.
+        JsonResponse: Признак записи.
     """
     if not analytics_enabled():
         return JsonResponse({"ok": False}, status=404)
     if not consent_granted(request) or not should_track_user(request):
         return JsonResponse({"ok": False, "tracked": False}, status=403)
+    user_agent = str(request.META.get("HTTP_USER_AGENT", ""))
+    if is_bot(user_agent):
+        return JsonResponse({"ok": False, "tracked": False}, status=403)
+    if is_flooding(request):
+        return JsonResponse({"ok": False}, status=429)
 
-    path = str(request.GET.get("p") or "/")[:512]
-    title = str(request.GET.get("t") or "")[:200]
-    user = request.user if request.user.is_authenticated else None
-    visitor_key, new_token = resolve_visitor_key(request)
+    path = str(request.GET.get("p") or "/")[:MAX_PATH_LENGTH]
+    title = str(request.GET.get("t") or "")[:MAX_TITLE_LENGTH]
+    recorded = False
+    new_token: str | None = None
     try:
-        touch_presence(
-            visitor_key=visitor_key,
-            user=user,
-            is_staff=bool(user is not None and getattr(user, "is_staff", False)),
-            path=path,
-            title=title,
-            device=device_kind(str(request.META.get("HTTP_USER_AGENT", ""))),
-            increment=False,
-        )
+        if request.GET.get("v") == "1":
+            recorded, new_token = record_client_pageview(
+                request, path=path, title=title, referer=str(request.GET.get("r") or "")
+            )
+        if not recorded:
+            user = request.user if request.user.is_authenticated else None
+            visitor_key, new_token = resolve_visitor_key(request)
+            touch_presence(
+                visitor_key=visitor_key,
+                user=user,
+                is_staff=bool(getattr(user, "is_staff", False)),
+                path=path,
+                title=title,
+                device=device_kind(user_agent),
+            )
+        if request.GET.get("d") == DeviceKind.TABLET:
+            mark_visit_as_tablet(
+                f"v{new_token}" if new_token else resolve_visitor_key(request)[0]
+            )
     except Exception as exc:  # noqa: BLE001 - heartbeat не должен отдавать 500
-        logger.debug("Analytics: присутствие не обновлено: {}", exc)
+        logger.warning("Analytics: визит не обновлён: {}", exc)
         return JsonResponse({"ok": False}, status=503)
 
-    response = JsonResponse(
-        {"ok": True, "tracked": True, "online": services.online_count()}
-    )
+    response = JsonResponse({"ok": True, "tracked": True})
     if new_token is not None:
         set_visitor_cookie(response, new_token)
     return response
@@ -183,12 +198,14 @@ def analytics_event(request: HttpRequest) -> JsonResponse:
     """
     if not analytics_enabled():
         return JsonResponse({"ok": False}, status=404)
+    if is_flooding(request):
+        return JsonResponse({"ok": False}, status=429)
     name = str(request.GET.get("e") or "").strip()
-    path = str(request.GET.get("p") or "/")[:512]
+    path = str(request.GET.get("p") or "/")[:MAX_PATH_LENGTH]
     try:
         recorded, new_token = record_event(request, name, path)
     except Exception as exc:  # noqa: BLE001 - событие не должно отдавать 500
-        logger.debug("Analytics: событие не записано: {}", exc)
+        logger.warning("Analytics: событие не записано: {}", exc)
         return JsonResponse({"ok": False}, status=503)
 
     response = JsonResponse({"ok": recorded}, status=200 if recorded else 400)

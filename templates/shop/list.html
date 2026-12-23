@@ -42,7 +42,7 @@
             </a>
             {% if product.is_available %}
             <div class="shop-product-card__actions">
-                <a href="{% url 'shop_product_detail' pk=product.pk %}?buy=1" class="btn btn-primary shop-product-card__buy">Купить</a>
+                <a href="{% url 'shop_product_detail' pk=product.pk %}?buy=1" class="btn btn-primary shop-product-card__buy" data-analytics="shop_buy">Купить</a>
             </div>
             {% endif %}
         </div>

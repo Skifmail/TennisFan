@@ -28,6 +28,7 @@ from apps.core.countries import get_country_flag_emoji, get_country_name
 from apps.core.sports import Sport
 from apps.tournaments.postpayment import phone_to_tel_href
 
+from .admin_ranking import SCORE_HELP, RankingScoreFormMixin
 from .admin_services import (
     build_player_card_context,
     build_players_changelist_summary,
@@ -503,7 +504,7 @@ class UserAdmin(BaseUserAdmin):
 # ---------------------------------------------------------------------------
 
 
-class PlayerAdminForm(forms.ModelForm):
+class PlayerAdminForm(RankingScoreFormMixin):
     """Единая форма редактирования и создания игрока вместе с аккаунтом User."""
 
     _current_user: User | None = None
@@ -765,7 +766,7 @@ class PlayerAdminForm(forms.ModelForm):
         return cleaned_data
 
 
-class PlayerSportProfileInlineForm(forms.ModelForm):
+class PlayerSportProfileInlineForm(RankingScoreFormMixin):
     """Форма дополнительных видов спорта (Падел и др.) без дублирования Тенниса."""
 
     class Meta:
@@ -784,6 +785,8 @@ class PlayerSportProfileInlineForm(forms.ModelForm):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         """Оставить в списке выбора только дополнительные виды спорта (не Теннис)."""
         super().__init__(*args, **kwargs)
+        # В таблице подсказка общая для колонки, цифры одного игрока не подходят.
+        self.fields["ranking_score"].help_text = SCORE_HELP
         non_tennis_choices = [
             (code, label) for code, label in Sport.choices if code != Sport.TENNIS
         ]
@@ -809,6 +812,7 @@ class PlayerSportProfileInline(admin.TabularInline):
         "hidden_rating",
         "matches_played",
         "matches_won",
+        "ranking_score",
         "entry_level_set",
     )
 

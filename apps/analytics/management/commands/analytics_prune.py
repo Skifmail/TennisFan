@@ -1,16 +1,16 @@
-"""Очистка устаревших сырых данных аналитики по политике хранения."""
+"""Ночное обслуживание аналитики: архив закрытых дней и удаление сырых данных."""
 
 from __future__ import annotations
 
 from datetime import timedelta
 from typing import Any
 
-from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db.models import QuerySet
 from django.utils import timezone
 from loguru import logger
 
+from apps.analytics import archive, services
 from apps.analytics.models import AnalyticsEvent, PageView, Presence
 
 BATCH_SIZE = 5000
@@ -37,27 +37,25 @@ def _delete_in_batches(queryset: QuerySet[Any]) -> int:
 
 
 class Command(BaseCommand):
-    """Удаляет старые просмотры, события и неактивные сессии присутствия."""
+    """Сохраняет итоги закрытых дней, затем удаляет старые просмотры и визиты."""
 
     help = (
-        "Удалить просмотры и события старше ANALYTICS_RETENTION_DAYS "
-        "и сессии присутствия старше ANALYTICS_PRESENCE_RETENTION_HOURS."
+        "Сохранить дневные итоги, удалить просмотры и события старше "
+        "ANALYTICS_RETENTION_DAYS и визиты старше ANALYTICS_PRESENCE_RETENTION_HOURS."
     )
 
     def handle(self, *args: Any, **options: Any) -> None:
-        """Выполнить очистку и записать итог в лог.
+        """Сохранить итоги и выполнить очистку.
+
+        Если итоги сохранить не удалось, ошибка прерывает команду и визиты не
+        удаляются: следующий запуск досчитает пропущенные дни.
 
         Args:
             *args: Позиционные аргументы Django.
             **options: Разобранные опции команды.
         """
-        now = timezone.now()
-        retention_days = max(1, int(getattr(settings, "ANALYTICS_RETENTION_DAYS", 90)))
-        retention_hours = max(
-            1, int(getattr(settings, "ANALYTICS_PRESENCE_RETENTION_HOURS", 48))
-        )
-        cutoff = now - timedelta(days=retention_days)
-        presence_cutoff = now - timedelta(hours=retention_hours)
+        archived = archive.archive_closed_days()
+        cutoff = timezone.now() - timedelta(days=services.retention_days())
 
         pageviews_deleted = _delete_in_batches(
             PageView.objects.filter(created_at__lt=cutoff)
@@ -66,10 +64,11 @@ class Command(BaseCommand):
             AnalyticsEvent.objects.filter(created_at__lt=cutoff)
         )
         presence_deleted = _delete_in_batches(
-            Presence.objects.filter(last_seen__lt=presence_cutoff)
+            Presence.objects.filter(day__lt=archive.oldest_visit_day())
         )
         logger.info(
-            "Analytics: очистка завершена: просмотров={}, событий={}, сессий={}",
+            "Analytics: дней в архив={}, удалено: просмотров={}, событий={}, визитов={}",
+            archived,
             pageviews_deleted,
             events_deleted,
             presence_deleted,

@@ -1,0 +1,306 @@
+{% load club_tags %}
+{% for tour, grids in manual_tours %}
+{% if tour %}<h2 class="section-title mb-3">{{ tour }}</h2>{% endif %}
+{% for item in grids %}
+<section class="mb-4" aria-labelledby="stage-{{ item.stage.pk }}">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <h3 id="stage-{{ item.stage.pk }}" class="bracket-section-title mb-0">{{ item.stage.name }}</h3>
+        <span class="badge badge-secondary">{{ item.stage.get_kind_display }}</span>
+    </div>
+
+    {% if item.is_round_robin %}
+        {% if item.matrix_rows %}
+        <h4 class="h5 mb-2">Матрица результатов</h4>
+        <div class="card mb-4 round-robin-table-wrapper">
+            <div class="card-body p-0">
+                <table class="round-robin-matrix">
+                    <thead>
+                        <tr>
+                            <th>№</th>
+                            <th>{% if tournament.is_doubles %}Команда{% else %}Игрок{% endif %}</th>
+                            {% for p in item.matrix_participants %}
+                            <th class="matrix-col">{{ forloop.counter }}</th>
+                            {% endfor %}
+                            <th>Очки</th>
+                            <th>Место</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in item.matrix_rows %}
+                        <tr>
+                            <td>{{ forloop.counter }}</td>
+                            <td class="matrix-player-cell">
+                                {% if tournament.is_doubles %}
+                                <a href="{% player_profile_url row.participant.player1 %}">{{ row.participant }}</a>
+                                {% else %}
+                                <a href="{% player_profile_url row.participant %}">{{ row.participant }}</a>
+                                {% endif %}
+                            </td>
+                            {% for cell in row.cells %}
+                            {% if forloop.counter0 == forloop.parentloop.counter0 %}
+                            <td class="matrix-cell matrix-cell--diagonal">—</td>
+                            {% else %}
+                            <td class="matrix-cell{% if cell.walkover %} matrix-cell--walkover{% endif %}">
+                                {% if cell.win is not None %}
+                                <div class="matrix-cell-win">{{ cell.win }}</div>
+                                <div class="matrix-cell-games">{% if cell.walkover %}Б/и{% else %}{{ cell.games|default:"—" }}{% endif %}</div>
+                                {% else %}—{% endif %}
+                            </td>
+                            {% endif %}
+                            {% endfor %}
+                            <td class="matrix-points">{{ row.points|default:"—" }}</td>
+                            <td class="matrix-place">{{ row.place|default:"—" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if item.standings %}
+        <h4 class="h5 mb-2">Таблица результатов</h4>
+        <div class="card mb-4 round-robin-table-wrapper">
+            <div class="card-body p-0">
+                <table class="round-robin-standings">
+                    <thead>
+                        <tr>
+                            <th>Место</th>
+                            <th>{% if tournament.is_doubles %}Команда{% else %}Игрок{% endif %}</th>
+                            <th>Игр</th>
+                            <th>В</th>
+                            <th>П</th>
+                            <th>Сеты</th>
+                            <th>Геймы</th>
+                            <th>Очки</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in item.standings %}
+                        <tr class="{% if row.place and row.place <= 3 %}standings-row-top-3{% endif %}">
+                            <td>{{ row.place|default:"—" }}</td>
+                            <td>
+                                {% if row.team %}
+                                <a href="{% player_profile_url row.team.player1 %}">{{ row.team.get_display_name }}</a>
+                                {% else %}
+                                <a href="{% player_profile_url row.player %}">{{ row.player.get_display_name }}</a>
+                                {% endif %}
+                            </td>
+                            <td>{{ row.matches }}</td>
+                            <td>{{ row.wins }}</td>
+                            <td>{{ row.losses }}</td>
+                            <td>{{ row.sets }}</td>
+                            <td>{{ row.games }}</td>
+                            <td>{{ row.points }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if item.rounds %}
+        <div class="bracket-grid">
+            {% for round_label, round_matches in item.rounds %}
+            <section class="bracket-round">
+                <h4 class="bracket-round-title">{{ round_label }}</h4>
+                <div class="bracket-round-matches grid grid-2">
+                    {% for match in round_matches %}
+                    <a href="{% url 'match_detail' pk=match.pk %}" class="match-card{% if match.status == 'completed' %} match-card--completed{% elif match.status == 'walkover' %} match-card--walkover{% endif %}">
+                        <div class="match-header">
+                            <span class="match-tournament">{{ match.round_name|default:"Матч" }}{% if match.status == 'walkover' %} <span class="match-wo-label">Без игры</span>{% endif %}</span>
+                            <span class="match-date">{% if match.deadline %}До {{ match.deadline|date:"d.m.Y" }}{% elif match.scheduled_datetime %}{{ match.scheduled_datetime|date:"d.m.Y H:i" }}{% else %}{{ match.get_status_display }}{% endif %}</span>
+                        </div>
+                        <div class="match-players">
+                            <div class="match-player {% if match.team1 and match.winner_team_id == match.team1_id or match.player1 and match.winner_id == match.player1_id %}winner{% endif %}">
+                                {% if match.team1 %}{% include 'includes/avatar.html' with avatar=match.team1.player1.avatar class="player-avatar" %}
+                                {% elif match.player1 %}{% include 'includes/avatar.html' with avatar=match.player1.avatar class="player-avatar" %}{% endif %}
+                                <span class="player-name">{{ match.get_player1_display|default:"Ожидает победителя" }}</span>
+                                {% if match.team1 and match.winner_team_id == match.team1_id or match.player1 and match.winner_id == match.player1_id %}{% if match.status == 'completed' or match.status == 'walkover' %}<span class="win-badge">WIN</span>{% endif %}{% endif %}
+                                <div class="match-score">
+                                    {% if match.player1_set1 is not None %}<span class="set-score">{{ match.player1_set1 }}</span>{% endif %}
+                                    {% if match.player1_set2 is not None %}<span class="set-score">{{ match.player1_set2 }}</span>{% endif %}
+                                    {% if match.player1_set3 is not None %}<span class="set-score">{{ match.player1_set3 }}</span>{% endif %}
+                                </div>
+                            </div>
+                            <div class="match-player {% if match.team2 and match.winner_team_id == match.team2_id or match.player2 and match.winner_id == match.player2_id %}winner{% endif %}">
+                                {% if match.team2 %}{% include 'includes/avatar.html' with avatar=match.team2.player1.avatar class="player-avatar" %}
+                                {% elif match.player2 %}{% include 'includes/avatar.html' with avatar=match.player2.avatar class="player-avatar" %}{% endif %}
+                                <span class="player-name">{{ match.get_player2_display|default:"Ожидает победителя" }}</span>
+                                {% if match.team2 and match.winner_team_id == match.team2_id or match.player2 and match.winner_id == match.player2_id %}{% if match.status == 'completed' or match.status == 'walkover' %}<span class="win-badge">WIN</span>{% endif %}{% endif %}
+                                <div class="match-score">
+                                    {% if match.player2_set1 is not None %}<span class="set-score">{{ match.player2_set1 }}</span>{% endif %}
+                                    {% if match.player2_set2 is not None %}<span class="set-score">{{ match.player2_set2 }}</span>{% endif %}
+                                    {% if match.player2_set3 is not None %}<span class="set-score">{{ match.player2_set3 }}</span>{% endif %}
+                                </div>
+                            </div>
+                        </div>
+                    </a>
+                    {% endfor %}
+                </div>
+            </section>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+    {% elif item.is_bracket %}
+        {% if item.rounds %}
+        <div class="bracket-grid mb-4">
+            <section class="bracket-round">
+                <div class="bracket-container">
+                    {% for round_label, round_matches in item.rounds %}
+                    <div class="bracket-round-col">
+                        <div class="bracket-round-header">{{ round_label }}</div>
+                        <div class="bracket-round-body">
+                            {% for match in round_matches %}
+                            <div class="bracket-match {% if match.status == 'completed' or match.status == 'walkover' %}bracket-match--done{% endif %}">
+                                <a href="{% url 'match_detail' pk=match.pk %}" class="bracket-match-link">
+                                    <div class="bracket-match-players">
+                                        <div class="bracket-match-player {% if match.team1 and match.winner_team_id == match.team1_id or match.player1 and match.winner_id == match.player1_id %}bracket-match-player--winner{% endif %}">
+                                            {% if match.team1 %}{% include 'includes/avatar.html' with avatar=match.team1.player1.avatar class="player-avatar" %}
+                                            {% elif match.player1 %}{% include 'includes/avatar.html' with avatar=match.player1.avatar class="player-avatar" %}{% endif %}
+                                            <span class="bracket-player-name">{{ match.get_player1_display|default:"Ожидает победителя" }}</span>
+                                            <span class="bracket-player-scores">
+                                                {% if match.player1_set1 is not None %}<span class="bracket-set">{{ match.player1_set1 }}</span>{% endif %}
+                                                {% if match.player1_set2 is not None %}<span class="bracket-set">{{ match.player1_set2 }}</span>{% endif %}
+                                                {% if match.player1_set3 is not None %}<span class="bracket-set">{{ match.player1_set3 }}</span>{% endif %}
+                                            </span>
+                                        </div>
+                                        <div class="bracket-match-player {% if match.team2 and match.winner_team_id == match.team2_id or match.player2 and match.winner_id == match.player2_id %}bracket-match-player--winner{% endif %}">
+                                            {% if match.team2 %}{% include 'includes/avatar.html' with avatar=match.team2.player1.avatar class="player-avatar" %}
+                                            {% elif match.player2 %}{% include 'includes/avatar.html' with avatar=match.player2.avatar class="player-avatar" %}{% endif %}
+                                            <span class="bracket-player-name">{{ match.get_player2_display|default:"Ожидает победителя" }}</span>
+                                            <span class="bracket-player-scores">
+                                                {% if match.player2_set1 is not None %}<span class="bracket-set">{{ match.player2_set1 }}</span>{% endif %}
+                                                {% if match.player2_set2 is not None %}<span class="bracket-set">{{ match.player2_set2 }}</span>{% endif %}
+                                                {% if match.player2_set3 is not None %}<span class="bracket-set">{{ match.player2_set3 }}</span>{% endif %}
+                                            </span>
+                                        </div>
+                                    </div>
+                                </a>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </section>
+        </div>
+        {% endif %}
+
+        {% if item.ranked_rows %}
+        <h4 class="h5 mb-2">Места в этапе</h4>
+        <div class="card mb-4 round-robin-table-wrapper">
+            <div class="card-body p-0">
+                <table class="standings-table round-robin-standings">
+                    <thead>
+                        <tr>
+                            <th>Место</th>
+                            <th>{% if tournament.is_doubles %}Команда{% else %}Участник{% endif %}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in item.ranked_rows %}
+                        <tr class="{% if row.place <= 3 %}standings-row-top-3{% endif %}">
+                            <td class="standings-table__place-cell">{{ row.place }}</td>
+                            <td>
+                                {% if row.team %}
+                                <a href="{% player_profile_url row.team.player1 %}">{{ row.name }}</a>
+                                {% elif row.player %}
+                                <a href="{% player_profile_url row.player %}">{{ row.name }}</a>
+                                {% else %}
+                                {{ row.name }}
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+
+    {% else %}
+        {% if item.standings %}
+        <h4 class="h5 mb-2">Таблица результатов</h4>
+        <div class="card mb-4 round-robin-table-wrapper">
+            <div class="card-body p-0">
+                <table class="round-robin-standings">
+                    <thead>
+                        <tr>
+                            <th>Место</th>
+                            <th>{% if tournament.is_doubles %}Команда{% else %}Игрок{% endif %}</th>
+                            <th>Игр</th>
+                            <th>В</th>
+                            <th>П</th>
+                            <th>Сеты</th>
+                            <th>Геймы</th>
+                            <th>Очки</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in item.standings %}
+                        <tr class="{% if row.place and row.place <= 3 %}standings-row-top-3{% endif %}">
+                            <td>{{ row.place|default:"—" }}</td>
+                            <td>
+                                {% if row.team %}
+                                <a href="{% player_profile_url row.team.player1 %}">{{ row.team.get_display_name }}</a>
+                                {% else %}
+                                <a href="{% player_profile_url row.player %}">{{ row.player.get_display_name }}</a>
+                                {% endif %}
+                            </td>
+                            <td>{{ row.matches }}</td>
+                            <td>{{ row.wins }}</td>
+                            <td>{{ row.losses }}</td>
+                            <td>{{ row.sets }}</td>
+                            <td>{{ row.games }}</td>
+                            <td>{{ row.points }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if item.matches %}
+        <div class="grid grid-2">
+            {% for match in item.matches %}
+            <a href="{% url 'match_detail' pk=match.pk %}" class="match-card{% if match.status == 'completed' %} match-card--completed{% elif match.status == 'walkover' %} match-card--walkover{% endif %}">
+                <div class="match-header">
+                    <span class="match-tournament">{{ match.round_name|default:"Матч" }}{% if match.status == 'walkover' %} <span class="match-wo-label">Без игры</span>{% endif %}</span>
+                    <span class="match-date">{% if match.deadline %}До {{ match.deadline|date:"d.m.Y" }}{% elif match.scheduled_datetime %}{{ match.scheduled_datetime|date:"d.m.Y H:i" }}{% else %}{{ match.get_status_display }}{% endif %}</span>
+                </div>
+                <div class="match-players">
+                    <div class="match-player {% if match.team1 and match.winner_team_id == match.team1_id or match.player1 and match.winner_id == match.player1_id %}winner{% endif %}">
+                        {% if match.team1 %}{% include 'includes/avatar.html' with avatar=match.team1.player1.avatar class="player-avatar" %}
+                        {% elif match.player1 %}{% include 'includes/avatar.html' with avatar=match.player1.avatar class="player-avatar" %}{% endif %}
+                        <span class="player-name">{{ match.get_player1_display|default:"Ожидает победителя" }}</span>
+                        {% if match.team1 and match.winner_team_id == match.team1_id or match.player1 and match.winner_id == match.player1_id %}{% if match.status == 'completed' or match.status == 'walkover' %}<span class="win-badge">WIN</span>{% endif %}{% endif %}
+                        <div class="match-score">
+                            {% if match.player1_set1 is not None %}<span class="set-score">{{ match.player1_set1 }}</span>{% endif %}
+                            {% if match.player1_set2 is not None %}<span class="set-score">{{ match.player1_set2 }}</span>{% endif %}
+                            {% if match.player1_set3 is not None %}<span class="set-score">{{ match.player1_set3 }}</span>{% endif %}
+                        </div>
+                    </div>
+                    <div class="match-player {% if match.team2 and match.winner_team_id == match.team2_id or match.player2 and match.winner_id == match.player2_id %}winner{% endif %}">
+                        {% if match.team2 %}{% include 'includes/avatar.html' with avatar=match.team2.player1.avatar class="player-avatar" %}
+                        {% elif match.player2 %}{% include 'includes/avatar.html' with avatar=match.player2.avatar class="player-avatar" %}{% endif %}
+                        <span class="player-name">{{ match.get_player2_display|default:"Ожидает победителя" }}</span>
+                        {% if match.team2 and match.winner_team_id == match.team2_id or match.player2 and match.winner_id == match.player2_id %}{% if match.status == 'completed' or match.status == 'walkover' %}<span class="win-badge">WIN</span>{% endif %}{% endif %}
+                        <div class="match-score">
+                            {% if match.player2_set1 is not None %}<span class="set-score">{{ match.player2_set1 }}</span>{% endif %}
+                            {% if match.player2_set2 is not None %}<span class="set-score">{{ match.player2_set2 }}</span>{% endif %}
+                            {% if match.player2_set3 is not None %}<span class="set-score">{{ match.player2_set3 }}</span>{% endif %}
+                        </div>
+                    </div>
+                </div>
+            </a>
+            {% endfor %}
+        </div>
+        {% endif %}
+    {% endif %}
+</section>
+{% endfor %}
+{% endfor %}

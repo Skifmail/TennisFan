@@ -1,0 +1,49 @@
+# Копия ветки main в GitVerse. Сервер берёт код оттуда: с GitHub он качает
+# по 12-50 КБ/с, и деплой идёт десятки минут.
+name: GitVerse mirror
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitverse-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          # Нужна вся история: из неполной копии GitVerse не примет push.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Push main to GitVerse
+        env:
+          GITVERSE_REPO: git@gitverse.ru:Skifmail/TennisFan.git
+          # Закрытый ключ развертывания с правом записи.
+          GITVERSE_SSH_KEY: ${{ secrets.GITVERSE_SSH_KEY }}
+          # Ключ сервера из документации GitVerse, раздел «Отпечатки SSH-ключей».
+          GITVERSE_HOST_KEY: gitverse.ru ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQCr4Mgh2eX+tkxoVcO4BQDDkC8HqJsUiKivWc0R6umR7eQM6kBsq/LgGgO7Xqts1oHl0/QhF307t7Icwf6S3pGRw5SkQC+VdIEzre/rDlDeVbU+Mzwc5GPCJB96OlOZMUVJ/xhHkw3vUowMMiShOZxpdBjKGpb/oD2hz5UY2aheDivjq1lCennAv0iN6CJfJFRHHWb6vgRMznxC8qoce3fVzcYzFd2gXA2iupdqI+6dUZsIuhDS76W3Yc/UrHOQey3NJZonsqXepfIh7GXjt4X0DQcw8fA2SMFoxmDyHMFVeTHLj1P/S1V+8NtOlqwT+ntCN4rNYtqXXbXNUw6OhThvuusmw21kgaCm9CjSSG54wf3lp+7bEn3Tkfu8Byb8hYRtqY4U+IRrSaDfdyUO8GKCNRFEnoC3c3AeTjPQF+jyx5bYbPZLPnVrPYWBNMwgA79OS/3BTOM4EuAOzLLTITew5nxjPnuwzMChr+j6+8aGaQAjNGWv7KbZxbCFxYkrwKo7Bb9wQsvGEUpzi5AGG00SrUkq1JjCf3Ep7YNqRA7HK6i8QukBOkwJ/LgI1csIG94AcWAhICoeal7XBRjZl/EiDrgbDJp/5TKtrvKzuMeRUiH6ATz6QDi2AcCFjcAv7I0HWlphwJvlN/Um0vg71h6zK/k053VhJucMxXODC6SCrw==
+        run: |
+          set -euo pipefail
+          if [[ -z "$GITVERSE_SSH_KEY" ]]; then
+            echo '::error::Не задан секрет GITVERSE_SSH_KEY (Settings → Secrets and variables → Actions).'
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$GITVERSE_SSH_KEY" > "$RUNNER_TEMP/gitverse_key"
+          printf '%s\n' "$GITVERSE_HOST_KEY" > "$RUNNER_TEMP/gitverse_known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/gitverse_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/gitverse_known_hosts"
+          git push "$GITVERSE_REPO" HEAD:refs/heads/main
+          sent=$(git rev-parse HEAD)
+          received=$(git ls-remote "$GITVERSE_REPO" refs/heads/main | cut -f1)
+          [[ "$sent" == "$received" ]]
+          echo "В GitVerse отправлен коммит $sent"

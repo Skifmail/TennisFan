@@ -270,7 +270,7 @@
                 <p class="mb-0" style="color: var(--color-primary); font-weight: 600;">✓ Вы зарегистрированы на этот турнир</p>
                 <div class="d-flex align-items-center flex-wrap gap-2">
                     {% if user_postpayment_payment_url %}
-                    <a href="{{ user_postpayment_payment_url }}" class="btn btn-primary btn-sm">Оплатить взнос</a>
+                    <a href="{{ user_postpayment_payment_url }}" class="btn btn-primary btn-sm" data-analytics="tournament_fee_pay">Оплатить взнос</a>
                     {% endif %}
                     {% if user_can_switch_postpayment_to_onsite %}
                     <a href="{% url 'tournament_postpayment_onsite' slug=tournament.slug %}{% if user_pending_postpayment_invoice %}?invoice={{ user_pending_postpayment_invoice.pk }}{% endif %}" class="btn btn-outline btn-sm">Оплатить на корте</a>
@@ -313,7 +313,7 @@
                 <form method="post" action="{% url 'clubs:join_request_create' slug=tournament.club.slug %}" class="d-flex flex-shrink-0">
                     {% csrf_token %}
                     <input type="hidden" name="next" value="{{ tournament_join_next }}">
-                    <button type="submit" class="btn btn-primary">Вступить в клуб</button>
+                    <button type="submit" class="btn btn-primary" data-analytics="club_join">Вступить в клуб</button>
                 </form>
             </div>
         </div>
@@ -413,7 +413,7 @@
                 {% endfor %}
             </div>
             {% elif has_stages %}
-            {% include 'tournaments/_manual_stages.html' %}
+            {% include 'tournaments/_manual_stages_public.html' %}
             {% else %}
             <div class="card mb-4">
                 <div class="card-body">
@@ -426,7 +426,7 @@
     <div class="tvd-tab-content" id="bracket" role="tabpanel" style="display: none;">
             {% if has_stages %}
             <h2 class="section-title mb-3">Этапы и матчи</h2>
-            {% include 'tournaments/_manual_stages.html' %}
+            {% include 'tournaments/_manual_stages_public.html' %}
             {% else %}
             <h2 class="section-title mb-3">Плей-офф</h2>
             {% include 'includes/tvd_bracket.html' with main_rounds=tvd_main_rounds consolation_rounds=tvd_consolation_rounds %}

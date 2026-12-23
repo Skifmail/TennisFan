@@ -34,6 +34,8 @@ from .round_robin import (
     _circle_schedule,
     _round_robin_points_for_place,
     compute_standings_for_entities,
+    get_match_matrix_for_entities,
+    order_matrix_by_standings,
 )
 
 
@@ -427,6 +429,84 @@ def _award_places(
     complete_tournament_and_notify(tournament)
 
 
+def _build_stage_matrix(
+    tournament: Tournament,
+    members: list[Player | TournamentTeam],
+    matches: list[Match],
+    standings: list[dict[str, Any]],
+) -> tuple[list[Player | TournamentTeam], list[dict[str, Any]]]:
+    """Собрать матрицу результатов этапа в порядке мест таблицы."""
+    if not members or not standings:
+        return [], []
+    participants, matrix = get_match_matrix_for_entities(tournament, members, matches)
+    participants, matrix = order_matrix_by_standings(participants, matrix, standings)
+    standings_by_id: dict[int, dict[str, Any]] = {}
+    for row in standings:
+        entity = row.get("team") or row.get("player")
+        if entity is not None and entity.id is not None:
+            standings_by_id[int(entity.id)] = row
+    matrix_rows = [
+        {
+            "participant": participant,
+            "cells": matrix[idx],
+            "points": (standings_by_id.get(int(participant.id)) or {}).get("points", 0),
+            "place": (standings_by_id.get(int(participant.id)) or {}).get("place"),
+        }
+        for idx, participant in enumerate(participants)
+    ]
+    return participants, matrix_rows
+
+
+def _group_stage_rounds(
+    stage: ManualTournamentStage, matches: list[Match]
+) -> list[tuple[str, list[Match]]]:
+    """Сгруппировать матчи этапа по раундам с понятными названиями колонок."""
+    if not matches:
+        return []
+    grouped: dict[int, list[Match]] = {}
+    for match in matches:
+        grouped.setdefault(match.round_index, []).append(match)
+    ordered_indices = sorted(grouped.keys())
+    total_rounds = len(ordered_indices)
+    is_knockout = stage.kind in (
+        ManualTournamentStage.Kind.KNOCKOUT,
+        ManualTournamentStage.Kind.MAIN,
+        ManualTournamentStage.Kind.CONSOLATION,
+    )
+    is_places = stage.kind == ManualTournamentStage.Kind.PLACES
+    is_round = stage.kind in (
+        ManualTournamentStage.Kind.ROUND,
+        ManualTournamentStage.Kind.QUALIFIER,
+    )
+    result: list[tuple[str, list[Match]]] = []
+    for pos, round_idx in enumerate(ordered_indices):
+        round_matches = grouped[round_idx]
+        remaining = total_rounds - pos
+        if is_knockout:
+            if remaining == 1 and len(round_matches) == 1:
+                label = "Финал"
+            elif remaining == 2 and len(round_matches) <= 2:
+                label = "Полуфинал"
+            elif remaining == 3 and len(round_matches) <= 4:
+                label = "1/4 финала"
+            elif remaining == 4 and len(round_matches) <= 8:
+                label = "1/8 финала"
+            else:
+                label = f"Раунд {round_idx}"
+        elif is_places:
+            label = (
+                "Финалы за места"
+                if total_rounds > 1 and remaining == 1
+                else f"Раунд {round_idx}"
+            )
+        elif is_round:
+            label = f"Тур {round_idx}"
+        else:
+            label = f"Раунд {round_idx}"
+        result.append((label, round_matches))
+    return result
+
+
 def stage_context(tournament: Tournament) -> dict[str, Any]:
     """Собрать таблицы отбора и матчи обеих сеток для организатора и зрителя."""
     entities = _entities(tournament)
@@ -440,10 +520,13 @@ def stage_context(tournament: Tournament) -> dict[str, Any]:
             stage.matches.select_related(
                 "player1__user",
                 "player2__user",
+                "winner__user",
                 "team1__player1__user",
                 "team1__player2__user",
                 "team2__player1__user",
                 "team2__player2__user",
+                "winner_team__player1__user",
+                "winner_team__player2__user",
             ).order_by("round_index", "round_order")
         )
         members = [
@@ -452,6 +535,13 @@ def stage_context(tournament: Tournament) -> dict[str, Any]:
             if token in entities
             if (member := entities[token].team or entities[token].player) is not None
         ]
+        is_round_robin = stage.kind in (Kind.QUALIFIER, Kind.ROUND)
+        is_bracket = stage.kind in (
+            Kind.KNOCKOUT,
+            Kind.PLACES,
+            Kind.MAIN,
+            Kind.CONSOLATION,
+        )
         standings = (
             compute_standings_for_entities(tournament, members, matches)
             if stage.kind in (Kind.QUALIFIER, Kind.ROUND, Kind.CUSTOM_MATCHES)
@@ -459,23 +549,41 @@ def stage_context(tournament: Tournament) -> dict[str, Any]:
             and matches
             else []
         )
+        matrix_participants, matrix_rows = (
+            _build_stage_matrix(tournament, members, matches, standings)
+            if is_round_robin and standings
+            else ([], [])
+        )
         places = (
             _stage_places(stage) if stage.kind in (Kind.KNOCKOUT, Kind.PLACES) else {}
         )
-        ranked = sorted(
-            (
-                (place, entities[token].name)
-                for token, place in places.items()
-                if token in entities
-            ),
+        ranked_tokens = sorted(
+            ((place, token) for token, place in places.items() if token in entities),
             key=lambda row: row[0],
         )
+        ranked = [(place, entities[token].name) for place, token in ranked_tokens]
+        ranked_rows = [
+            {
+                "place": place,
+                "name": entities[token].name,
+                "player": entities[token].player,
+                "team": entities[token].team,
+            }
+            for place, token in ranked_tokens
+        ]
         stages.append(
             {
                 "stage": stage,
                 "matches": matches,
                 "standings": standings,
                 "ranked": ranked,
+                "ranked_rows": ranked_rows,
+                "is_round_robin": is_round_robin,
+                "is_bracket": is_bracket,
+                "is_custom_matches": stage.kind == Kind.CUSTOM_MATCHES,
+                "matrix_participants": matrix_participants,
+                "matrix_rows": matrix_rows,
+                "rounds": _group_stage_rounds(stage, matches),
             }
         )
     tours: dict[str, list[dict[str, Any]]] = {}

@@ -23,6 +23,21 @@ def test_compose_when_workers_start_should_wait_for_ready_web() -> None:
     assert "healthcheck" in services["chat"]
 
 
+def test_compose_when_docker_restarts_should_start_every_service_again() -> None:
+    """После обновления или перезагрузки сервера сайт поднимается сам.
+
+    Правило из deploy главнее restart. С on-failure Docker не запускает web:
+    при остановке сервера он завершается штатно, а не сбоем.
+    """
+    services = _compose()["services"]
+    assert services["release"]["restart"] == "no"
+    for name, service in services.items():
+        if name == "release":
+            continue
+        assert service["restart"] == "unless-stopped", name
+        assert "restart_policy" not in service.get("deploy", {}), name
+
+
 def test_compose_when_proxy_routes_chat_should_use_explicit_network() -> None:
     """Traefik не выбирает случайную внутреннюю сеть для WebSocket."""
     compose = _compose()

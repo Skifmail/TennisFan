@@ -1049,14 +1049,20 @@ def combined_places(
     places: dict[str, tuple[int, bool]] = {}
     eligible = _entities(tournament)
     for first, stage in ranges:
+        stage_places = _stage_places(stage)
+        stage_tokens = {token for token in stage_places if token in eligible}
+        is_parallel_division = (
+            first == 1 and bool(places) and not (stage_tokens & places.keys())
+        )
         expected = len(places) + 1
-        if first != expected:
+        if first != expected and not is_parallel_division:
             raise ManualPairingError(
-                f"Для сетки «{stage.name}» укажите начало с места {expected}. Диапазоны должны идти подряд."
+                f"Для сетки «{stage.name}» укажите начало с места {expected} "
+                "(или 1 для отдельного зачёта с непересекающимися участниками)."
             )
         ranking = sorted(
             (rank, token)
-            for token, rank in _stage_places(stage).items()
+            for token, rank in stage_places.items()
             if token not in places and token in eligible
         )
         if not ranking:

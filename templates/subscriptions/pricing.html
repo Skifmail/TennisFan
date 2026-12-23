@@ -184,7 +184,7 @@
                 {% elif tier.price == 0 %}
                 {# Для бесплатного тарифа отдельная кнопка не нужна #}
                 {% else %}
-                <a href="{% url 'payment_preview' %}?type=subscription&id={{ tier.id }}"
+                <a href="{% url 'payment_preview' %}?type=subscription&id={{ tier.id }}" data-analytics="subscription_buy"
                     class="btn {% if tier.card_theme != 'none' %}btn-primary{% else %}btn-outline{% endif %} pricing-card__btn">Купить
                     подписку</a>
                 {% endif %}

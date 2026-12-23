@@ -9,17 +9,22 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import html
 import json
 import re
 import secrets
+from datetime import datetime, timedelta
 from typing import Any, Final, cast
 from urllib.parse import urlparse
 
 from django.conf import settings
-from django.db import IntegrityError
-from django.db.models import F
+from django.core.cache import cache
+from django.db import IntegrityError, transaction
+from django.db.models import F, Max
 from django.http import HttpRequest, HttpResponse
+from django.urls import Resolver404, ResolverMatch, resolve
 from django.utils import timezone
+from loguru import logger
 
 from apps.analytics.models import AnalyticsEvent, DeviceKind, PageView, Presence
 
@@ -65,6 +70,18 @@ MAX_REFERER_HOST_LENGTH: Final = 200
 MAX_PATH_LENGTH: Final = 512
 MAX_TITLE_LENGTH: Final = 200
 MAX_EVENT_META_LENGTH: Final = 500
+
+#: Пауза, после которой следующее действие начинает новый визит.
+VISIT_IDLE_GAP: Final = timedelta(minutes=30)
+#: Предел запросов heartbeat и событий с одного адреса: защита базы от потока.
+MAX_REQUESTS_PER_MINUTE: Final = 240
+#: Отдельный предел для новых гостей и первых страниц: защита от накрутки.
+MAX_NEW_VISITORS_PER_MINUTE: Final = 30
+RATE_KEY_SECONDS: Final = 90
+
+#: ``<title>`` стоит в начале страницы, весь HTML не просматриваем.
+TITLE_SCAN_BYTES: Final = 8192
+_TITLE_RE: Final = re.compile(rb"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 
 
 def analytics_enabled() -> bool:
@@ -205,16 +222,73 @@ def set_visitor_cookie(response: HttpResponse, token: str) -> None:
     )
 
 
-def view_name_for(request: HttpRequest) -> str:
-    """Вернуть имя маршрута запроса для группировки статистики.
+def _over_limit(request: HttpRequest, kind: str, limit: int) -> bool:
+    """Увеличить минутный счётчик адреса и сравнить его с пределом.
 
     Args:
-        request: Запрос с разрешённым ``resolver_match``.
+        request: Текущий HTTP-запрос.
+        kind: Имя счётчика.
+        limit: Разрешённое число запросов за минуту.
+
+    Returns:
+        bool: True, если предел превышен.
+    """
+    minute = int(timezone.now().timestamp() // 60)
+    key = f"analytics:rate:{kind}:{hash_ip(client_ip(request))}:{minute}"
+    try:
+        if cache.add(key, 1, RATE_KEY_SECONDS):
+            return limit < 1
+        return int(cache.incr(key)) > limit
+    except Exception as exc:  # noqa: BLE001 - без кэша статистика продолжает работать
+        logger.debug("Analytics: ограничитель недоступен: {}", exc)
+        return False
+
+
+def is_flooding(request: HttpRequest) -> bool:
+    """Проверить, превышен ли предел запросов с одного адреса за минуту.
+
+    Запросы, которые создают нового гостя или просмотр, ограничены строже:
+    иначе простой скрипт без cookie мог бы накрутить посетителей.
+
+    Args:
+        request: Текущий HTTP-запрос.
+
+    Returns:
+        bool: True, если запрос нужно отклонить без обращения к базе.
+    """
+    if _over_limit(request, "all", MAX_REQUESTS_PER_MINUTE):
+        return True
+    adds_people = request.GET.get("v") == "1" or resolve_visitor_key(request)[1]
+    return bool(adds_people) and _over_limit(
+        request, "new", MAX_NEW_VISITORS_PER_MINUTE
+    )
+
+
+def page_title(response: HttpResponse) -> str:
+    """Взять заголовок страницы из готового HTML.
+
+    Args:
+        response: Ответ с HTML-страницей.
+
+    Returns:
+        str: Текст ``<title>`` без лишних пробелов или пустая строка.
+    """
+    match = _TITLE_RE.search(response.content, 0, TITLE_SCAN_BYTES)
+    if match is None:
+        return ""
+    text = html.unescape(match.group(1).decode("utf-8", "ignore"))
+    return " ".join(text.split())[:MAX_TITLE_LENGTH]
+
+
+def view_name_for(match: ResolverMatch | None) -> str:
+    """Вернуть имя маршрута для группировки статистики.
+
+    Args:
+        match: Результат разбора адреса.
 
     Returns:
         str: ``namespace:url_name`` или пустая строка.
     """
-    match = getattr(request, "resolver_match", None)
     if match is None or not match.url_name:
         return ""
     if match.namespace:
@@ -222,7 +296,7 @@ def view_name_for(request: HttpRequest) -> str:
     return str(match.url_name)
 
 
-def external_referer_host(request: HttpRequest) -> str:
+def external_referer_host(request: HttpRequest, referer: str | None = None) -> str:
     """Вернуть хост внешнего источника перехода.
 
     Внутренние переходы (тот же хост или домен бренда) не считаются
@@ -230,11 +304,14 @@ def external_referer_host(request: HttpRequest) -> str:
 
     Args:
         request: Текущий HTTP-запрос.
+        referer: Адрес источника от браузера; без него берётся заголовок Referer.
 
     Returns:
         str: Хост источника без ``www.`` или пустая строка.
     """
-    raw = str(request.META.get("HTTP_REFERER", "")).strip()
+    if referer is None:
+        referer = str(request.META.get("HTTP_REFERER", ""))
+    raw = referer.strip()
     if not raw:
         return ""
     host = urlparse(raw).netloc.lower()
@@ -248,6 +325,36 @@ def external_referer_host(request: HttpRequest) -> str:
     if site_domain and (host == site_domain or host.endswith(f".{site_domain}")):
         return ""
     return host[:MAX_REFERER_HOST_LENGTH]
+
+
+def is_service_path(path: str) -> bool:
+    """Проверить, что адрес служебный и не является страницей сайта.
+
+    Args:
+        path: Путь запроса.
+
+    Returns:
+        bool: True для админки, API, статики и технических файлов.
+    """
+    admin_prefix = f"/{str(getattr(settings, 'ADMIN_URL', 'admin')).strip('/')}/"
+    return path.startswith((*SKIP_PATH_PREFIXES, admin_prefix)) or path in SKIP_PATHS
+
+
+def is_background_request(request: HttpRequest) -> bool:
+    """Отличить подгрузку части страницы и предзагрузку от открытия страницы.
+
+    Args:
+        request: Текущий HTTP-запрос.
+
+    Returns:
+        bool: True для AJAX, prefetch и prerender.
+    """
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return True
+    purpose = "".join(
+        request.headers.get(name, "") for name in ("Sec-Purpose", "Purpose", "X-Moz")
+    )
+    return "prefetch" in purpose.lower() or "prerender" in purpose.lower()
 
 
 def should_track_pageview(
@@ -272,11 +379,7 @@ def should_track_pageview(
     content_type = str(response.get("Content-Type", ""))
     if not content_type.startswith("text/html"):
         return False
-    path = request.path
-    if path.startswith(SKIP_PATH_PREFIXES) or path in SKIP_PATHS:
-        return False
-    admin_prefix = f"/{str(getattr(settings, 'ADMIN_URL', 'admin')).strip('/')}/"
-    if path.startswith(admin_prefix):
+    if is_service_path(request.path) or is_background_request(request):
         return False
     return not is_bot(user_agent)
 
@@ -293,9 +396,9 @@ def should_track_user(request: HttpRequest) -> bool:
     user = getattr(request, "user", None)
     if user is None or not user.is_authenticated:
         return True
-    if user.is_staff and not getattr(settings, "ANALYTICS_TRACK_STAFF", False):
-        return False
-    return True
+    if getattr(settings, "ANALYTICS_TRACK_STAFF", False):
+        return True
+    return not (user.is_staff or user.is_superuser)
 
 
 def touch_presence(
@@ -307,53 +410,129 @@ def touch_presence(
     title: str,
     device: str,
     increment: bool = False,
-    now: Any = None,
+    now: datetime | None = None,
 ) -> None:
-    """Обновить или создать запись активной сессии посетителя.
+    """Продлить открытый визит посетителя или начать новый.
+
+    Обычный случай — один ``UPDATE``. Дополнительные запросы нужны только
+    в начале визита.
 
     Args:
         visitor_key: Ключ посетителя.
         user: Объект пользователя или None для гостя.
         is_staff: Признак сотрудника.
         path: Текущая страница.
-        title: Заголовок страницы (может быть пустым).
+        title: Заголовок страницы (пустой не затирает известный при heartbeat).
         device: Тип устройства из ``DeviceKind``.
-        increment: Увеличить ли счётчик просмотров сессии.
+        increment: Увеличить ли счётчик просмотров визита.
         now: Время события (по умолчанию текущее).
     """
     moment = now or timezone.now()
-    updates: dict[str, Any] = {
-        "user": user,
-        "is_staff": is_staff,
-        "last_seen": moment,
+    day = timezone.localdate(moment)
+    page = {
         "current_path": path[:MAX_PATH_LENGTH],
         "current_title": title[:MAX_TITLE_LENGTH],
-        "device": device,
     }
+    updates: dict[str, Any] = {"last_seen": moment, **page}
     if increment:
         updates["pageviews"] = F("pageviews") + 1
-    if Presence.objects.filter(visitor_key=visitor_key).update(**updates):
+    elif not title:
+        del updates["current_title"]
+    open_visit = Presence.objects.filter(
+        visitor_key=visitor_key, day=day, last_seen__gte=moment - VISIT_IDLE_GAP
+    )
+    if open_visit.update(**updates):
         return
-    create_kwargs: dict[str, Any] = {
-        "visitor_key": visitor_key,
-        "user": user,
-        "is_staff": is_staff,
-        "first_seen": moment,
-        "last_seen": moment,
-        "current_path": path[:MAX_PATH_LENGTH],
-        "current_title": title[:MAX_TITLE_LENGTH],
-        "device": device,
-        "pageviews": 1 if increment else 0,
-    }
+
+    last_number = Presence.objects.filter(visitor_key=visitor_key, day=day).aggregate(
+        last=Max("number")
+    )["last"]
+    # Соседний запрос мог начать визит, пока мы искали номер. Более поздний
+    # поймает ограничение уникальности ниже.
+    if open_visit.update(**updates):
+        return
     try:
-        Presence.objects.create(**create_kwargs)
+        with transaction.atomic():
+            Presence.objects.create(
+                visitor_key=visitor_key,
+                day=day,
+                number=(last_number or 0) + 1,
+                user=user,
+                is_staff=is_staff,
+                first_seen=moment,
+                last_seen=moment,
+                device=device,
+                pageviews=1 if increment else 0,
+                **page,
+            )
     except IntegrityError:
-        # Параллельный запрос успел создать строку — повторяем обновление.
-        Presence.objects.filter(visitor_key=visitor_key).update(**updates)
+        # Параллельный запрос успел начать визит — продлеваем его.
+        open_visit.update(**updates)
+
+
+def mark_visit_as_tablet(visitor_key: str) -> None:
+    """Исправить устройство сегодняшних визитов iPad.
+
+    iPadOS присылает User-Agent компьютера, поэтому планшет узнаёт только браузер.
+
+    Args:
+        visitor_key: Ключ посетителя.
+    """
+    day = timezone.localdate()
+    since = timezone.now() - timedelta(days=1)
+    for queryset in (
+        Presence.objects.filter(visitor_key=visitor_key, day=day),
+        PageView.objects.filter(visitor_key=visitor_key, created_at__gte=since),
+    ):
+        queryset.filter(device=DeviceKind.DESKTOP).update(device=DeviceKind.TABLET)
+
+
+def _store_pageview(
+    request: HttpRequest, *, path: str, view_name: str, title: str, referer_host: str
+) -> str | None:
+    """Сохранить просмотр и продлить визит.
+
+    Args:
+        request: Текущий запрос посетителя с согласием.
+        path: Адрес просмотренной страницы.
+        view_name: Имя маршрута.
+        title: Заголовок страницы.
+        referer_host: Внешний источник перехода.
+
+    Returns:
+        str | None: Новый токен cookie посетителя, если его нужно установить.
+    """
+    user = request.user if request.user.is_authenticated else None
+    visitor_key, new_token = resolve_visitor_key(request)
+    now = timezone.now()
+    device = device_kind(str(request.META.get("HTTP_USER_AGENT", "")))
+    is_staff = bool(getattr(user, "is_staff", False))
+    PageView.objects.create(
+        created_at=now,
+        visitor_key=visitor_key,
+        user=user,
+        is_staff=is_staff,
+        path=path[:MAX_PATH_LENGTH],
+        view_name=view_name[:200],
+        referer_host=referer_host,
+        device=device,
+        ip_hash=hash_ip(client_ip(request)),
+    )
+    touch_presence(
+        visitor_key=visitor_key,
+        user=user,
+        is_staff=is_staff,
+        path=path,
+        title=title,
+        device=device,
+        increment=True,
+        now=now,
+    )
+    return new_token
 
 
 def record_pageview(request: HttpRequest, response: HttpResponse) -> bool:
-    """Записать просмотр HTML-страницы и обновить присутствие.
+    """Записать просмотр HTML-страницы и продлить визит.
 
     Args:
         request: Текущий запрос (после обработки вьюхой).
@@ -369,40 +548,49 @@ def record_pageview(request: HttpRequest, response: HttpResponse) -> bool:
         return False
     if not consent_granted(request) or not should_track_user(request):
         return False
-
-    user = getattr(request, "user", None)
-    if user is not None and not user.is_authenticated:
-        user = None
-    visitor_key, new_token = resolve_visitor_key(request)
-    now = timezone.now()
-    device = device_kind(user_agent)
-    path = request.path[:MAX_PATH_LENGTH]
-    is_staff = bool(user is not None and user.is_staff)
-
-    PageView.objects.create(
-        created_at=now,
-        visitor_key=visitor_key,
-        user=user,
-        is_staff=is_staff,
-        path=path,
-        view_name=view_name_for(request)[:200],
+    new_token = _store_pageview(
+        request,
+        path=request.path,
+        view_name=view_name_for(getattr(request, "resolver_match", None)),
+        title=page_title(response),
         referer_host=external_referer_host(request),
-        device=device,
-        ip_hash=hash_ip(client_ip(request)),
-    )
-    touch_presence(
-        visitor_key=visitor_key,
-        user=user,
-        is_staff=is_staff,
-        path=path,
-        title="",
-        device=device,
-        increment=True,
-        now=now,
     )
     if new_token is not None:
         set_visitor_cookie(response, new_token)
     return True
+
+
+def record_client_pageview(
+    request: HttpRequest, *, path: str, title: str, referer: str
+) -> tuple[bool, str | None]:
+    """Записать страницу, которую сервер отдал раньше, чем смог её учесть.
+
+    Так сохраняется первая страница после нажатия «Принять» вместе с источником
+    перехода, а также страница, заранее загруженная браузером.
+
+    Args:
+        request: Запрос браузера; согласие и посетитель уже проверены.
+        path: Адрес открытой страницы.
+        title: Заголовок страницы.
+        referer: Полный адрес источника из браузера.
+
+    Returns:
+        tuple[bool, str | None]: Признак записи и новый токен cookie посетителя.
+    """
+    if is_service_path(path):
+        return False, None
+    try:
+        match = resolve(path)
+    except Resolver404:
+        return False, None
+    new_token = _store_pageview(
+        request,
+        path=path,
+        view_name=view_name_for(match),
+        title=title,
+        referer_host=external_referer_host(request, referer),
+    )
+    return True, new_token
 
 
 def record_event(
@@ -457,7 +645,7 @@ def record_event(
     touch_presence(
         visitor_key=visitor_key,
         user=user,
-        is_staff=bool(user is not None and user.is_staff),
+        is_staff=bool(getattr(user, "is_staff", False)),
         path=path[:MAX_PATH_LENGTH],
         title="",
         device=device,

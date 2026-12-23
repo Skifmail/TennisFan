@@ -5,10 +5,9 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from django.test import override_settings
 from django.utils import timezone
 
-from apps.analytics import services
+from apps.analytics import archive, services
 from apps.analytics.models import (
     AnalyticsEvent,
     DailyStat,
@@ -119,13 +118,16 @@ class TestAnalyticsServices:
         assert stats.registered_visitors == 1
         assert stats.guest_visitors == 1
         assert stats.events == 1
-        assert stats.new_users == 1
         assert stats.avg_duration_sec == 105  # (110 + 100) / 2
 
-    def test_range_stats_sums_period_and_uses_cache(self) -> None:
-        """Метрики за 7 дней включают вчерашний день и не считаются по старью."""
-        with override_settings(TESTING=False):
-            stats = services.range_stats(7)
+    def _archive_today(self) -> DailyStat:
+        """Сохраняет и возвращает итог сегодняшнего дня."""
+        archive.archive_days(self.today, self.today)
+        return DailyStat.objects.get(date=self.today)
+
+    def test_week_includes_yesterday_and_excludes_old_views(self) -> None:
+        """Показатели за 7 дней включают вчера и не считаются по старью."""
+        stats = services.build_summary().period(7)
         assert stats.pageviews == 4
         assert stats.visitors == 3
         assert stats.registered_visitors == 1
@@ -137,7 +139,6 @@ class TestAnalyticsServices:
         assert snapshot.total == 1
         assert snapshot.guests == 1
         assert snapshot.registered == 0
-        assert snapshot.window_seconds == 300
         assert [session.visitor_key for session in snapshot.sessions] == [
             self.guest_key
         ]
@@ -171,7 +172,7 @@ class TestAnalyticsServices:
         assert devices[1] == {"label": "Смартфон", "views": 1, "share": 33}
 
         events = services.top_events(start_dt, end_dt)
-        assert events == [{"name": "click:book", "total": 1}]
+        assert events == [{"name": "click:book", "label": "click:book", "total": 1}]
 
     def test_visitor_history(self) -> None:
         """История посетителя возвращает его просмотры от новых к старым."""
@@ -179,30 +180,20 @@ class TestAnalyticsServices:
         assert [view.path for view in history] == ["/courts/", "/old/"]
         assert services.visitor_history("v" + "f" * 32) == []
 
-    def test_daily_series_uses_rollup_for_yesterday_and_live_today(self) -> None:
-        """График берёт прошлый день из среза, а сегодняшний считает вживую."""
-        DailyStat.objects.create(
-            date=self.yesterday,
-            pageviews=9,
-            visitors=5,
-            registered_visitors=2,
-            guest_visitors=3,
-        )
-        points = services.daily_series(2)
+    def test_chart_height_is_relative_to_busiest_day(self) -> None:
+        """Высота столбца считается от самого посещаемого дня графика."""
+        points = services.build_summary().chart(2)
         assert [point["label"] for point in points] == [
             f"{self.yesterday:%d.%m}",
             f"{self.today:%d.%m}",
         ]
-        assert points[0]["visitors"] == 5
-        assert points[0]["pageviews"] == 9
-        assert points[1]["visitors"] == 2
-        assert points[1]["pageviews"] == 3
-        assert points[0]["height"] == 100
-        assert points[1]["height"] == 40
+        assert [point["visitors"] for point in points] == [1, 2]
+        assert [point["pageviews"] for point in points] == [1, 3]
+        assert [point["height"] for point in points] == [50, 100]
 
-    def test_refresh_daily_stat_upserts(self) -> None:
+    def test_archive_day_upserts(self) -> None:
         """Пересчёт среза создаёт и обновляет запись за дату."""
-        stat = services.refresh_daily_stat(self.today)
+        stat = self._archive_today()
         assert stat.date == self.today
         assert stat.pageviews == 3
         assert stat.visitors == 2
@@ -215,7 +206,7 @@ class TestAnalyticsServices:
         PageView.objects.create(
             created_at=self.now, visitor_key="v" + "9" * 32, path="/new/"
         )
-        updated = services.refresh_daily_stat(self.today)
+        updated = self._archive_today()
         assert updated.pk == stat.pk
         assert updated.pageviews == 4
         assert DailyStat.objects.filter(date=self.today).count() == 1

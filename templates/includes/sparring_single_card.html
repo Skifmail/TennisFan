@@ -80,7 +80,7 @@
                 <a href="{% url 'sparring_edit' req.pk %}" class="btn btn-outline btn-sm sparring-card__btn">Редактировать</a>
                 <a href="{% url 'sparring_my_requests' %}" class="btn btn-outline btn-sm sparring-card__btn">Мои заявки</a>
                 {% elif entry.can_view_author_contacts or entry.has_pending_response or has_sparring_access %}
-                <button type="button" class="btn btn-primary btn-sm sparring-card__btn sparring-respond-btn" data-respond-url="{% url 'sparring_respond' req.pk %}" aria-describedby="sparring-contact-status-{{ req.pk }}" data-id="{{ req.pk }}"{% if entry.can_view_author_contacts or entry.has_pending_response %} disabled{% endif %}>
+                <button type="button" class="btn btn-primary btn-sm sparring-card__btn sparring-respond-btn" data-analytics="sparring_respond" data-respond-url="{% url 'sparring_respond' req.pk %}" aria-describedby="sparring-contact-status-{{ req.pk }}" data-id="{{ req.pk }}"{% if entry.can_view_author_contacts or entry.has_pending_response %} disabled{% endif %}>
                     {% if entry.viewer_response.status == 'accepted' %}Матч создан{% elif entry.has_pending_response %}Отклик отправлен{% elif entry.viewer_response.status == 'rejected' or entry.viewer_response.status == 'expired' %}Откликнуться снова{% else %}Откликнуться{% endif %}
                 </button>
                 {% else %}

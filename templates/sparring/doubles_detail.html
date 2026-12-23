@@ -207,12 +207,12 @@
                     <form method="post" action="{% url 'doubles_join' pk=doubles_request.pk %}" class="d-inline">
                         {% csrf_token %}
                         <input type="hidden" name="target_side" value="opponent">
-                        <button type="submit" class="btn btn-primary">Откликнуться (в команду соперников)</button>
+                        <button type="submit" class="btn btn-primary" data-analytics="sparring_respond">Откликнуться (в команду соперников)</button>
                     </form>
                     <form method="post" action="{% url 'doubles_join' pk=doubles_request.pk %}" class="d-inline">
                         {% csrf_token %}
                         <input type="hidden" name="target_side" value="author">
-                        <button type="submit" class="btn btn-outline">Откликнуться (в команду автора)</button>
+                        <button type="submit" class="btn btn-outline" data-analytics="sparring_respond">Откликнуться (в команду автора)</button>
                     </form>
                     {% endif %}
                 {% endif %}

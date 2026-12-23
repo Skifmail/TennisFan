@@ -104,6 +104,10 @@ class TestAnalyticsDashboardContent:
         assert online.total == 1
         assert online.guests == 1
         assert online.registered == 0
+        assert "без сотрудников" in html
+        assert "данные с " in html
+        assert "согласились на cookie" in html
+        assert html.count("analytics-chart__item") == 1
 
     def test_days_filter_and_history(self, staff_client: Client) -> None:
         """Фильтр периода и история посетителя работают."""
@@ -158,7 +162,6 @@ class TestPresenceEndpoint:
         assert response.status_code == 200
         payload = response.json()
         assert payload["ok"] is True
-        assert payload["online"] == 1
         token = client.cookies["tf_vid"].value
         presence = Presence.objects.get()
         assert presence.visitor_key == f"v{token}"

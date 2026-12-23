@@ -36,7 +36,6 @@ PERIODIC_CRON_SCHEDULE: Final[tuple[tuple[int, str], ...]] = (
     (5, "process_junior_league"),
     (5, "notification_queue_status"),
     # Каждые 10 минут
-    (10, "analytics_rollup"),
     (10, "generate_brackets_past_deadlines"),
     (10, "process_tournament_postpayment_window"),
     # Каждые 15 минут

@@ -197,3 +197,54 @@
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+/* График по дням: свой, потому что общий график панели обрезает узкие экраны. */
+.analytics-chart {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    padding-bottom: 6px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(201, 168, 76, 0.45) transparent;
+}
+
+.analytics-chart:focus-visible {
+    border-radius: 8px;
+    outline: 2px solid rgba(201, 168, 76, 0.7);
+    outline-offset: 4px;
+}
+
+.analytics-chart__item {
+    flex: 1 0 36px;
+    max-width: 96px;
+    line-height: 1.2;
+    text-align: center;
+}
+
+.analytics-chart__track {
+    display: flex;
+    align-items: flex-end;
+    height: 116px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid rgba(201, 168, 76, 0.25);
+}
+
+.analytics-chart__bar {
+    width: 100%;
+    border-radius: 8px 8px 0 0;
+    background: linear-gradient(180deg, #f2cb75, #b9862a);
+}
+
+.analytics-chart__value {
+    color: #f8fafc;
+    font-size: 0.9rem;
+    font-weight: 800;
+}
+
+.analytics-chart__views,
+.analytics-chart__label {
+    margin-top: 3px;
+    color: rgba(203, 213, 225, 0.68);
+    font-size: 0.72rem;
+}

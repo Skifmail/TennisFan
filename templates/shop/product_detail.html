@@ -51,7 +51,7 @@
                     {% endif %}
                     {% if product.size %}<p class="shop-detail__char"><strong>Размер:</strong> {{ product.size }}</p>{% endif %}
                     {% if product.is_available %}
-                    <button type="button" class="btn btn-primary shop-detail__buy" id="shop-buy-btn">Купить</button>
+                    <button type="button" class="btn btn-primary shop-detail__buy" id="shop-buy-btn" data-analytics="shop_buy">Купить</button>
                     {% endif %}
                 </div>
             </div>

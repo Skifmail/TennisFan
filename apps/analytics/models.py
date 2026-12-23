@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Now
 from django.utils import timezone
 
 
@@ -24,7 +25,8 @@ class PageView(models.Model):
     """
 
     created_at = models.DateTimeField("время", default=timezone.now, db_index=True)
-    visitor_key = models.CharField("ключ посетителя", max_length=64, db_index=True)
+    visitor_key = models.CharField("ключ посетителя", max_length=64)
+    # Отдельный индекс не нужен: выборку по пользователю закрывает составной ниже.
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         verbose_name="пользователь",
@@ -32,6 +34,7 @@ class PageView(models.Model):
         blank=True,
         on_delete=models.SET_NULL,
         related_name="analytics_pageviews",
+        db_index=False,
     )
     is_staff = models.BooleanField("сотрудник", default=False)
     path = models.CharField("путь", max_length=512)
@@ -50,7 +53,6 @@ class PageView(models.Model):
         verbose_name_plural = "просмотры страниц"
         ordering = ["-created_at"]
         indexes = [
-            models.Index(fields=["created_at", "path"], name="analytics_pv_date_path"),
             models.Index(
                 fields=["visitor_key", "created_at"], name="analytics_pv_visitor_date"
             ),
@@ -67,13 +69,21 @@ class PageView(models.Model):
 
 
 class Presence(models.Model):
-    """Текущая сессия посетителя для экрана «кто сейчас онлайн».
+    """Визит посетителя: действия без перерыва дольше 30 минут в одни сутки.
 
-    Одна запись на ключ посетителя. Обновляется при каждом просмотре страницы
-    и heartbeat-запросом из браузера. Устаревшие записи удаляет cron.
+    Просмотр или heartbeat продлевает открытый визит одним ``UPDATE``. После
+    паузы или полуночи создаётся новая строка. Изменяемые поля намеренно без
+    индексов: PostgreSQL обновляет такую строку на месте (HOT). Таблица хранит
+    только сегодня и вчера, поэтому остаётся маленькой; итоги закрытых дней
+    ночью переносятся в ``DailyStat``.
     """
 
-    visitor_key = models.CharField("ключ посетителя", max_length=64, unique=True)
+    visitor_key = models.CharField("ключ посетителя", max_length=64)
+    # db_default нужен на время выкладки: прежняя версия не знает новых полей.
+    day = models.DateField("сутки", default=timezone.localdate, db_default=Now())
+    number = models.PositiveSmallIntegerField(
+        "номер визита за сутки", default=1, db_default=1
+    )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         verbose_name="пользователь",
@@ -83,8 +93,8 @@ class Presence(models.Model):
         related_name="analytics_presence",
     )
     is_staff = models.BooleanField("сотрудник", default=False)
-    first_seen = models.DateTimeField("первое посещение", default=timezone.now)
-    last_seen = models.DateTimeField("последняя активность", db_index=True)
+    first_seen = models.DateTimeField("начало визита", default=timezone.now)
+    last_seen = models.DateTimeField("последняя активность")
     current_path = models.CharField("текущая страница", max_length=512, blank=True)
     current_title = models.CharField("заголовок страницы", max_length=200, blank=True)
     device = models.CharField(
@@ -93,15 +103,20 @@ class Presence(models.Model):
         choices=DeviceKind.choices,
         default=DeviceKind.UNKNOWN,
     )
-    pageviews = models.PositiveIntegerField("просмотров за сессию", default=0)
+    pageviews = models.PositiveIntegerField("просмотров за визит", default=0)
 
     class Meta:
-        verbose_name = "активная сессия"
-        verbose_name_plural = "активные сессии"
+        verbose_name = "визит"
+        verbose_name_plural = "визиты за двое суток"
         ordering = ["-last_seen"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["visitor_key", "day", "number"], name="analytics_visit_unique"
+            )
+        ]
 
     def __str__(self) -> str:
-        """Вернуть представление активной сессии.
+        """Вернуть представление визита.
 
         Returns:
             str: Ключ посетителя и последняя активность.
@@ -110,7 +125,7 @@ class Presence(models.Model):
 
     @property
     def duration_seconds(self) -> int:
-        """Вернуть длительность сессии от первого до последнего действия.
+        """Вернуть длительность визита от первого до последнего действия.
 
         Returns:
             int: Секунды на сайте (не меньше нуля).
@@ -135,7 +150,7 @@ class AnalyticsEvent(models.Model):
     """
 
     created_at = models.DateTimeField("время", default=timezone.now, db_index=True)
-    visitor_key = models.CharField("ключ посетителя", max_length=64, db_index=True)
+    visitor_key = models.CharField("ключ посетителя", max_length=64)
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         verbose_name="пользователь",
@@ -152,10 +167,6 @@ class AnalyticsEvent(models.Model):
         verbose_name = "событие аналитики"
         verbose_name_plural = "события аналитики"
         ordering = ["-created_at"]
-        indexes = [
-            models.Index(fields=["name", "created_at"], name="analytics_ev_name_date"),
-            models.Index(fields=["created_at", "path"], name="analytics_ev_date_path"),
-        ]
 
     def __str__(self) -> str:
         """Вернуть краткое описание события.
@@ -167,11 +178,11 @@ class AnalyticsEvent(models.Model):
 
 
 class DailyStat(models.Model):
-    """Дневной агрегат посещаемости для быстрых отчётов за любой период.
+    """Обезличенный итог закрытых суток: только числа, хранится бессрочно.
 
-    Наполняется командой ``analytics_rollup`` каждые 10 минут для сегодняшнего
-    и вчерашнего дня. Экран аналитики читает только эту таблицу для графиков
-    и карточек за период, не сканируя сырые просмотры.
+    Записывается раз в сутки командой ``analytics_prune`` перед удалением сырых
+    данных. Экран аналитики берёт отсюда прошлые дни, а сегодня и вчера считает
+    по живым таблицам.
     """
 
     date = models.DateField("дата", unique=True)
@@ -181,6 +192,10 @@ class DailyStat(models.Model):
     guest_visitors = models.PositiveIntegerField("гостей", default=0)
     new_users = models.PositiveIntegerField("новых регистраций", default=0)
     events = models.PositiveIntegerField("событий", default=0)
+    visits = models.PositiveIntegerField("визитов", default=0, db_default=0)
+    duration_total_sec = models.PositiveBigIntegerField(
+        "общее время визитов, с", default=0, db_default=0
+    )
     avg_duration_sec = models.PositiveIntegerField(
         "среднее время на сайте, с", default=0
     )

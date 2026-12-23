@@ -81,7 +81,7 @@
                 <div style="margin-bottom: var(--spacing-xl);">
                     {% include 'includes/offer_consent.html' %}
                 </div>
-                <button type="submit" class="btn btn-primary btn-pay w-100" style="margin-bottom: var(--spacing-md);" data-loading-text="Переход к оплате...">
+                <button type="submit" class="btn btn-primary btn-pay w-100" data-analytics="payment_submit" style="margin-bottom: var(--spacing-md);" data-loading-text="Переход к оплате...">
                     {% if external_amount_due <= 0 %}Оплатить с баланса{% else %}Оплатить{% endif %}
                 </button>
             </form>

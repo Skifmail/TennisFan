@@ -83,7 +83,7 @@ class PageViewAdmin(ReadOnlyAnalyticsAdmin):
 
 @admin.register(Presence)
 class PresenceAdmin(ReadOnlyAnalyticsAdmin):
-    """Активные сессии посетителей."""
+    """Визиты посетителей за двое суток."""
 
     list_display = (
         "visitor_key",
@@ -91,15 +91,18 @@ class PresenceAdmin(ReadOnlyAnalyticsAdmin):
         "current_path",
         "current_title",
         "device",
+        "first_seen",
         "last_seen",
         "pageviews",
     )
-    list_filter = ("device", "is_staff")
+    list_filter = ("day", "device", "is_staff")
     search_fields = ("visitor_key", "current_path", "current_title")
     fields = (
         "visitor_key",
         "user",
         "is_staff",
+        "day",
+        "number",
         "first_seen",
         "last_seen",
         "current_path",
@@ -153,6 +156,7 @@ class DailyStatAdmin(ReadOnlyAnalyticsAdmin):
         "guest_visitors",
         "new_users",
         "events",
+        "visits",
         "avg_duration_sec",
     )
     date_hierarchy = "date"

@@ -13,8 +13,8 @@ from apps.analytics.tracking import record_pageview
 class AnalyticsMiddleware:
     """Записывает просмотры HTML-страниц после формирования ответа.
 
-    Любая ошибка аналитики подавляется и логируется на уровне DEBUG, чтобы
-    статистика никогда не влияла на доступность сайта.
+    Любая ошибка аналитики подавляется, чтобы статистика никогда не влияла на
+    доступность сайта, но остаётся в логе: иначе сбой выглядел бы как нули.
     """
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
@@ -38,5 +38,5 @@ class AnalyticsMiddleware:
         try:
             record_pageview(request, response)
         except Exception as exc:  # noqa: BLE001 - аналитика не должна ломать ответ
-            logger.debug("Analytics: просмотр не записан: {}", exc)
+            logger.warning("Analytics: просмотр не записан: {}", exc)
         return response

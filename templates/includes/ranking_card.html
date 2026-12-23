@@ -1,0 +1,77 @@
+{% comment %}
+Карточка игрока в рейтинге: топ на главной и страница «Рейтинг».
+Вся карточка — ссылка на профиль, поэтому внутри нет вложенных <a> и кнопок.
+Параметры: player — игрок после prepare_ranking_cards().
+{% endcomment %}
+{% with changes=player.get_rating_changes %}
+<a href="{% url 'profile' pk=player.pk %}" class="rank-card{% if player.podium_place %} rank-card--place-{{ player.podium_place }}{% endif %}">
+    <div class="rank-card__top">
+        <span class="rank-card__since">на платформе с <time datetime="{{ player.joined_platform_at|date:'Y-m-d' }}">{{ player.joined_platform_display }}</time></span>
+        {% include 'includes/ranking_card_champion.html' with titles=player.season_titles %}
+    </div>
+
+    <span class="rank-card__position"><span class="rank-card__sr-only">Место </span>{{ player.position }}</span>
+    {% include 'includes/avatar.html' with avatar=player.avatar %}
+
+    <div class="rank-card__identity">
+        <div class="rank-card__name-row">
+            <span class="rank-card__who">
+                <span class="rank-card__flag" role="img" aria-label="Страна: {{ player.country_display_name }}" data-tooltip="{{ player.country_display_name }}"><span class="{{ player.country_flag_css_class }}" aria-hidden="true"></span></span>
+                <span class="rank-card__name">{{ player }}</span>
+            </span>
+            {% include 'includes/subscription_badge.html' with tier=player.paid_subscription_tier %}
+        </div>
+        <div class="rank-card__meta">
+            <span class="rank-card__level">{{ player.get_skill_level_display }}</span>
+            {% if player.city %}<span class="rank-card__city">{{ player.city }}</span>{% endif %}
+        </div>
+    </div>
+
+    {% include 'includes/player_trophies_row.html' with trophies=player.trophies %}
+
+    <dl class="rank-card__stats">
+        <div class="rank-card__stat rank-card__stat--score" data-rank-hint>
+            <dt class="rank-card__label">Балл <span class="rank-card__hint-icon" aria-hidden="true">?</span>
+                <span class="rank-card__hint">
+                    <span>Чем больше баллов, тем выше место в рейтинге. Победа даёт 100 баллов, каждый сыгранный матч — 1, каждый процент побед — 1.</span>
+                    <span class="rank-card__hint-sum">{{ player.rank_wins }} × 100 + {{ player.rank_matches }} + {{ player.rank_win_rate|floatformat:0 }} = {{ player.rank_score|floatformat:0 }}</span>
+                </span>
+            </dt>
+            <dd class="rank-card__value">{{ player.rank_score|floatformat:0 }}</dd>
+        </div>
+        <div class="rank-card__stat">
+            <dt class="rank-card__label">Рейтинг</dt>
+            <dd class="rank-card__value">{{ player.total_points|floatformat:1 }}</dd>
+            {% include 'includes/ranking_card_delta.html' with change=changes.fan precision=0 %}
+        </div>
+        <div class="rank-card__stat">
+            <dt class="rank-card__label">Сила</dt>
+            <dd class="rank-card__value">{{ player.ntrp_level|floatformat:2 }}</dd>
+            {% include 'includes/ranking_card_delta.html' with change=changes.ntrp precision=2 %}
+        </div>
+        <div class="rank-card__stat rank-card__stat--record">
+            <dt class="rank-card__label">Победы</dt>
+            <dd class="rank-card__record">
+                <span class="rank-card__value">{{ player.matches_won }}</span>
+                <span class="rank-card__total">из {{ player.matches_played }}</span>
+                <span class="rank-card__rate">{{ player.win_rate|floatformat:1 }}%</span>
+            </dd>
+            <dd class="rank-card__bar" style="--win-rate: {{ player.win_rate|stringformat:'.1f' }}%" aria-hidden="true"></dd>
+        </div>
+        <div class="rank-card__stat rank-card__stat--form">
+            <dt class="rank-card__label">Последние матчи</dt>
+            {% if player.recent_form %}
+            <dd class="rank-card__form" title="В — победа, П — поражение, Н — ничья. Самый свежий матч справа">
+                {% for outcome in player.recent_form %}<span class="rank-card__outcome rank-card__outcome--{{ outcome.value }}"><span aria-hidden="true">{{ outcome.letter }}</span><span class="rank-card__sr-only">{{ outcome.label }}</span></span>{% endfor %}
+            </dd>
+            {% else %}
+            <dd class="rank-card__empty">нет матчей</dd>
+            {% endif %}
+        </div>
+        <div class="rank-card__stat rank-card__stat--season">
+            <dt class="rank-card__label">Сезон</dt>
+            <dd class="rank-card__value" title="Очки сезона">{{ player.season_pts|default:0 }}</dd>
+        </div>
+    </dl>
+</a>
+{% endwith %}

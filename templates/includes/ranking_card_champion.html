@@ -1,0 +1,15 @@
+{% load skill_tags %}
+{% comment %}
+Бейдж «Чемпион сезона» в карточке рейтинга.
+Параметры: titles — список SeasonTitle от новых к старым.
+{% endcomment %}
+{% if titles %}
+<span class="rank-card__champion" data-rank-hint>
+    <svg class="rank-card__champion-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2 12.6 1 4.4l3.9 2.9L8 2l3.1 5.3L15 4.4l-1 8.2zm.2 1h11.6V15H2.2z" fill="currentColor"/></svg>
+    <span>{% if titles|length == 1 %}Чемпион · {{ titles.0.label }}{% else %}Чемпион {{ titles|length }} {{ titles|length|ru_pluralize:"сезона,сезонов,сезонов" }}{% endif %}</span>
+    <span class="rank-card__hint">
+        <span>Чемпион сезона — первое место по очкам за сезон.</span>
+        <span class="rank-card__hint-sum">{% for title in titles %}<span>{{ title.label }} — {{ title.points }} {{ title.points|ru_pluralize:"очко,очка,очков" }}</span>{% endfor %}</span>
+    </span>
+</span>
+{% endif %}

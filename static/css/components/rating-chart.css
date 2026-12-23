@@ -4,8 +4,23 @@
 
 .rating-toggle {
     display: flex;
-    justify-content: flex-end;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-md) var(--spacing-xl);
     margin-bottom: var(--spacing-lg);
+}
+
+.rating-toggle__formula {
+    max-width: 68ch;
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    line-height: 1.5;
+    text-wrap: pretty;
+}
+
+.rating-toggle .btn {
+    flex: none;
 }
 
 /* Компактные фильтры рейтинга: на мобильных — сетка из трёх строк вместо пяти */
@@ -70,9 +85,10 @@
     }
 }
 
-@media (width <= 480px) {
+@media (width <= 768px) {
     .rating-toggle {
-        justify-content: center;
+        flex-direction: column;
+        align-items: stretch;
         margin-bottom: var(--spacing-md);
     }
 }

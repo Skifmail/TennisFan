@@ -627,6 +627,7 @@
 </section>
 {% endif %}
 
+<script src="{% static 'js/rank_card_hint.js' %}" defer></script>
 <script id="live-results-data" type="application/json">{{ recent_matches_json|safe }}</script>
 <script id="live-upcoming-data" type="application/json">{{ upcoming_matches_json|safe }}</script>
 <script id="live-fallback-data" type="application/json">{{ live_results_fallback_cards_json|safe }}</script>

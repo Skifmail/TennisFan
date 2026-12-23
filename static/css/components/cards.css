@@ -457,57 +457,49 @@
         width: 100%;
     }
 
-    .grid .player-card,
-    .rating-list .grid .player-card {
+    .grid .player-card {
         flex-flow: row nowrap;
         align-items: center;
         padding: var(--spacing-sm) var(--spacing-md);
         gap: var(--spacing-sm);
     }
 
-    .grid .player-card .player-rank,
-    .rating-list .grid .player-card .player-rank {
+    .grid .player-card .player-rank {
         font-size: var(--font-size-sm);
         font-weight: 700;
         min-width: 20px;
     }
 
-    .grid .player-card .player-avatar,
-    .rating-list .grid .player-card .player-avatar {
+    .grid .player-card .player-avatar {
         width: 40px;
         height: 40px;
         flex-shrink: 0;
     }
 
-    .grid .player-card .player-info,
-    .rating-list .grid .player-card .player-info {
+    .grid .player-card .player-info {
         flex: 1;
         min-width: 0;
         width: auto;
     }
 
-    .grid .player-card .player-info .player-name,
-    .rating-list .grid .player-card .player-info .player-name {
+    .grid .player-card .player-info .player-name {
         font-size: var(--font-size-base);
     }
 
-    .grid .player-card .player-name-block,
-    .rating-list .grid .player-card .player-name-block {
+    .grid .player-card .player-name-block {
         margin-bottom: 0;
         gap: 0.2rem;
         flex-wrap: wrap;
     }
 
-    .grid .player-card .player-category,
-    .rating-list .grid .player-card .player-category {
+    .grid .player-card .player-category {
         font-size: var(--font-size-xs);
         display: inline-block;
         margin-top: 1px;
         width: auto;
     }
 
-    .grid .player-card .player-stats,
-    .rating-list .grid .player-card .player-stats {
+    .grid .player-card .player-stats {
         width: auto;
         flex: 0 0 auto;
         margin-top: 0;
@@ -517,18 +509,15 @@
         flex-wrap: nowrap;
     }
 
-    .grid .player-card .stat-value,
-    .rating-list .grid .player-card .stat-value {
+    .grid .player-card .stat-value {
         font-size: var(--font-size-sm);
     }
 
-    .grid .player-card .stat-label,
-    .rating-list .grid .player-card .stat-label {
+    .grid .player-card .stat-label {
         font-size: 0.6rem;
     }
 
-    .grid .player-card .player-points,
-    .rating-list .grid .player-card .player-points {
+    .grid .player-card .player-points {
         font-size: var(--font-size-base);
         font-weight: 700;
         flex-shrink: 0;
@@ -538,76 +527,63 @@
         gap: 0.2rem;
     }
 
-    .grid .player-card .player-points br,
-    .rating-list .grid .player-card .player-points br {
+    .grid .player-card .player-points br {
         display: none;
     }
 
-    .grid .player-card .player-points .text-muted,
-    .rating-list .grid .player-card .player-points .text-muted {
+    .grid .player-card .player-points .text-muted {
         font-size: 0.55rem;
         font-weight: 500;
     }
 
-    .grid:has(.player-card),
-    .rating-list .grid {
+    .grid:has(.player-card) {
         gap: var(--spacing-sm);
     }
 
-    .grid .player-card .subscription-badge,
-    .rating-list .grid .player-card .subscription-badge {
+    .grid .player-card .subscription-badge {
         font-size: 0.6rem;
         padding: 1px var(--spacing-xs);
     }
 
-    .grid .player-card .subscription-badge__icon,
-    .rating-list .grid .player-card .subscription-badge__icon {
+    .grid .player-card .subscription-badge__icon {
         width: 12px;
         height: 12px;
     }
 }
 
 @media (width <= 480px) {
-    .grid .player-card,
-    .rating-list .grid .player-card {
+    .grid .player-card {
         padding: var(--spacing-xs) var(--spacing-sm);
         gap: var(--spacing-xs);
     }
 
-    .grid .player-card .player-rank,
-    .rating-list .grid .player-card .player-rank {
+    .grid .player-card .player-rank {
         min-width: 18px;
         font-size: var(--font-size-xs);
     }
 
-    .grid .player-card .player-avatar,
-    .rating-list .grid .player-card .player-avatar {
+    .grid .player-card .player-avatar {
         width: 36px;
         height: 36px;
     }
 
-    .grid .player-card .player-info .player-name,
-    .rating-list .grid .player-card .player-info .player-name {
+    .grid .player-card .player-info .player-name {
         font-size: var(--font-size-sm);
     }
 
-    .grid .player-card .stat-value,
-    .rating-list .grid .player-card .stat-value {
+    .grid .player-card .stat-value {
         font-size: var(--font-size-xs);
     }
 
-    .grid .player-card .stat-label,
-    .rating-list .grid .player-card .stat-label {
+    .grid .player-card .stat-label {
         font-size: 0.55rem;
     }
 
-    .grid .player-card .player-points,
-    .rating-list .grid .player-card .player-points {
+    .grid .player-card .player-points {
         font-size: var(--font-size-sm);
     }
 
-    .grid:has(.player-card),
-    .rating-list .grid {
+    .grid:has(.player-card) {
         gap: var(--spacing-xs);
     }
 }

@@ -1,0 +1,7 @@
+{% comment %}
+Изменение показателя после последнего матча в карточке рейтинга.
+Параметры: change — словарь delta/direction, precision — знаков после запятой.
+{% endcomment %}
+{% if change.direction != 'none' %}
+<dd class="rank-card__delta rank-card__delta--{{ change.direction }}" title="Изменение после последнего матча">{% if change.direction == 'up' %}+{% endif %}{{ change.delta|floatformat:precision }}</dd>
+{% endif %}

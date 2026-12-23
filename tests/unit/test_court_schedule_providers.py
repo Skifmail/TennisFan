@@ -38,6 +38,13 @@ from apps.courts.schedule.providers.reservi import (
     ReserviProvider,
     infer_non_tennis_exclude_keywords,
 )
+from apps.courts.schedule.providers.s3booking import (
+    S3BookingProvider,
+    extract_s3booking_services,
+    extract_s3booking_site_id,
+    is_s3booking_court_service,
+    parse_s3booking_time_table,
+)
 from apps.courts.schedule.providers.vivacrm import (
     VivaCrmProvider,
     extract_vivacrm_widget_params,
@@ -1429,3 +1436,136 @@ class Go2SportProviderTestCase(SimpleTestCase):
         self.assertEqual(len(slots), 1)
         self.assertEqual(slots[0].price, Decimal("3500.00"))
         self.assertEqual(session.get.call_count, 2)
+
+
+class S3BookingProviderTestCase(SimpleTestCase):
+    """Тесты провайдера S3 Booking (bookingApp / dynamic/command, maks-arena.ru)."""
+
+    BOOKING_HTML = """
+    <html><body>
+      <div class="bookingApp">
+        <div class="bookingApp__body bookingApp__track">
+          <li data-service-id="4943316" data-service-price="2500">
+            <div class="service_info"><span class="title"> Падел-Теннис </span></div>
+          </li>
+          <li data-service-id="19214916" data-service-price="1800">
+            <div class="service_info"><span class="title"> Падел-Теннис сингл </span></div>
+          </li>
+          <li data-service-id="4515316" data-service-price="1000">
+            <div class="service_info"><span class="title"> Бадминтон Корт 1 </span></div>
+          </li>
+          <li data-service-id="4943516" data-service-price="800">
+            <div class="service_info"><span class="title"> Настольный теннис </span></div>
+          </li>
+          <li data-service-id="19214316" data-service-price="">
+            <div class="service_info"><span class="title"> Волейбол </span></div>
+          </li>
+        </div>
+      </div>
+      <script src="/t/v2172/images/booking_assets/js/booking_extra.js"></script>
+      <script>$ite.start({"sid":8433983,"vid":8517616,"aid":5594415});</script>
+    </body></html>
+    """
+
+    TIME_TABLE_HTML = """
+    <div class="time-select__header"><p class="title">Свободное время</p></div>
+    <ul class="time-select__list book-list">
+      <li data-time="07:00" onclick=check_book("07:00") data-standart-price="1250" data-pass-price="1250"> 07:00 - 07:30</li>
+      <li data-time="07:30" onclick=check_book("07:30") data-standart-price="1250" data-pass-price="1250"> 07:30 - 08:00</li>
+      <li class="disabled" >08:00 - 08:30 </li>
+      <li data-time="10:00" onclick=check_book("10:00") data-standart-price="1500" data-pass-price="1250"> 10:00 - 10:30</li>
+    </ul>
+    """
+
+    def test_extracts_services_site_id_and_filters_court_services(self) -> None:
+        services = extract_s3booking_services(self.BOOKING_HTML)
+        self.assertEqual(
+            services,
+            {
+                "4943316": "Падел-Теннис",
+                "19214916": "Падел-Теннис сингл",
+                "4515316": "Бадминтон Корт 1",
+                "4943516": "Настольный теннис",
+                "19214316": "Волейбол",
+            },
+        )
+        self.assertEqual(extract_s3booking_site_id(self.BOOKING_HTML), "8517616")
+        self.assertTrue(is_s3booking_court_service("Падел-Теннис"))
+        self.assertTrue(is_s3booking_court_service("Теннис Зал 1"))
+        self.assertFalse(is_s3booking_court_service("Бадминтон Корт 1"))
+        self.assertFalse(is_s3booking_court_service("Настольный теннис"))
+        self.assertFalse(is_s3booking_court_service("Волейбол"))
+
+    def test_detects_s3booking_from_booking_page(self) -> None:
+        detected = detect_schedule_sources_from_html(
+            self.BOOKING_HTML,
+            page_url="https://maks-arena.ru/bronirovanie?room=4461116",
+            fetch_linked_widgets=False,
+        )
+        self.assertEqual(len(detected), 1)
+        item = detected[0]
+        self.assertEqual(item.provider, CourtScheduleProvider.S3BOOKING)
+        self.assertEqual(item.external_id, "8517616")
+        self.assertTrue(item.supported)
+        self.assertEqual(item.booking_url, "https://maks-arena.ru/bronirovanie")
+        self.assertEqual(item.config["service_ids"], ["4943316", "19214916"])
+        self.assertEqual(
+            item.config["service_labels"],
+            {"4943316": "Падел-Теннис", "19214916": "Падел-Теннис сингл"},
+        )
+        self.assertEqual(item.config["origin"], "https://maks-arena.ru")
+
+    def test_parses_time_table_and_fetches_slots(self) -> None:
+        parsed = parse_s3booking_time_table(self.TIME_TABLE_HTML)
+        self.assertEqual(
+            [(s.start_minute, s.duration_minutes, s.slot_price) for s in parsed],
+            [
+                (420, 30, Decimal("1250.00")),
+                (450, 30, Decimal("1250.00")),
+                (600, 30, Decimal("1500.00")),
+            ],
+        )
+
+        day = date(2026, 12, 24)
+        session = MagicMock()
+        session.post.return_value = _mock_response(
+            json_data={
+                "result": {
+                    "data": {
+                        "msg": "",
+                        "data": {"data": ("<!-- dump -->" + self.TIME_TABLE_HTML)},
+                    }
+                }
+            }
+        )
+        source = SimpleNamespace(
+            external_id="8517616",
+            config={
+                "origin": "https://maks-arena.ru",
+                "booking_path": "/bronirovanie",
+                "service_ids": ["4943316"],
+                "service_labels": {"4943316": "Падел-Теннис"},
+            },
+            booking_url="https://maks-arena.ru/bronirovanie",
+            court=SimpleNamespace(website="https://maks-arena.ru/"),
+        )
+        slots = S3BookingProvider().fetch_slots(source, day, day, session=session)
+        # Доступен непрерывный блок 07:00–08:00 (60 мин) и одиночный слот 10:00 (30 мин, < 60).
+        self.assertEqual(len(slots), 1)
+        self.assertEqual(slots[0].start_minute, 420)
+        self.assertEqual(slots[0].duration_minutes, 30)
+        self.assertEqual(slots[0].max_duration_minutes, 60)
+        self.assertEqual(slots[0].court_label, "Падел-Теннис")
+        self.assertEqual(slots[0].price, Decimal("2500.00"))
+        call = session.post.call_args
+        self.assertEqual(
+            call.args[0],
+            "https://maks-arena.ru/-/x-api/v1/public/?method=dynamic/command",
+        )
+        self.assertEqual(call.kwargs["data"]["alias"], "dt_time_table")
+        self.assertEqual(call.kwargs["data"]["data[params][dt_services]"], "4943316")
+        self.assertEqual(call.kwargs["headers"]["X-Requested-With"], "XMLHttpRequest")
+
+    def test_provider_registered(self) -> None:
+        provider = get_provider(CourtScheduleProvider.S3BOOKING)
+        self.assertIsInstance(provider, S3BookingProvider)

@@ -316,7 +316,7 @@ def scrape_club_website(url: str) -> WebsiteScrapeResult:
                 :MAX_TEXT_CHARS
             ]
 
-    # Детектор расписания (FindSport, VivaCRM, YCLIENTS, Reservi, LundaPadel, Go2Sport)
+    # Детектор расписания (FindSport, VivaCRM, YCLIENTS, Reservi, LundaPadel, Go2Sport, S3 Booking)
     try:
         detected = detect_schedule_sources_for_url(clean_url)
         result.detected_schedule_sources = [

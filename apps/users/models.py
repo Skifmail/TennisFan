@@ -348,18 +348,21 @@ class Player(CompressImageFieldsMixin, models.Model):
 
         from apps.core.sports import sport_code
         from apps.tournaments.models import Match
+        from apps.tournaments.retroactive import exclude_draft_retroactive_matches
 
         sport_value = sport_code(sport or getattr(self, "_profile_sport", None))
 
         # Находим последний завершенный матч игрока
         last_match = (
-            Match.objects.filter(
-                Q(player1=self)
-                | Q(player2=self)
-                | Q(team1__player1=self)
-                | Q(team1__player2=self)
-                | Q(team2__player1=self)
-                | Q(team2__player2=self)
+            exclude_draft_retroactive_matches(
+                Match.objects.filter(
+                    Q(player1=self)
+                    | Q(player2=self)
+                    | Q(team1__player1=self)
+                    | Q(team1__player2=self)
+                    | Q(team2__player1=self)
+                    | Q(team2__player2=self)
+                )
             )
             .filter(sport=sport_value)
             .filter(

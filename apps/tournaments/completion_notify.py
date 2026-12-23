@@ -53,6 +53,10 @@ def complete_tournament_and_notify(tournament: Tournament) -> None:
         if tournament.status != TournamentStatus.COMPLETED:
             tournament.status = TournamentStatus.COMPLETED
             tournament.save(update_fields=["status"])
+        if tournament.is_retroactive:
+            from .retroactive import finalize_retroactive_matches_stats
+
+            finalize_retroactive_matches_stats(tournament)
         if tournament.completion_notified_at:
             return
         transaction.on_commit(

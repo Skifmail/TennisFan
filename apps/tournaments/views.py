@@ -1560,8 +1560,12 @@ def tournament_detail(request, slug):
         **_get_participant_photo_context(request, tournament),
     }
     from .manual_stages import has_manual_stages, stage_context
+    from .retroactive import is_draft_retroactive_tournament
 
-    if has_manual_stages(tournament):
+    if has_manual_stages(tournament) and (
+        not is_draft_retroactive_tournament(tournament)
+        or context["can_manage_tournament"]
+    ):
         context.update(stage_context(tournament))
     context.update(_get_club_panel_context_for_tournament(request, tournament))
     from django.conf import settings as dj_settings
@@ -4735,6 +4739,14 @@ def match_detail(request, pk):
         ).prefetch_related("tournament__allowed_categories"),
         pk=pk,
     )
+    from django.http import Http404
+
+    from .retroactive import is_draft_retroactive_tournament
+
+    if is_draft_retroactive_tournament(match.tournament) and not _can_manage_tournament(
+        request, match.tournament
+    ):
+        raise Http404("Матч недоступен до завершения турнира.")
     # Сезонные очки за матч: проигравший получает очки при вылете (FAN/Olympic)
     season_points_p1 = None
     season_points_p2 = None
@@ -5028,13 +5040,17 @@ def my_matches(request: HttpRequest) -> HttpResponse:
         "sparring_response__sparring_request",
     )
 
+    from .retroactive import exclude_draft_retroactive_matches
+
     all_tournament_matches = list(
         order_player_matches_for_display(
-            Match.objects.filter(
-                base_q,
-                match_type=Match.MatchType.TOURNAMENT,
-                tournament__isnull=False,
-                tournament__club__isnull=True,
+            exclude_draft_retroactive_matches(
+                Match.objects.filter(
+                    base_q,
+                    match_type=Match.MatchType.TOURNAMENT,
+                    tournament__isnull=False,
+                    tournament__club__isnull=True,
+                )
             ).select_related(*select_fields)
         )
     )

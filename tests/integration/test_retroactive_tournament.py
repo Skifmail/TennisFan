@@ -309,7 +309,8 @@ class RetroactiveTournamentWorkflowTests(TestCase):
             # У всех матчей ретро-турнира нет дедлайнов.
             self.assertFalse(stage.matches.filter(deadline__isnull=False).exists())
 
-            # 6. Вносим счета по матчам и проверяем, что FAN рейтинг обновился, а уведомления не ушли.
+            # 6. Вносим счета по матчам: пока турнир в черновике (не завершён),
+            # матчи не меняют рейтинг/статистику и не светятся публично.
             p0_points_before = self.players[0].total_points
             for match in stage.matches.order_by("pk"):
                 res = self.client.post(
@@ -329,8 +330,47 @@ class RetroactiveTournamentWorkflowTests(TestCase):
                 self.assertRedirects(res, stages_url)
 
             self.players[0].refresh_from_db()
-            self.assertGreater(self.players[0].total_points, p0_points_before)
-            self.assertEqual(self.players[0].matches_won, 1)
+            self.assertEqual(self.players[0].total_points, p0_points_before)
+            self.assertEqual(self.players[0].matches_played, 0)
+            self.assertEqual(self.players[0].matches_won, 0)
+
+            # Черновые матчи не видны на главной, в /results/, в профиле и по прямой ссылке для игрока.
+            first_match = stage.matches.order_by("pk").first()
+            assert first_match is not None
+            from apps.core.views import _build_recent_matches
+
+            self.assertFalse(
+                any(item["id"] == first_match.pk for item in _build_recent_matches())
+            )
+            results_resp = self.client.get(reverse("results"))
+            self.assertEqual(results_resp.status_code, 200)
+            self.assertFalse(
+                any(m.pk == first_match.pk for m in results_resp.context["matches"])
+            )
+            profile_resp = self.client.get(
+                reverse("profile", args=[self.players[0].pk])
+            )
+            self.assertEqual(profile_resp.status_code, 200)
+            self.assertEqual(
+                len(profile_resp.context["recent_matches"]),
+                0,
+            )
+            # Обычный игрок получает 404 на карточке чернового матча.
+            player_client = self.client.__class__()
+            player_client.force_login(self.players[0].user)
+            self.assertEqual(
+                player_client.get(
+                    reverse("match_detail", args=[first_match.pk])
+                ).status_code,
+                404,
+            )
+            # Организатор может открыть карточку чернового матча.
+            self.assertEqual(
+                self.client.get(
+                    reverse("match_detail", args=[first_match.pk])
+                ).status_code,
+                200,
+            )
 
             # Создаём финальный этап олимпийки для 2 победителей и играем финал.
             r = self.client.post(
@@ -396,6 +436,34 @@ class RetroactiveTournamentWorkflowTests(TestCase):
             self.assertRedirects(pub_resp, stages_url)
             tournament.refresh_from_db()
             self.assertEqual(tournament.status, TournamentStatus.COMPLETED)
+
+            # После завершения турнира статистика и FAN-рейтинг начислены, матчи видны публично.
+            self.players[0].refresh_from_db()
+            self.assertGreater(self.players[0].total_points, p0_points_before)
+            self.assertEqual(self.players[0].matches_played, 2)
+            self.assertEqual(self.players[0].matches_won, 2)
+            self.assertFalse(
+                tournament.matches.filter(
+                    rating_status=Match.RatingCalcStatus.PENDING
+                ).exists()
+            )
+            self.assertTrue(
+                any(item["id"] == first_match.pk for item in _build_recent_matches())
+            )
+            results_after = self.client.get(reverse("results"))
+            self.assertTrue(
+                any(m.pk == first_match.pk for m in results_after.context["matches"])
+            )
+            profile_after = self.client.get(
+                reverse("profile", args=[self.players[0].pk])
+            )
+            self.assertEqual(len(profile_after.context["recent_matches"]), 2)
+            self.assertEqual(
+                player_client.get(
+                    reverse("match_detail", args=[first_match.pk])
+                ).status_code,
+                200,
+            )
             self.assertEqual(
                 TournamentPlayerResult.objects.filter(tournament=tournament).count(), 4
             )

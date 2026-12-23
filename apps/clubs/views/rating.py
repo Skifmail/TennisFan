@@ -54,8 +54,10 @@ def _build_last_club_match_map(
     if not player_ids:
         return {}
 
+    from apps.tournaments.retroactive import exclude_draft_retroactive_matches
+
     matches = (
-        Match.objects.filter(tournament__club=club)
+        exclude_draft_retroactive_matches(Match.objects.filter(tournament__club=club))
         .filter(status__in=[Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER])
         .filter(
             Q(player1_id__in=player_ids)

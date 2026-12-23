@@ -368,11 +368,15 @@ def club_public_detail(request: HttpRequest, slug: str) -> HttpResponse:
             if tournament.public_badge_status == "upcoming" and not tournament.is_full()
             else "Подробнее"
         )
+    from apps.tournaments.retroactive import exclude_draft_retroactive_matches
+
     recent_matches_qs = (
-        Match.objects.filter(
-            tournament__club=club,
-            status__in=[Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER],
-            completed_datetime__gte=timezone.now() - timedelta(days=60),
+        exclude_draft_retroactive_matches(
+            Match.objects.filter(
+                tournament__club=club,
+                status__in=[Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER],
+                completed_datetime__gte=timezone.now() - timedelta(days=60),
+            )
         )
         .select_related(
             "tournament",

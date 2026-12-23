@@ -457,6 +457,39 @@ def update_player_stats(sender, instance, created, **kwargs):
             tvd_check_and_finalize(t)
         return
 
+    # Незавершённый турнир в режиме ручного ввода (черновик):
+    # матчи не меняют рейтинг и статистику игроков до завершения турнира,
+    # но продвижение по сетке (например, плей-офф) выполняется сразу.
+    from .retroactive import is_draft_retroactive_tournament
+
+    if is_draft_retroactive_tournament(t):
+        if result_changed:
+            snapshot = getattr(instance, "_old_match_snapshot", None)
+            if snapshot and (
+                snapshot.get("rating_status") == Match.RatingCalcStatus.CALCULATED
+                or snapshot["draw"]
+            ):
+                logger.info(
+                    "Match %s: recalculating previously calculated draft retroactive match",
+                    match.pk,
+                )
+                _revert_match_result_effects(snapshot, match)
+                _apply_fan_shadow(match)
+        _walkover_loss = instance.is_walkover_loss()
+        skip_season_points = _walkover_loss or instance.is_no_show_walkover()
+        _handle_manual_bracket_completion(
+            t,
+            match,
+            skip_points=skip_season_points,
+            mutual_no_show=mutual_no_show,
+        )
+        logger.debug(
+            "Match %s: draft retroactive tournament %s, deferring stats/rating until completion",
+            match.pk,
+            t.slug if t else None,
+        )
+        return
+
     # Редактирование уже учтённого результата: откат + пересчёт без повторного +1 к matches_played
     if result_changed:
         snapshot = getattr(instance, "_old_match_snapshot", None)
@@ -562,6 +595,8 @@ def update_player_stats(sender, instance, created, **kwargs):
     # 3) Format-specific bracket advancement (FAN / Olympic / Round Robin)
     # Только для турнирных матчей, не для спаррингов
     # ------------------------------------------------------------------
+    if getattr(instance, "_retroactive_finalization", False):
+        return
     if match.is_sparring():
         # Спарринговые матчи не участвуют в турнирной логике
         logger.debug("Match %s: sparring match, skipping tournament logic", match.pk)

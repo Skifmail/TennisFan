@@ -1915,11 +1915,15 @@ def _live_results_winner_side(match: Match) -> str | None:
 
 def _build_recent_matches(limit: int = 40, days: int = 30):
     """Последние завершённые матчи за N дней для виджета на главной."""
+    from apps.tournaments.retroactive import exclude_draft_retroactive_matches
+
     since = timezone.now() - timedelta(days=days)
     matches = (
-        Match.objects.filter(
-            status__in=[Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER],
-            completed_datetime__gte=since,
+        exclude_draft_retroactive_matches(
+            Match.objects.filter(
+                status__in=[Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER],
+                completed_datetime__gte=since,
+            )
         )
         .select_related(
             "tournament__club",
@@ -1998,11 +2002,15 @@ def _build_upcoming_matches(limit: int = 40, days: int = 30):
     Дата матча берётся из scheduled_datetime, а если его нет — из deadline
     (так создаются большинство турнирных матчей).
     """
+    from apps.tournaments.retroactive import exclude_draft_retroactive_matches
+
     now = timezone.now()
     until = now + timedelta(days=days)
     matches = (
-        Match.objects.filter(
-            status__in=[Match.MatchStatus.SCHEDULED, Match.MatchStatus.IN_PROGRESS],
+        exclude_draft_retroactive_matches(
+            Match.objects.filter(
+                status__in=[Match.MatchStatus.SCHEDULED, Match.MatchStatus.IN_PROGRESS],
+            )
         )
         .annotate(event_datetime=Coalesce("scheduled_datetime", "deadline"))
         .filter(
@@ -2365,6 +2373,8 @@ def home(request):
         return f"{num:,}".replace(",", " ")
 
     def _build_hero_stats() -> dict[str, str]:
+        from apps.tournaments.retroactive import exclude_draft_retroactive_matches
+
         # Важно: считаем города той же логикой, что и страница /cities,
         # чтобы не было рассинхрона между карточками и метрикой на главной.
         cities_count = len(_build_cities_map_payload())
@@ -2373,8 +2383,13 @@ def home(request):
                 Player.objects.filter(is_bye=False, is_verified=True).count()
             ),
             "matches_count": format_number(
-                Match.objects.filter(
-                    status__in=[Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER]
+                exclude_draft_retroactive_matches(
+                    Match.objects.filter(
+                        status__in=[
+                            Match.MatchStatus.COMPLETED,
+                            Match.MatchStatus.WALKOVER,
+                        ]
+                    )
                 ).count()
             ),
             "cities_count": format_number(cities_count),
@@ -2697,8 +2712,12 @@ def hall_of_fame(request):
 
 def results(request):
     """Match results page."""
+    from apps.tournaments.retroactive import exclude_draft_retroactive_matches
+
     matches = (
-        Match.objects.filter(status=Match.MatchStatus.COMPLETED)
+        exclude_draft_retroactive_matches(
+            Match.objects.filter(status=Match.MatchStatus.COMPLETED)
+        )
         .select_related(
             "player1__user",
             "player2__user",

@@ -202,9 +202,13 @@ def count_active_matches(player: Player) -> tuple[int, int]:
     Returns:
         tuple[int, int]: Пара ``(tournament_matches, sparring_matches)``.
     """
-    agg = Match.objects.filter(
-        match_participant_filter(player),
-        status__in=ACTIVE_MATCH_STATUSES,
+    from apps.tournaments.retroactive import exclude_draft_retroactive_matches
+
+    agg = exclude_draft_retroactive_matches(
+        Match.objects.filter(
+            match_participant_filter(player),
+            status__in=ACTIVE_MATCH_STATUSES,
+        )
     ).aggregate(
         tournament_matches=Count(
             "id",

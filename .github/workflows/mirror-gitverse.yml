@@ -1,5 +1,5 @@
-# Копия ветки main в GitVerse. Сервер берёт код оттуда: с GitHub он качает
-# по 12-50 КБ/с, и деплой идёт десятки минут.
+# Копия ветки main в GitVerse и запуск деплоя. Сервер берёт код из GitVerse:
+# с GitHub он качает по 12-50 КБ/с, и деплой идёт десятки минут.
 name: GitVerse mirror
 
 on:
@@ -47,3 +47,31 @@ jobs:
           received=$(git ls-remote "$GITVERSE_REPO" refs/heads/main | cut -f1)
           [[ "$sent" == "$received" ]]
           echo "В GitVerse отправлен коммит $sent"
+      # Только после отправки кода: иначе сервер скачает прошлую версию.
+      # В Dokploy должен быть включён Auto Deploy.
+      - name: Start Dokploy deployment
+        env:
+          # Webhook URL со страницы Deployments. Он секретный: по нему можно
+          # запустить деплой, а журналы Actions открыты всем.
+          DOKPLOY_WEBHOOK_URL: ${{ secrets.DOKPLOY_WEBHOOK_URL }}
+        run: |
+          set -euo pipefail
+          url="${DOKPLOY_WEBHOOK_URL//[[:space:]]/}"
+          if [[ ! "$url" =~ ^https?://[^/]+/api/deploy/compose/[^/]+$ ]]; then
+            echo '::error::Код в GitVerse отправлен, но деплой не запущен: в секрете DOKPLOY_WEBHOOK_URL нет адреса из поля Webhook URL (Dokploy → site → Deployments).'
+            exit 1
+          fi
+          payload=$(jq -nc --arg id "$(git rev-parse HEAD)" --arg message "$(git log -1 --format=%B)" \
+            '{ref: "refs/heads/main", head_commit: {id: $id, message: $message}, commits: []}')
+          answer="$RUNNER_TEMP/dokploy_answer"
+          : > "$answer"
+          status=$(curl --silent --show-error --connect-timeout 15 --max-time 60 \
+            --retry 2 --retry-connrefused --output "$answer" --write-out '%{http_code}' \
+            -H 'X-GitHub-Event: push' -H 'Content-Type: application/json' \
+            --data "$payload" "$url") || true
+          # Отказ Dokploy бывает и с кодом 301, поэтому успех - только 200.
+          if [[ "$status" != 200 ]]; then
+            echo "::error::Код в GitVerse отправлен, но Dokploy не запустил деплой (код $status): $(head -c 300 "$answer")"
+            exit 1
+          fi
+          echo 'Dokploy принял деплой'

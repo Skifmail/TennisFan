@@ -921,3 +921,67 @@ class RetroactiveTournamentWorkflowTests(TestCase):
         self.assertEqual(stage.name, "Женский разряд")
         self.assertEqual(stage.tour_name, "Групповой этап")
         self.assertTrue(match.round_name.startswith("Женский разряд · "))
+
+    def test_parallel_divisions_both_start_from_place_one(self) -> None:
+        """Два непересекающихся этапа (например, Мужчины и Девушки) могут оба начинаться с 1-го места."""
+        t = make_tournament(
+            slug="retro-parallel-divisions",
+            format=TournamentFormat.WEEKEND_DAY,
+            status=TournamentStatus.UPCOMING,
+            start_date=date.today() - timedelta(days=3),
+            registration_deadline=timezone.now() - timedelta(days=4),
+        )
+        t.participants.set(self.players[:6])
+        self.client.post(reverse("tournament_manage_enable_retroactive", args=[t.slug]))
+        stages_url = reverse("tournament_manage_stages", args=[t.slug])
+        add_stage(
+            t,
+            "Мужчины",
+            ManualTournamentStage.Kind.ROUND,
+            [f"p:{p.pk}" for p in self.players[:3]],
+            tour_name="Основной этап",
+        )
+        add_stage(
+            t,
+            "Девушки",
+            ManualTournamentStage.Kind.ROUND,
+            [f"p:{p.pk}" for p in self.players[3:6]],
+            tour_name="Основной этап",
+        )
+        men = t.manual_stages.get(name="Мужчины")
+        women = t.manual_stages.get(name="Девушки")
+        for match in t.matches.all():
+            self.client.post(
+                reverse("tournament_manage_match_result", args=[t.slug, match.pk]),
+                {
+                    "winner_id": match.player1_id,
+                    "score1": 6,
+                    "score2": 3,
+                    "next": stages_url,
+                },
+            )
+        sources = {
+            f"place_from_{men.pk}": "1",
+            f"place_from_{women.pk}": "1",
+        }
+        preview = self.client.post(stages_url, {"action": "preview_places", **sources})
+        self.assertEqual(preview.status_code, 200)
+        self.assertContains(preview, "Предпросмотр общего зачёта")
+        resp = self.client.post(
+            stages_url,
+            {
+                "action": "publish_places",
+                "signature": preview.context["placement_signature"],
+                **sources,
+            },
+        )
+        self.assertRedirects(resp, stages_url)
+        t.refresh_from_db()
+        self.assertEqual(t.status, TournamentStatus.COMPLETED)
+        winners = list(
+            TournamentPlayerResult.objects.filter(tournament=t, place=1).values_list(
+                "player_id", flat=True
+            )
+        )
+        self.assertEqual(len(winners), 2)
+        self.assertEqual(TournamentPlayerResult.objects.filter(tournament=t).count(), 6)

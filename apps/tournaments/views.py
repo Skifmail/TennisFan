@@ -4103,8 +4103,9 @@ def tournament_manage_match_result(
         match.player2_set3 = None
     else:
         scores = ((score1, score2), (set2_p1, set2_p2), (set3_p1, set3_p2))
+        allow_nonstandard = request.POST.get("allow_nonstandard") == "1"
         try:
-            validate_match_score(match, scores)
+            validate_match_score(match, scores, allow_nonstandard=allow_nonstandard)
         except ProposalValidationError as exc:
             messages.error(request, str(exc))
             return redirect(fallback_url)

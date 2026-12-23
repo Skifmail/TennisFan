@@ -87,3 +87,44 @@ const placementPreview = document.getElementById('placement-preview');
 if (placementForm && placementPreview) {
     placementForm.addEventListener('input', () => { placementPreview.hidden = true; });
 }
+
+// Сохраняем и восстанавливаем позицию прокрутки при сохранении результатов/действий на странице этапов
+(() => {
+    const stagePage = document.querySelector('.stage-page');
+    if (!stagePage) return;
+
+    const SCROLL_KEY = 'stage_page_scroll_state';
+    const currentPath = window.location.pathname;
+
+    try {
+        const raw = window.sessionStorage.getItem(SCROLL_KEY);
+        if (raw) {
+            window.sessionStorage.removeItem(SCROLL_KEY);
+            const saved = JSON.parse(raw);
+            if (saved && saved.path === currentPath && typeof saved.y === 'number' && saved.y > 0) {
+                const restore = () => window.scrollTo({ top: saved.y, behavior: 'instant' });
+                restore();
+                window.requestAnimationFrame(restore);
+            }
+        }
+    } catch (_) {
+        // Игнорируем недоступность sessionStorage
+    }
+
+    stagePage.addEventListener(
+        'submit',
+        (event) => {
+            const form = event.target;
+            if (!(form instanceof HTMLFormElement)) return;
+            try {
+                window.sessionStorage.setItem(
+                    SCROLL_KEY,
+                    JSON.stringify({ path: currentPath, y: Math.round(window.scrollY) })
+                );
+            } catch (_) {
+                // Игнорируем недоступность sessionStorage
+            }
+        },
+        true
+    );
+})();

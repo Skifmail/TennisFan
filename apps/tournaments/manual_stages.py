@@ -780,6 +780,76 @@ def delete_manual_stage(tournament: Tournament, stage_id: int) -> None:
     stage.delete()
 
 
+@transaction.atomic
+def rename_manual_stage(
+    tournament: Tournament,
+    stage_id: int,
+    name: str,
+    tour_name: str | None = None,
+) -> ManualTournamentStage:
+    """Переименовать ручной этап (и при необходимости его раздел/тур).
+
+    Разрешено даже после того, как в этапе уже внесены результаты матчей.
+    Автоматически обновляет префикс названия этапа в ``round_name`` его матчей.
+
+    Args:
+        tournament: Турнир.
+        stage_id: ID этапа.
+        name: Новое название этапа (до 80 символов).
+        tour_name: Новое название раздела/тура (опционально, до 80 символов).
+
+    Returns:
+        ManualTournamentStage: Обновлённый этап.
+
+    Raises:
+        ManualPairingError: Если этап не найден или название некорректно/занято.
+    """
+    tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+    _ensure_active(tournament)
+    stage: ManualTournamentStage | None = (
+        ManualTournamentStage.objects.select_for_update()
+        .filter(tournament=tournament, pk=stage_id)
+        .first()
+    )
+    if stage is None:
+        raise ManualPairingError("Этап не найден.")
+
+    new_name = name.strip()
+    new_tour = stage.tour_name if tour_name is None else tour_name.strip()
+    if len(new_tour) > 80:
+        raise ManualPairingError("Сократите название тура до 80 символов.")
+    grids = tournament.manual_stages.filter(tour_name__iexact=new_tour)
+    existing_tour = grids.exclude(pk=stage.pk).first()
+    if existing_tour:
+        new_tour = existing_tour.tour_name
+
+    if (
+        not new_name
+        or len(new_name) > 80
+        or grids.exclude(pk=stage.pk).filter(name__iexact=new_name).exists()
+    ):
+        raise ManualPairingError(
+            "Введите название этапа до 80 символов, уникальное в этом туре."
+        )
+
+    old_name = stage.name
+    stage.name = new_name
+    stage.tour_name = new_tour
+    stage.save(update_fields=["name", "tour_name"])
+
+    if old_name != new_name:
+        prefix = f"{old_name} · "
+        for match in stage.matches.only("id", "round_name"):
+            rname = match.round_name or ""
+            if rname == old_name:
+                Match.objects.filter(pk=match.pk).update(round_name=new_name)
+            elif rname.startswith(prefix):
+                Match.objects.filter(pk=match.pk).update(
+                    round_name=f"{new_name} · {rname[len(prefix):]}"[:50]
+                )
+    return stage
+
+
 def _stage_places(stage: ManualTournamentStage) -> dict[str, int]:
     """Определить места внутри законченного этапа по сыгранным матчам."""
     matches = list(stage.matches.order_by("-round_index", "round_order"))

@@ -8,10 +8,12 @@
 {% if match.is_no_show_walkover %}
 <p class="bracket-overdue-note">Walkover (неявка) уже проставлен. Можно изменить, кому он засчитывается и какой штраф. Продление дедлайна вернёт матч в запланированные и откатит штраф.</p>
 {% endif %}
-<form action="{% url 'tournament_manage_match_walkover' slug=tournament.slug pk=match.pk %}" method="post" class="bracket-walkover-form" data-walkover-form data-default-penalty="40">
-    {% csrf_token %}
-    <span class="bracket-winner-label">Walkover (неявка)</span>
-    <div class="bracket-walkover-sides">
+<details class="bracket-walkover-disclosure"{% if match.is_no_show_walkover %} open{% endif %}>
+    <summary class="bracket-walkover-disclosure__summary">Walkover (неявка)</summary>
+    <form action="{% url 'tournament_manage_match_walkover' slug=tournament.slug pk=match.pk %}" method="post" class="bracket-walkover-form" data-walkover-form data-default-penalty="40">
+        {% csrf_token %}
+        {% if stage_next_url %}<input type="hidden" name="next" value="{{ stage_next_url }}">{% endif %}
+        <div class="bracket-walkover-sides">
         {% if match.player1_id or match.team1_id %}
         <div class="bracket-walkover-side" data-walkover-side-row>
             <label class="bracket-radio">
@@ -43,6 +45,7 @@
         </div>
         {% endif %}
     </div>
-    <button type="submit" class="btn btn-sm btn-primary bracket-submit-btn bracket-walkover-btn"{% if not match.is_no_show_walkover %} disabled aria-disabled="true"{% endif %}>{% if match.is_no_show_walkover %}Сохранить Walkover (неявку){% else %}Проставить Walkover (неявку){% endif %}</button>
-</form>
+        <button type="submit" class="btn btn-sm btn-primary bracket-submit-btn bracket-walkover-btn"{% if not match.is_no_show_walkover %} disabled aria-disabled="true"{% endif %}>{% if match.is_no_show_walkover %}Сохранить Walkover (неявку){% else %}Проставить Walkover (неявку){% endif %}</button>
+    </form>
+</details>
 {% endif %}

@@ -215,34 +215,34 @@ python manage.py check_telegram_notify_cache
 
 ---
 
-## 7. Авто-деплой по пушу в репозиторий
+## 7. Авто-деплой после слияния в main
 
-Чтобы при пуше в Git приложение обновлялось без ручного нажатия Deploy:
+Сервер качает код с GitHub по 12–50 КБ/с, поэтому берёт его из копии в GitVerse. Главным остаётся GitHub:
 
-### 7.1 Включение Auto Deploy в Dokploy
+1. Пул-реквест вливается в `main` на GitHub.
+2. Workflow `.github/workflows/mirror-gitverse.yml` отправляет `main` в GitVerse и сверяет коммит.
+3. Тот же workflow вызывает Webhook URL Dokploy, и начинается деплой.
+4. Dokploy скачивает код из GitVerse, собирает образ и обновляет сайт.
 
-1. Откройте приложение Docker Compose.
-2. Вкладка **General**.
-3. Включите переключатель **Auto Deploy** (или аналогичный).
-4. Сохраните.
+Запустить всё ещё раз вручную: GitHub → **Actions** → **GitVerse mirror** → **Run workflow**, или кнопка **Deploy** в Dokploy.
 
-### 7.2 Webhook в репозитории
+### 7.1 Что настроено
 
-1. В Dokploy откройте вкладку **Deployments** (или **Logs** при деплое).
-2. Скопируйте **Webhook URL** (выдаётся Dokploy для этого приложения).
-3. В GitHub/GitLab/Bitbucket:
-   - Репозиторий → **Settings** → **Webhooks** (или **Integrations**).
-   - **Add webhook**:
-     - **Payload URL:** вставьте Webhook URL из Dokploy.
-     - **Content type:** `application/json` (если есть выбор).
-     - **Trigger:** push events (или только ветка `main`/`master`).
-   - Сохраните webhook.
+| Где | Что |
+|---|---|
+| GitHub → Settings → Secrets and variables → Actions | `GITVERSE_SSH_KEY` — закрытый ключ с правом записи в GitVerse; `DOKPLOY_WEBHOOK_URL` — Webhook URL со страницы **Deployments** |
+| GitVerse → Настройки → Ключи развертывания | открытая часть ключа GitHub (с правом записи) и ключа Dokploy (только чтение) |
+| Dokploy → `site` → General | Provider **Git**, `git@gitverse.ru:Skifmail/TennisFan.git`, ветка `main`, Compose Path `docker-compose.dokploy.yml`, **Auto Deploy** включён |
 
-Убедитесь, что в Dokploy в настройках приложения указана **та же ветка**, в которую вы пушите (иначе будет «Branch Not Match»).
+### 7.2 Чего не делать
 
-**Приватный репозиторий:** в настройках приложения в Dokploy укажите SSH URL репозитория и добавьте **SSH Deploy Key** (или учётные данные), чтобы Dokploy мог делать `git clone` при деплое.
+- **Не добавлять Webhook URL Dokploy в GitHub → Settings → Webhooks.** Такой вебхук срабатывает сразу после слияния, раньше отправки в GitVerse, и сервер скачает прошлую версию.
+- **Не включать вместе с этим** `DOKPLOY_DEPLOY_ENABLED`: получится два деплоя.
+- **Не пушить в GitVerse мимо GitHub.** Копии разойдутся, и отправка остановится с ошибкой: историю она не перезаписывает.
 
-После этого каждый push в выбранную ветку будет запускать деплой. Переменные окружения и домены в Dokploy при этом не меняются — обновляется только код из Git.
+Если на шаге деплоя ошибка «Branch Not Match», ветка в Dokploy не `main`. Если «Automatic deployments are disabled», включите **Auto Deploy**. Если «Compose Not Found», Webhook URL в Dokploy обновили: скопируйте новый в секрет.
+
+Автотестов деплой не ждёт. Переменные окружения и домены при нём не меняются — обновляется только код.
 
 ---
 

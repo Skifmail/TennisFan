@@ -6896,24 +6896,25 @@ body.has-fullscreen-loader {
  */
 
 .rating-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--spacing-md) var(--spacing-xl);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
     margin-bottom: var(--spacing-lg);
 }
 
-.rating-toggle__formula {
-    max-width: 68ch;
-    margin: 0;
-    color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
-    line-height: 1.5;
-    text-wrap: pretty;
+/* Блок занимает всю строку, кнопка диаграммы лежит справа от его заголовка */
+.rating-toggle > .rating-help {
+    grid-area: 1 / 1 / 2 / -1;
 }
 
-.rating-toggle .btn {
-    flex: none;
+.rating-toggle__chart {
+    z-index: 1;
+    grid-area: 1 / 2;
+}
+
+.rating-toggle > .rating-toggle__chart,
+.rating-toggle .rating-help__summary {
+    min-height: 2.625rem;
 }
 
 /* Компактные фильтры рейтинга: на мобильных — сетка из трёх строк вместо пяти */
@@ -6970,8 +6971,9 @@ body.has-fullscreen-loader {
         margin-bottom: var(--spacing-md);
     }
 
-    .rating-toggle .btn {
-        min-height: 36px;
+    .rating-toggle > .rating-toggle__chart,
+    .rating-toggle .rating-help__summary {
+        min-height: 44px;
         padding: 6px 12px;
         border-radius: 10px;
         font-size: 0.8125rem;
@@ -6980,9 +6982,14 @@ body.has-fullscreen-loader {
 
 @media (width <= 768px) {
     .rating-toggle {
-        flex-direction: column;
-        align-items: stretch;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.5rem;
         margin-bottom: var(--spacing-md);
+    }
+
+    .rating-toggle > .rating-help,
+    .rating-toggle__chart {
+        grid-area: auto;
     }
 }
 
@@ -7216,6 +7223,311 @@ body.has-fullscreen-loader {
 }
 
 /* END rating-chart.css */
+
+/* BEGIN rating-help.css */
+
+/*
+ * rating-help.css
+ *
+ * Описание: Раскрывающийся блок «Как рассчитывается рейтинг».
+ * Компоненты: .rating-help, .rating-help__summary, .rating-help__panel
+ * Используется на: /rating/ (внутри .rating-toggle)
+ */
+
+.rating-help {
+    --help-text: #f4e8cf;
+    --help-muted: rgb(192 192 192 / 82%);
+    --help-gold: #dcb977;
+    --help-line: rgb(166 130 74 / 26%);
+
+    min-width: 0;
+}
+
+.rating-help__summary {
+    width: fit-content;
+    gap: 0.5rem;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+
+.rating-help__summary::-webkit-details-marker {
+    display: none;
+}
+
+.rating-help__summary:focus-visible,
+.rating-help__link:focus-visible {
+    outline: 2px solid var(--help-gold);
+    outline-offset: 3px;
+}
+
+.rating-help__icon,
+.rating-help__chevron {
+    flex: none;
+    width: 1.15rem;
+    height: 1.15rem;
+}
+
+.rating-help__chevron {
+    transition: transform 180ms ease-out;
+}
+
+.rating-help[open] .rating-help__chevron {
+    transform: rotate(180deg);
+}
+
+.rating-help[open] > .rating-help__summary:not(:hover) {
+    background: var(--color-primary-transparent);
+    color: var(--help-gold);
+}
+
+.rating-help__panel {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.75rem 2.5rem;
+    margin-top: 0.75rem;
+    padding: 1.5rem;
+    border: 1px solid var(--help-line);
+    border-radius: var(--radius-xl);
+    background: linear-gradient(180deg, rgb(255 255 255 / 4%), transparent 40%), var(--color-bg-card);
+    color: var(--help-muted);
+    font-size: var(--font-size-sm);
+    line-height: 1.5;
+    animation: rating-help-in 180ms ease-out;
+}
+
+@keyframes rating-help-in {
+    from {
+        opacity: 0;
+        transform: translateY(-6px);
+    }
+}
+
+.rating-help__section {
+    min-width: 0;
+}
+
+.rating-help__section--score,
+.rating-help__footer {
+    grid-column: 1 / -1;
+}
+
+.rating-help__title {
+    margin: 0 0 0.85rem;
+    color: var(--help-text);
+    font-size: var(--font-size-base);
+    line-height: 1.3;
+    text-wrap: balance;
+}
+
+.rating-help__panel strong {
+    color: var(--help-text);
+    font-weight: 700;
+}
+
+.rating-help__lead {
+    margin: 0 0 1rem;
+    text-wrap: pretty;
+}
+
+/* Слагаемые балла: победа заметно весомее матча и процента */
+.rating-help__weights {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr 1fr;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+}
+
+.rating-help__weight {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 0.85rem 1.1rem;
+    border: 1px solid var(--help-line);
+    border-radius: 14px;
+    background: rgb(255 255 255 / 3%);
+}
+
+.rating-help__weight--main {
+    border-color: rgb(236 198 111 / 48%);
+    background: linear-gradient(100deg, rgb(236 198 111 / 17%), rgb(236 198 111 / 3%));
+}
+
+.rating-help__panel .rating-help__value {
+    flex: none;
+    color: var(--help-gold);
+    font-family: var(--font-heading);
+    font-size: var(--font-size-xl);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+}
+
+.rating-help__example {
+    margin: 0.85rem 0 0;
+}
+
+.rating-help__sum {
+    color: var(--help-text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.rating-help__panel .rating-help__sum strong {
+    color: var(--help-gold);
+}
+
+/* Шаги сравнения: линия между номерами показывает, что порядок важен */
+.rating-help__steps {
+    margin: 0;
+    padding: 0;
+    counter-reset: rating-step;
+}
+
+.rating-help__step {
+    position: relative;
+    display: grid;
+    gap: 0.1rem;
+    min-height: 2rem;
+    padding: 0.2rem 0 1rem 2.9rem;
+    counter-increment: rating-step;
+}
+
+.rating-help__step::before {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border: 1px solid rgb(220 185 119 / 55%);
+    border-radius: 50%;
+    color: var(--help-gold);
+    font-family: var(--font-heading);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    content: counter(rating-step);
+}
+
+.rating-help__step:not(:last-child)::after {
+    position: absolute;
+    top: 2.25rem;
+    bottom: 0.25rem;
+    left: 1rem;
+    width: 1px;
+    background: var(--help-line);
+    content: '';
+}
+
+.rating-help__step:last-child {
+    padding-bottom: 0;
+}
+
+.rating-help__notes {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+}
+
+.rating-help__notes li {
+    padding-left: 0.9rem;
+    border-left: 2px solid rgb(220 185 119 / 45%);
+    text-wrap: pretty;
+}
+
+.rating-help__link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0.5rem 1.25rem;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #f7d987, #dba63f);
+    color: #1c1503;
+    font-size: var(--font-size-sm);
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: 0 0 18px rgb(236 198 111 / 28%);
+    transition:
+        box-shadow 180ms ease-out,
+        transform 180ms ease-out;
+}
+
+.rating-help__link:hover {
+    color: #1c1503;
+    box-shadow: 0 0 26px rgb(236 198 111 / 48%);
+    transform: translateY(-1px);
+}
+
+.rating-help__link:active {
+    transform: scale(0.97);
+}
+
+@media (width <= 1024px) {
+    .rating-help__panel {
+        gap: 1.5rem 1.75rem;
+    }
+
+    .rating-help__weight {
+        flex-direction: column;
+        gap: 0.2rem;
+    }
+}
+
+@media (width <= 768px) {
+    .rating-help__summary {
+        width: 100%;
+    }
+
+    .rating-help__chevron {
+        margin-left: auto;
+    }
+
+    .rating-help__panel {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 1.1rem 1rem;
+    }
+
+    .rating-help__link {
+        width: 100%;
+    }
+}
+
+@media (width <= 560px) {
+    .rating-help__weights {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.5rem;
+    }
+
+    .rating-help__weight {
+        flex-direction: row;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.6rem 0.9rem;
+    }
+
+    /* Одинаковая ширина чисел выравнивает подписи в столбик */
+    .rating-help__value {
+        min-width: 4.25rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rating-help__panel {
+        animation: none;
+    }
+
+    .rating-help__chevron,
+    .rating-help__link {
+        transition: none;
+    }
+}
+
+/* END rating-help.css */
 
 /* BEGIN alerts.css */
 
@@ -35141,6 +35453,48 @@ summary.sparring-compact__control::after {
     color: #fca5a5;
     background: rgba(239, 68, 68, 0.08);
     border-bottom: 1px solid rgba(239, 68, 68, 0.2);
+}
+
+.bracket-submit-options {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.bracket-walkover-disclosure {
+    border-bottom: 1px solid rgba(166, 130, 74, 0.2);
+}
+
+.bracket-walkover-disclosure__summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.4rem 0.75rem;
+    color: var(--color-text-muted, #c4b89a);
+    font-size: var(--font-size-xs, 0.76rem);
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+
+.bracket-walkover-disclosure__summary::-webkit-details-marker {
+    display: none;
+}
+
+.bracket-walkover-disclosure__summary::after {
+    content: "▾";
+    color: #e9c87e;
+    transition: transform 150ms ease;
+}
+
+.bracket-walkover-disclosure[open] .bracket-walkover-disclosure__summary::after {
+    transform: rotate(180deg);
+}
+
+.bracket-walkover-disclosure .bracket-walkover-form {
+    border-bottom: 0;
 }
 
 .bracket-walkover-form {

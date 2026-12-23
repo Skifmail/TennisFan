@@ -3,24 +3,25 @@
  */
 
 .rating-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--spacing-md) var(--spacing-xl);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
     margin-bottom: var(--spacing-lg);
 }
 
-.rating-toggle__formula {
-    max-width: 68ch;
-    margin: 0;
-    color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
-    line-height: 1.5;
-    text-wrap: pretty;
+/* Блок занимает всю строку, кнопка диаграммы лежит справа от его заголовка */
+.rating-toggle > .rating-help {
+    grid-area: 1 / 1 / 2 / -1;
 }
 
-.rating-toggle .btn {
-    flex: none;
+.rating-toggle__chart {
+    z-index: 1;
+    grid-area: 1 / 2;
+}
+
+.rating-toggle > .rating-toggle__chart,
+.rating-toggle .rating-help__summary {
+    min-height: 2.625rem;
 }
 
 /* Компактные фильтры рейтинга: на мобильных — сетка из трёх строк вместо пяти */
@@ -77,8 +78,9 @@
         margin-bottom: var(--spacing-md);
     }
 
-    .rating-toggle .btn {
-        min-height: 36px;
+    .rating-toggle > .rating-toggle__chart,
+    .rating-toggle .rating-help__summary {
+        min-height: 44px;
         padding: 6px 12px;
         border-radius: 10px;
         font-size: 0.8125rem;
@@ -87,9 +89,14 @@
 
 @media (width <= 768px) {
     .rating-toggle {
-        flex-direction: column;
-        align-items: stretch;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.5rem;
         margin-bottom: var(--spacing-md);
+    }
+
+    .rating-toggle > .rating-help,
+    .rating-toggle__chart {
+        grid-area: auto;
     }
 }
 

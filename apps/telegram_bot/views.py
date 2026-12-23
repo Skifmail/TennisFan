@@ -1726,10 +1726,14 @@ def _handle_menu_callback_action(
         return
 
     if callback_data == "menu_my_matches":
+        from apps.tournaments.retroactive import exclude_draft_retroactive_matches
+
         scheduled = (
-            Match.objects.filter(
-                match_participant_filter(player),
-                status=Match.MatchStatus.SCHEDULED,
+            exclude_draft_retroactive_matches(
+                Match.objects.filter(
+                    match_participant_filter(player),
+                    status=Match.MatchStatus.SCHEDULED,
+                )
             )
             .exclude(result_proposals__status=Match.ProposalStatus.PENDING)
             .distinct()
@@ -1807,9 +1811,11 @@ def _handle_menu_callback_action(
                 )
 
         text = "\n".join(lines)
-        history_count = Match.objects.filter(
-            match_participant_filter(player),
-            status__in=(Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER),
+        history_count = exclude_draft_retroactive_matches(
+            Match.objects.filter(
+                match_participant_filter(player),
+                status__in=(Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER),
+            )
         ).count()
         if history_count:
             matches_keyboard.append(
@@ -1845,9 +1851,13 @@ def _handle_menu_callback_action(
             _answer("Неверные данные")
             return
 
-        matches_qs = Match.objects.filter(
-            match_participant_filter(player),
-            status__in=(Match.MatchStatus.SCHEDULED, Match.MatchStatus.IN_PROGRESS),
+        from apps.tournaments.retroactive import exclude_draft_retroactive_matches
+
+        matches_qs = exclude_draft_retroactive_matches(
+            Match.objects.filter(
+                match_participant_filter(player),
+                status__in=(Match.MatchStatus.SCHEDULED, Match.MatchStatus.IN_PROGRESS),
+            )
         ).exclude(result_proposals__status=Match.ProposalStatus.PENDING)
 
         if selected_tournament_id is None:
@@ -1909,13 +1919,17 @@ def _handle_menu_callback_action(
         except (ValueError, TypeError):
             _answer("Неверные данные")
             return
+        from apps.tournaments.retroactive import exclude_draft_retroactive_matches
+
         history_qs = (
-            Match.objects.filter(
-                match_participant_filter(player),
-                status__in=(
-                    Match.MatchStatus.COMPLETED,
-                    Match.MatchStatus.WALKOVER,
-                ),
+            exclude_draft_retroactive_matches(
+                Match.objects.filter(
+                    match_participant_filter(player),
+                    status__in=(
+                        Match.MatchStatus.COMPLETED,
+                        Match.MatchStatus.WALKOVER,
+                    ),
+                )
             )
             .select_related("tournament", "player1", "player2", "team1", "team2")
             .order_by("-pk")

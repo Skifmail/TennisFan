@@ -511,3 +511,72 @@ def team_has_matches_in_tournament(tournament: Tournament, team_id: int) -> bool
         .filter(Q(team1_id=team_id) | Q(team2_id=team_id))
         .exists()
     )
+
+
+def is_draft_retroactive_tournament(tournament: Tournament | None) -> bool:
+    """Проверить, находится ли турнир в черновом ручном вводе (ещё не завершён).
+
+    Пока ретроактивный турнир не переведён в ``COMPLETED``, его матчи не
+    должны светиться на публичных страницах, в профилях игроков и не должны
+    изменять рейтинг/статистику до явного завершения турнира.
+    """
+    return bool(
+        tournament is not None
+        and tournament.is_retroactive
+        and tournament.status != TournamentStatus.COMPLETED
+    )
+
+
+def exclude_draft_retroactive_matches(qs):
+    """Исключить из QuerySet матчи незавершённых ретроактивных турниров."""
+    return qs.exclude(
+        Q(tournament__is_retroactive=True)
+        & ~Q(tournament__status=TournamentStatus.COMPLETED)
+    )
+
+
+def finalize_retroactive_matches_stats(tournament: Tournament) -> int:
+    """Начислить статистику и FAN-рейтинг по отложенным матчам ретро-турнира.
+
+    Вызывается при переходе ретроактивного турнира в статус ``COMPLETED``.
+    Проходит по всем завершённым матчам с ``rating_status=PENDING`` в порядке
+    этапов и раундов и запускает стандартный пересчёт статистики и рейтинга.
+
+    Args:
+        tournament: Завершённый ретроактивный турнир.
+
+    Returns:
+        int: Количество обработанных матчей.
+    """
+    if not tournament.is_retroactive or tournament.status != TournamentStatus.COMPLETED:
+        return 0
+
+    pending_matches = list(
+        Match.objects.filter(
+            tournament=tournament,
+            status__in=(Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER),
+            rating_status=Match.RatingCalcStatus.PENDING,
+        )
+        .select_related("manual_stage")
+        .order_by("manual_stage__order", "round_index", "round_order", "pk")
+    )
+    processed = 0
+    for match in pending_matches:
+        match.tournament = tournament
+        match._retroactive_finalization = True
+        match.save()
+        processed += 1
+
+    if processed:
+        try:
+            from django.core.cache import cache
+
+            cache.delete("home_hero_stats:v4")
+        except Exception:
+            pass
+        logger.info(
+            "Finalized %d deferred retroactive matches for tournament %s",
+            processed,
+            tournament.slug,
+        )
+    return processed

@@ -360,14 +360,18 @@ def _get_profile_progress_data(
     events: list[tuple[Any, ...]] = []
 
     # Completed matches (singles: player1/player2; doubles: team1/team2)
+    from apps.tournaments.retroactive import exclude_draft_retroactive_matches
+
     match_qs = (
-        Match.objects.filter(
-            Q(player1=player)
-            | Q(player2=player)
-            | Q(team1__player1=player)
-            | Q(team1__player2=player)
-            | Q(team2__player1=player)
-            | Q(team2__player2=player)
+        exclude_draft_retroactive_matches(
+            Match.objects.filter(
+                Q(player1=player)
+                | Q(player2=player)
+                | Q(team1__player1=player)
+                | Q(team1__player2=player)
+                | Q(team2__player1=player)
+                | Q(team2__player2=player)
+            )
         )
         .filter(status__in=[Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER])
         .distinct()
@@ -859,9 +863,12 @@ def _viewer_can_see_player_contacts(viewer: Any, player: Player) -> bool:
         | Q(team2__player1=player)
         | Q(team2__player2=player)
     )
+    from apps.tournaments.retroactive import exclude_draft_retroactive_matches
+
     return bool(
-        Match.objects.filter(viewer_side)
-        .filter(player_side)
+        exclude_draft_retroactive_matches(
+            Match.objects.filter(viewer_side).filter(player_side)
+        )
         .exclude(status=Match.MatchStatus.CANCELLED)
         .exists()
     )
@@ -895,14 +902,18 @@ def profile(request, pk):
     profile_sport = sport_code(profile_sport)
     player._profile_sport = profile_sport
 
+    from apps.tournaments.retroactive import exclude_draft_retroactive_matches
+
     all_matches_qs = order_player_matches_for_display(
-        Match.objects.filter(
-            Q(player1=player)
-            | Q(player2=player)
-            | Q(team1__player1=player)
-            | Q(team1__player2=player)
-            | Q(team2__player1=player)
-            | Q(team2__player2=player)
+        exclude_draft_retroactive_matches(
+            Match.objects.filter(
+                Q(player1=player)
+                | Q(player2=player)
+                | Q(team1__player1=player)
+                | Q(team1__player2=player)
+                | Q(team2__player1=player)
+                | Q(team2__player2=player)
+            )
         )
         .select_related(
             "tournament",

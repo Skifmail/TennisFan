@@ -2270,8 +2270,8 @@ def home(request):
     # Получаем топ игроков по рейтинговому баллу (победы → матчи → стаж)
     def _build_top_players() -> list[Player]:
         from apps.tournaments.season_utils import annotate_season_pts
-        from apps.tournaments.utils import get_players_trophies_map
         from apps.users.ranking import order_by_ranking
+        from apps.users.ranking_cards import prepare_ranking_cards
 
         rating_visibility_filter = Q(is_verified=True) | ~Q(avatar="")
         if home_sport != Sport.PADEL:
@@ -2329,13 +2329,11 @@ def home(request):
                 )[:10]
             )
 
-        trophies_map = get_players_trophies_map(p.pk for p in players)
-        for p in players:
-            p.trophies = trophies_map.get(p.pk, [])
+        prepare_ranking_cards(players, home_sport)
         return players
 
     top_players = _home_public_cache(
-        f"home_top_players:v1:{home_sport}",
+        f"home_top_players:v2:{home_sport}",
         _build_top_players,
         timeout=60,
     )
@@ -2559,10 +2557,9 @@ def rating(request):
     page_number = request.GET.get("page")
     players_page = paginator.get_page(page_number)
 
-    from apps.tournaments.utils import get_players_trophies_map
-
-    trophies_map = get_players_trophies_map(p.pk for p in players_page.object_list)
-    padel_profiles = {}
+    # Диаграмма идёт в том же порядке, что и список: по рейтинговому баллу.
+    ranked_players = list(players_page.object_list)
+    players_page.object_list = ranked_players
     if rating_sport == Sport.PADEL:
         from apps.users.models import PlayerSportProfile
         from apps.users.sport_rating import apply_profile_to_player
@@ -2571,14 +2568,22 @@ def rating(request):
             profile.player_id: profile
             for profile in PlayerSportProfile.objects.filter(
                 sport=Sport.PADEL,
-                player_id__in=[p.pk for p in players_page.object_list],
+                player_id__in=[player.pk for player in ranked_players],
             )
         }
-    for p in players_page.object_list:
-        p.trophies = trophies_map.get(p.pk, [])
-        profile = padel_profiles.get(p.pk)
-        if profile is not None:
-            apply_profile_to_player(p, profile)
+        for player in ranked_players:
+            profile = padel_profiles.get(player.pk)
+            if profile is not None:
+                apply_profile_to_player(player, profile)
+
+    from apps.users.ranking_cards import prepare_ranking_cards
+
+    prepare_ranking_cards(
+        ranked_players,
+        rating_sport,
+        start_position=players_page.start_index(),
+        has_podium=not search,
+    )
 
     city_options = (
         Player.objects.exclude(city__exact="")
@@ -2587,14 +2592,12 @@ def rating(request):
         .order_by("city")
     )
 
-    # Диаграмма идёт в том же порядке, что и список: по рейтинговому баллу.
-    ranked_players = list(players_page.object_list)
     max_fan_points = max(
         (float(player.total_points or 0) for player in ranked_players),
         default=0.0,
     )
     rating_data: list[dict[str, object]] = []
-    for rank, player in enumerate(ranked_players, start=1):
+    for player in ranked_players:
         points = float(player.total_points or 0)
         share = round((points / max_fan_points) * 100, 1) if max_fan_points > 0 else 0.0
         rating_data.append(
@@ -2602,7 +2605,7 @@ def rating(request):
                 "pk": player.pk,
                 "name": str(player),
                 "points": points,
-                "rank": rank,
+                "rank": player.position,
                 "skill_level": player.get_skill_level_display(),
                 "avatar_url": player.avatar.url if player.avatar else "",
                 "profile_url": reverse("profile", kwargs={"pk": player.pk}),

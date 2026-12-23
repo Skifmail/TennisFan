@@ -74,16 +74,6 @@
     font-weight: 600;
 }
 
-.stat-value--rating {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-}
-
-.stat-value--rating .rating-badge__arrow {
-    font-size: 0.85em;
-}
-
 /* Match FAN delta (результат за матч) */
 .match-fan-delta {
     display: inline-flex;

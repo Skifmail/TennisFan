@@ -28,6 +28,9 @@ from config.validators import CompressImageFieldsMixin, validate_image_max_2mb
 
 if TYPE_CHECKING:
     from apps.subscriptions.models import UserSubscription
+    from apps.tournaments.recent_form import MatchOutcome
+    from apps.tournaments.season_titles import SeasonTitle
+    from apps.tournaments.utils import PlayerTrophy
 
 
 class UserManager(BaseUserManager):
@@ -159,6 +162,13 @@ class Player(CompressImageFieldsMixin, models.Model):
     if TYPE_CHECKING:
         id: int
         user_id: int
+        # Заполняются prepare_ranking_cards() для карточек рейтинга.
+        _profile_sport: str
+        position: int
+        podium_place: int | None
+        trophies: list[PlayerTrophy]
+        recent_form: list[MatchOutcome]
+        season_titles: list[SeasonTitle]
 
     user = models.OneToOneField(
         User,

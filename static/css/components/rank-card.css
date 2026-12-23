@@ -1,0 +1,579 @@
+/*
+ * rank-card.css
+ *
+ * Описание: Карточка игрока в рейтинге (топ на главной и страница «Рейтинг»).
+ * Компоненты: .rank-list, .rank-card, .rank-card__stats, .rank-card__flag
+ * Используется на: главная, /rating/
+ */
+
+.rank-list {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.rank-card {
+    --rank-text: #f4e8cf;
+    --rank-muted: rgb(192 192 192 / 72%);
+    --rank-gold: #dcb977;
+    --rank-up: rgb(14 203 129);
+    --rank-down: rgb(255 107 126);
+    --rank-line: rgb(166 130 74 / 26%);
+    --rank-medal: var(--rank-gold);
+
+    position: relative;
+    display: grid;
+    grid-template-areas:
+        "since since since since stats"
+        "position avatar identity trophies stats";
+    grid-template-columns: 2.75rem auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 0.55rem 1rem;
+    padding: 0.7rem 1.5rem 1rem;
+    border: 1px solid var(--rank-line);
+    border-radius: var(--radius-xl);
+    background: linear-gradient(180deg, rgb(255 255 255 / 4%), transparent 65%), var(--color-bg-card);
+    color: var(--rank-text);
+    text-decoration: none;
+    transition:
+        transform 180ms ease-out,
+        border-color 180ms ease-out,
+        box-shadow 180ms ease-out;
+}
+
+.rank-card:hover {
+    /* Подсказки флага и кубков должны перекрывать соседние карточки */
+    z-index: 2;
+    border-color: rgb(216 189 130 / 62%);
+    color: var(--rank-text);
+    box-shadow: 0 10px 28px rgb(0 0 0 / 34%);
+    transform: translateY(-2px);
+}
+
+.rank-card:focus-visible {
+    z-index: 2;
+    outline: 2px solid var(--rank-gold);
+    outline-offset: 3px;
+}
+
+/* Пьедестал: цвет медали в номере, кольце аватара и мягком свете слева */
+.rank-card--place-1 {
+    --rank-medal: #ecc66f;
+    --rank-glow: rgb(236 198 111 / 17%);
+}
+
+.rank-card--place-2 {
+    --rank-medal: #cfd8dc;
+    --rank-glow: rgb(207 216 220 / 13%);
+}
+
+.rank-card--place-3 {
+    --rank-medal: #d99463;
+    --rank-glow: rgb(217 148 99 / 15%);
+}
+
+.rank-card:is(.rank-card--place-1, .rank-card--place-2, .rank-card--place-3) {
+    border-color: color-mix(in srgb, var(--rank-medal) 48%, transparent);
+    background:
+        radial-gradient(ellipse 30rem 14rem at 5rem 60%, var(--rank-glow), transparent 72%),
+        linear-gradient(180deg, rgb(255 255 255 / 4%), transparent 65%),
+        var(--color-bg-card);
+}
+
+/* Текст только для скринридеров */
+.rank-card__sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.rank-card__top {
+    grid-area: since;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.75rem;
+    min-width: 0;
+}
+
+/* Титул чемпиона сезона: единственная залитая плашка карточки, чтобы не спорить с тарифом */
+.rank-card__champion {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.15rem 0.6rem 0.15rem 0.5rem;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #f7d987, #dba63f);
+    color: #1c1503;
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+
+/* Не убирать: без стиля нажатия мобильный Chrome отдаёт касание соседнему флагу с :hover,
+   и вместо подсказки открывается профиль */
+.rank-card__champion:active {
+    box-shadow: 0 0 0 3px rgb(247 217 135 / 30%);
+}
+
+.rank-card__champion-icon {
+    flex: none;
+    width: 0.8rem;
+    height: 0.8rem;
+}
+
+.rank-card__since {
+    color: var(--rank-muted);
+    font-size: var(--font-size-xs);
+    line-height: 1.3;
+}
+
+.rank-card__position {
+    grid-area: position;
+    color: var(--rank-muted);
+    font-family: var(--font-heading);
+    font-size: 1.35rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.rank-card:is(.rank-card--place-1, .rank-card--place-2, .rank-card--place-3) .rank-card__position {
+    color: var(--rank-medal);
+    font-size: 1.9rem;
+    font-weight: 700;
+}
+
+.rank-card .player-avatar {
+    grid-area: avatar;
+    width: 60px;
+    height: 60px;
+    border: 0;
+    border-radius: 50%;
+    object-fit: cover;
+    box-shadow: 0 0 0 1px var(--rank-line);
+}
+
+.rank-card:is(.rank-card--place-1, .rank-card--place-2, .rank-card--place-3) .player-avatar {
+    box-shadow:
+        0 0 0 3px var(--color-bg-card),
+        0 0 0 5px var(--rank-medal);
+}
+
+.rank-card__identity {
+    grid-area: identity;
+    display: grid;
+    gap: 0.4rem;
+    min-width: 0;
+}
+
+.rank-card__name-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem 0.55rem;
+}
+
+/* Флаг не отрывается от имени, даже если имя занимает несколько строк */
+.rank-card__who {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    min-width: 0;
+}
+
+.rank-card__name {
+    min-width: 0;
+    font-size: var(--font-size-lg);
+    font-weight: 600;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+/* Флаг страны с подсказкой при наведении */
+.rank-card__flag {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    margin-top: 0.3rem;
+    border-radius: 2px;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 16%);
+}
+
+/* Невидимое поле вокруг маленького флага, чтобы в него было легко попасть */
+.rank-card__flag::before {
+    position: absolute;
+    inset: -8px;
+    content: "";
+}
+
+.rank-card__flag::after {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: -8px;
+    z-index: 20;
+    width: max-content;
+    max-width: min(240px, calc(100vw - 4rem));
+    padding: 6px 10px;
+    border: 1px solid rgb(166 130 74 / 45%);
+    border-radius: 8px;
+    background: #03110d;
+    color: var(--rank-text);
+    font-size: 0.78rem;
+    line-height: 1.35;
+    content: attr(data-tooltip);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(4px);
+    transition:
+        opacity 150ms ease-out,
+        transform 150ms ease-out;
+}
+
+.rank-card__flag:hover::after {
+    opacity: 1;
+    transform: none;
+}
+
+.rank-card__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem 0.6rem;
+    font-size: 0.8125rem;
+    line-height: 1.3;
+}
+
+.rank-card__level {
+    padding: 0.15rem 0.55rem;
+    border-radius: 6px;
+    background: rgb(216 189 130 / 13%);
+    color: var(--rank-gold);
+    font-weight: 600;
+}
+
+.rank-card__city {
+    color: var(--rank-muted);
+}
+
+.rank-card .player-card__trophies {
+    grid-area: trophies;
+    justify-content: flex-end;
+    max-width: 11rem;
+}
+
+.rank-card .profile-trophy--sm .profile-trophy__img {
+    height: 52px;
+}
+
+/* Показатели: фиксированные колонки, чтобы цифры стояли ровно от карточки к карточке */
+.rank-card__stats {
+    grid-area: stats;
+    display: grid;
+    grid-template-columns: 3.5rem 4.75rem 3.5rem 9.5rem 7.5rem 3.25rem;
+    align-items: start;
+    gap: 1.25rem;
+    margin: 0 0 0 1rem;
+}
+
+.rank-card__stat {
+    min-width: 0;
+}
+
+.rank-card__stats dd {
+    margin: 0;
+}
+
+.rank-card__label {
+    margin-bottom: 0.3rem;
+    color: var(--rank-muted);
+    font-size: var(--font-size-xs);
+    font-weight: 400;
+    line-height: 1.3;
+}
+
+.rank-card__value {
+    font-size: var(--font-size-xl);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+}
+
+.rank-card__stat--score .rank-card__value {
+    color: var(--rank-gold);
+}
+
+/* Подсказки [data-rank-hint]: мышью — при наведении, касанием — через rank_card_hint.js */
+.rank-card__stat--score {
+    position: relative;
+}
+
+.rank-card__hint-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 0.95rem;
+    height: 0.95rem;
+    margin-left: 0.1rem;
+    border-radius: 50%;
+    background: rgb(216 189 130 / 20%);
+    color: var(--rank-gold);
+    font-size: 0.66rem;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.rank-card__hint {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 0;
+    z-index: 20;
+    display: grid;
+    gap: 0.45rem;
+    width: 17rem;
+    max-width: calc(100vw - 3rem);
+    padding: 0.65rem 0.8rem;
+    border: 1px solid rgb(166 130 74 / 45%);
+    border-radius: 10px;
+    background: #03110d;
+    box-shadow: 0 8px 22px rgb(0 0 0 / 40%);
+    color: var(--rank-text);
+    font-size: 0.8125rem;
+    font-weight: 400;
+    line-height: 1.45;
+    white-space: normal;
+    text-wrap: pretty;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(4px);
+    transition:
+        opacity 150ms ease-out,
+        transform 150ms ease-out,
+        visibility 150ms;
+}
+
+.rank-card__hint-sum {
+    display: grid;
+    color: var(--rank-gold);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.is-hint-open .rank-card__hint {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+}
+
+.rank-card:has(.is-hint-open) {
+    z-index: 3;
+}
+
+@media (hover: hover) {
+    [data-rank-hint]:hover .rank-card__hint {
+        opacity: 1;
+        visibility: visible;
+        transform: none;
+    }
+}
+
+.rank-card__delta {
+    margin-top: 0.2rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+}
+
+.rank-card__delta--up {
+    color: var(--rank-up);
+}
+
+.rank-card__delta--down {
+    color: var(--rank-down);
+}
+
+.rank-card__record {
+    display: flex;
+    align-items: baseline;
+    gap: 0.3rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.rank-card__total,
+.rank-card__empty {
+    color: var(--rank-muted);
+    font-size: 0.8125rem;
+}
+
+.rank-card__rate {
+    margin-left: auto;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+.rank-card__stats .rank-card__bar {
+    height: 5px;
+    margin-top: 0.4rem;
+    border-radius: 3px;
+    background:
+        linear-gradient(90deg, #a6824a, #dcb977) 0 / var(--win-rate, 0%) 100% no-repeat,
+        rgb(255 255 255 / 11%);
+}
+
+.rank-card__form {
+    display: flex;
+    gap: 0.25rem;
+}
+
+.rank-card__outcome {
+    display: grid;
+    place-items: center;
+    width: 1.3rem;
+    height: 1.3rem;
+    border-radius: 5px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.rank-card__outcome--win {
+    background: rgb(14 203 129 / 18%);
+    color: #4fe0a8;
+}
+
+.rank-card__outcome--loss {
+    background: rgb(230 67 90 / 18%);
+    color: #ff8fa0;
+}
+
+.rank-card__outcome--draw {
+    background: rgb(255 255 255 / 11%);
+    color: silver;
+}
+
+/* Показатели уходят второй строкой, когда рядом с именем им тесно */
+@media (width < 1240px) {
+    .rank-card {
+        grid-template-areas:
+            "since since since since"
+            "position avatar identity trophies"
+            "stats stats stats stats";
+        grid-template-columns: 2.75rem auto minmax(0, 1fr) auto;
+    }
+
+    .rank-card__stats {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.8fr) minmax(7.5rem, 1.5fr) minmax(0, 0.8fr);
+        margin: 0.6rem 0 0;
+        padding-top: 0.75rem;
+        border-top: 1px solid var(--rank-line);
+    }
+}
+
+/* Кубки здесь у правого края карточки: подсказка раскрывается влево, внутрь экрана */
+@media (768px < width < 1240px) {
+    .rank-card .player-card__trophies .profile-trophy.profile-trophy--sm::after {
+        right: 0;
+        left: auto;
+        transform: translateY(4px);
+    }
+
+    .rank-card .player-card__trophies .profile-trophy.profile-trophy--sm:hover::after {
+        transform: none;
+    }
+}
+
+@media (width <= 768px) {
+    .rank-list {
+        gap: 0.6rem;
+    }
+
+    .rank-card {
+        grid-template-columns: auto auto minmax(0, 1fr) auto;
+        gap: 0.35rem 0.65rem;
+        padding: 0.65rem 0.85rem 0.8rem;
+        border-radius: 14px;
+    }
+
+    .rank-card__position {
+        min-width: 1.4rem;
+        font-size: 1rem;
+    }
+
+    .rank-card:is(.rank-card--place-1, .rank-card--place-2, .rank-card--place-3) .rank-card__position {
+        font-size: 1.35rem;
+    }
+
+    .rank-card .player-avatar {
+        width: 44px;
+        height: 44px;
+    }
+
+    .rank-card:is(.rank-card--place-1, .rank-card--place-2, .rank-card--place-3) .player-avatar {
+        box-shadow:
+            0 0 0 2px var(--color-bg-card),
+            0 0 0 3px var(--rank-medal);
+    }
+
+    .rank-card__identity {
+        gap: 0.25rem;
+    }
+
+    .rank-card__name {
+        font-size: var(--font-size-base);
+    }
+
+    .rank-card__flag {
+        margin-top: 0.2rem;
+    }
+
+    .rank-card .player-card__trophies {
+        flex: none;
+        max-width: 4.25rem;
+        margin: 0;
+    }
+
+    .rank-card .profile-trophy--sm .profile-trophy__img {
+        height: 29px;
+    }
+
+    /* Победы стоят под баллом: обе величины объясняют место в рейтинге */
+    .rank-card__stats {
+        grid-template-columns: minmax(0, 1.35fr) minmax(7.25rem, 1.2fr) minmax(0, 0.75fr);
+        gap: 0.65rem 0.9rem;
+        margin-top: 0.4rem;
+        padding-top: 0.6rem;
+    }
+
+    .rank-card__label {
+        margin-bottom: 0.15rem;
+    }
+
+    .rank-card__value {
+        font-size: 1.05rem;
+    }
+}
+
+/* На узком экране дата и титул не помещаются в строку: титул встаёт под датой */
+@media (width <= 560px) {
+    .rank-card__top {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rank-card,
+    .rank-card__hint,
+    .rank-card__flag::after {
+        transition: none;
+    }
+
+    .rank-card:hover {
+        transform: none;
+    }
+}

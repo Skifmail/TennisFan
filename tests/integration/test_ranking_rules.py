@@ -7,9 +7,16 @@ from importlib import import_module
 from django.apps import apps as django_apps
 from django.test import TestCase
 from django.urls import reverse
+from django.utils.html import strip_tags
 
 from apps.content.models import RulesSection
 from apps.content.rules_defaults import get_default_rules_body
+from apps.users.ranking import (
+    MATCH_WEIGHT,
+    WIN_RATE_WEIGHT,
+    WIN_WEIGHT,
+    ranking_score,
+)
 from tests.support.factories import make_player
 
 migration = import_module("apps.content.migrations.0037_ranking_tie_rules")
@@ -42,17 +49,46 @@ class RankingRulesTests(TestCase):
                 self.assertContains(response, text)
         self.assertNotContains(response, "Стаж на платформе")
 
-    def test_rating_page_explains_ties_to_everyone(self) -> None:
-        """Порядок виден и гостю, а ссылка — вошедшим: гостю раздел закрыт."""
-        link = f"{reverse('rules')}#rating-rules"
+    def _help_block(self) -> str:
+        """Вернуть разметку блока «Как рассчитывается рейтинг»."""
+        html = self.client.get(reverse("rating"), secure=True).content.decode()
+        return html[html.index('<details class="rating-help"') :].split("</details>")[0]
 
-        guest = self.client.get(reverse("rating"), secure=True)
-        self.assertContains(guest, "больше кубков за первые места")
-        self.assertContains(guest, "решают процент побед, рейтинг и дата регистрации")
-        self.assertNotContains(guest, link)
+    def test_rating_page_hides_calculation_under_button(self) -> None:
+        """Расчёт свёрнут под кнопкой, порядок при равном балле совпадает с кодом."""
+        block = self._help_block()
+
+        self.assertIn("Как рассчитывается рейтинг", block.split("</summary>")[0])
+        self.assertNotIn(" open", block.split(">")[0])
+        steps = [
+            block.index(f">{step}</strong>")
+            for step in ("Кубки", "Процент побед", "Рейтинг силы", "Дата регистрации")
+        ]
+        self.assertEqual(steps, sorted(steps))
+        for text in ("Чемпион сезона", "поправк", "0 баллов"):
+            with self.subTest(text=text):
+                self.assertIn(text, block)
+
+    def test_rating_page_example_matches_real_score(self) -> None:
+        """Слагаемые и сумма в примере такие же, как в настоящем расчёте."""
+        text = " ".join(strip_tags(self._help_block()).split())
+
+        self.assertIn("8 побед в 11 матчах", text)
+        self.assertIn(f"800 + 11 + 73 = {ranking_score(8, 11)}", text)
+        self.assertIn(f"+{WIN_WEIGHT:.0f} за каждую победу", text)
+        self.assertIn(f"+{MATCH_WEIGHT:.0f} за каждый матч", text)
+        self.assertIn(f"+{WIN_RATE_WEIGHT:.0f} за каждый процент побед", text)
+
+    def test_rating_page_links_to_rules_for_members_only(self) -> None:
+        """Кнопка «Подробнее в правилах» есть у вошедших: гостю раздел закрыт."""
+        link = f'href="{reverse("rules")}#rating-rules"'
+        self.assertNotIn(link, self._help_block())
 
         self.client.force_login(make_player(email_suffix="member").user)
-        self.assertContains(self.client.get(reverse("rating"), secure=True), link)
+
+        block = self._help_block()
+        self.assertIn(link, block)
+        self.assertIn("Подробнее в правилах", block)
 
     def test_only_ranking_part_is_replaced(self) -> None:
         """Правки остальных разделов, сделанные в админке, сохраняются."""

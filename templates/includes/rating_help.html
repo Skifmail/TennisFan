@@ -1,0 +1,74 @@
+{# Блок «Как рассчитывается рейтинг». Числа и порядок — из apps/users/ranking.py, полный текст — в core/rules_rating.html. #}
+<details class="rating-help">
+    <summary class="btn btn-outline rating-help__summary">
+        <svg class="rating-help__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M7.8 7.6a2.3 2.3 0 1 1 3.3 2.1c-.7.3-1.1.8-1.1 1.6"/><path d="M10 14.1h.01"/></svg>
+        <span>Как рассчитывается рейтинг</span>
+        <svg class="rating-help__chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7.5 5 5 5-5"/></svg>
+    </summary>
+
+    <div class="rating-help__panel">
+        <section class="rating-help__section rating-help__section--score">
+            <h2 class="rating-help__title">Из чего складывается балл</h2>
+            <ul class="rating-help__weights">
+                <li class="rating-help__weight rating-help__weight--main">
+                    <strong class="rating-help__value">+100</strong>
+                    <span>за каждую победу</span>
+                </li>
+                <li class="rating-help__weight">
+                    <strong class="rating-help__value">+1</strong>
+                    <span>за каждый матч</span>
+                </li>
+                <li class="rating-help__weight">
+                    <strong class="rating-help__value">+1</strong>
+                    <span>за каждый процент побед</span>
+                </li>
+            </ul>
+            <p class="rating-help__example">
+                Например, 8 побед в 11 матчах:
+                <span class="rating-help__sum">800 + 11 + 73 = <strong>884</strong></span>
+            </p>
+        </section>
+
+        <section class="rating-help__section">
+            <h2 class="rating-help__title">Если баллы равны</h2>
+            <p class="rating-help__lead">Сравниваем по порядку. К следующему пункту переходим, только если в предыдущем ничья.</p>
+            <ol class="rating-help__steps">
+                <li class="rating-help__step">
+                    <strong>Кубки</strong>
+                    <span>Сначала за первые места, затем за вторые и третьи. Одно первое место важнее любого числа вторых.</span>
+                </li>
+                <li class="rating-help__step">
+                    <strong>Процент побед</strong>
+                    <span>Выше тот, у кого он больше.</span>
+                </li>
+                <li class="rating-help__step">
+                    <strong>Рейтинг силы</strong>
+                    <span>Текущее число из графы «Рейтинг» в карточке игрока.</span>
+                </li>
+                <li class="rating-help__step">
+                    <strong>Дата регистрации</strong>
+                    <span>Выше тот, кто раньше пришёл на платформу.</span>
+                </li>
+            </ol>
+        </section>
+
+        <section class="rating-help__section">
+            <h2 class="rating-help__title">Полезно знать</h2>
+            <ul class="rating-help__notes">
+                <li><strong>Новые игроки.</strong> Пока нет матчей, у игрока 0 баллов и место в конце рейтинга. Уровень силы, указанный при регистрации, баллов не прибавляет.</li>
+                <li><strong>Какие кубки считаются.</strong> За завершённые турниры платформы в том же виде спорта. Внутренние турниры клубов не учитываются.</li>
+                <li><strong>Титул «Чемпион сезона»</strong> на место не влияет: он даётся за сумму очков за сезон, а не за победу в турнире.</li>
+                <li><strong>Спорные ситуации.</strong> Организатор может внести поправку к баллу. Она видна всем в подсказке «Балл» в карточке игрока.</li>
+            </ul>
+        </section>
+
+        {% if user.is_authenticated %}
+        <div class="rating-help__footer">
+            <a class="rating-help__link" href="{% url 'rules' %}#rating-rules">
+                Подробнее в правилах
+                <svg class="rating-help__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h12M11 5l5 5-5 5"/></svg>
+            </a>
+        </div>
+        {% endif %}
+    </div>
+</details>

@@ -96,6 +96,19 @@ class GlobalProfileIsolationTestCase(TestCase):
             template_source,
         )
 
+    def test_own_profile_starts_with_card_without_application_links(self) -> None:
+        """Над карточкой профиля нет ссылок на заявки: для них есть меню и каталог."""
+        url = reverse("profile", kwargs={"pk": self.player.pk})
+
+        html = self.client.get(url, secure=True).content.decode()
+
+        above_card = html.split('data-sport-swap="profile"', 1)[1].split(
+            "profile-card--wide", 1
+        )[0]
+        self.assertNotIn("<a ", above_card)
+        self.assertNotIn(reverse("stringer_application"), html)
+        self.assertEqual(html.count(f'href="{reverse("my_applications")}"'), 1)
+
     def test_profile_displays_zero_games_in_match_sets(self) -> None:
         """В карточке матча профиля счёт 0 геймов в сете отображается как 0, а не прочерк."""
         Match.objects.create(

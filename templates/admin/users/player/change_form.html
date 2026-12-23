@@ -306,6 +306,9 @@
                     {% include "admin/users/player/_field.html" with field=f.matches_played %}
                     {% include "admin/users/player/_field.html" with field=f.matches_won %}
                 </div>
+                <div class="upa-fields-grid upa-fields-grid--2">
+                    {% include "admin/users/player/_field.html" with field=f.ranking_score span="full" %}
+                </div>
                 <div class="upa-toggles-grid upa-toggles-grid--single">
                     {% include "admin/users/player/_toggle.html" with field=f.tennis_entry_level_set help_override="Когда включено, платформа больше не просит игрока пройти стартовый опрос уровня." %}
                 </div>

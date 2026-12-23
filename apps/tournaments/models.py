@@ -2801,6 +2801,10 @@ class TournamentPlayerResult(models.Model):
     fan_points = models.PositiveIntegerField("Начислено сезонных очков", default=0)
     is_consolation = models.BooleanField("Вылет в подвале", default=False)
 
+    if TYPE_CHECKING:
+        # Аннотация trophy_results(): место, за которое положен кубок.
+        trophy_place: int
+
     class Meta:
         verbose_name = "Результат в турнире"
         verbose_name_plural = "Результаты в турнирах"

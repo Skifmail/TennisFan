@@ -33,8 +33,9 @@
         <div class="rank-card__stat rank-card__stat--score" data-rank-hint>
             <dt class="rank-card__label">Балл <span class="rank-card__hint-icon" aria-hidden="true">?</span>
                 <span class="rank-card__hint">
-                    <span>Чем больше баллов, тем выше место в рейтинге. Победа даёт 100 баллов, каждый сыгранный матч — 1, каждый процент побед — 1.</span>
-                    <span class="rank-card__hint-sum">{{ player.rank_wins }} × 100 + {{ player.rank_matches }} + {{ player.rank_win_rate|floatformat:0 }} = {{ player.rank_score|floatformat:0 }}</span>
+                    <span>Чем больше баллов, тем выше место в рейтинге. Победа даёт 100 баллов, каждый сыгранный матч — 1, каждый процент побед — 1. При равном балле решают кубки.</span>
+                    <span class="rank-card__hint-sum">{{ player.rank_wins }} × 100 + {{ player.rank_matches }} + {{ player.rank_win_rate|floatformat:0 }}{% if player.rank_adjustment > 0 %} + {{ player.rank_adjustment }}{% elif player.rank_adjustment < 0 %} − {{ player.rank_adjustment|cut:"-" }}{% endif %} = {{ player.rank_score|floatformat:0 }}</span>
+                    {% if player.rank_adjustment %}<span>{% if player.rank_adjustment > 0 %}+ {{ player.rank_adjustment }}{% else %}− {{ player.rank_adjustment|cut:"-" }}{% endif %} — поправка организатора.</span>{% endif %}
                 </span>
             </dt>
             <dd class="rank-card__value">{{ player.rank_score|floatformat:0 }}</dd>

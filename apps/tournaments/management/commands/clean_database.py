@@ -206,12 +206,14 @@ class Command(BaseCommand):
                     # Обновляем игрока
                     player.matches_played = 0
                     player.matches_won = 0
+                    player.ranking_adjustment = 0
                     player.total_points = float(new_points)
                     player.hidden_rating = float(new_points)
                     player.save(
                         update_fields=[
                             "matches_played",
                             "matches_won",
+                            "ranking_adjustment",
                             "total_points",
                             "hidden_rating",
                         ]

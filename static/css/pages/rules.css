@@ -149,7 +149,8 @@
     margin-top: var(--spacing-sm);
 }
 
-.rules-doc__body ul {
+.rules-doc__body ul,
+.rules-doc__body ol {
     margin-bottom: var(--spacing-md);
     padding-left: var(--spacing-xl);
 }
@@ -157,6 +158,10 @@
 .rules-doc__body li {
     margin-bottom: var(--spacing-xs);
     list-style: disc;
+}
+
+.rules-doc__body ol > li {
+    list-style: decimal;
 }
 
 .rules-doc__body code {

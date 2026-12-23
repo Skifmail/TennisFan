@@ -27,6 +27,7 @@ from django.db.models import (
     IntegerField,
     Q,
     QuerySet,
+    Value,
     When,
 )
 from django.db.models.expressions import OrderBy
@@ -34,7 +35,13 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.text import slugify
 
-from .models import Match, Tournament, TournamentDuration, TournamentStatus
+from .models import (
+    Match,
+    Tournament,
+    TournamentDuration,
+    TournamentPlayerResult,
+    TournamentStatus,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -627,6 +634,47 @@ class PlayerTrophy:
         return f"images/trophy-place-{self.place}.png"
 
 
+def trophy_results(
+    club: Club | None = None, sport: str | None = None
+) -> QuerySet[TournamentPlayerResult]:
+    """Результаты, за которые положен кубок, с вычисленным местом.
+
+    Место берётся из ``TournamentPlayerResult.place`` (олимпийская система,
+    круговой формат, ТВД). Для одноэтапной сетки, где место не записывается,
+    победитель основной сетки считается 1-м местом, финалист — 2-м.
+
+    Args:
+        club (Club | None): Клуб для фильтрации турниров. ``None`` — только
+            платформенные турниры (без клуба).
+        sport (str | None): Вид спорта турнира. ``None`` — любой.
+
+    Returns:
+        QuerySet[TournamentPlayerResult]: С аннотацией ``trophy_place`` (1–3).
+    """
+    rounds = TournamentPlayerResult.RoundEliminated
+    results = TournamentPlayerResult.objects.filter(
+        tournament__status=TournamentStatus.COMPLETED,
+        tournament__club=club,
+    ).filter(
+        Q(place__in=(1, 2, 3))
+        | Q(
+            place__isnull=True,
+            is_consolation=False,
+            round_eliminated__in=(rounds.WINNER, rounds.FINAL),
+        )
+    )
+    if sport:
+        results = results.filter(tournament__sport=sport)
+    return results.annotate(
+        trophy_place=Case(
+            When(place__isnull=False, then=F("place")),
+            When(round_eliminated=rounds.WINNER, then=Value(1)),
+            default=Value(2),
+            output_field=IntegerField(),
+        )
+    )
+
+
 def get_players_trophies_map(
     player_ids: Iterable[int],
     club: Club | None = None,
@@ -634,59 +682,28 @@ def get_players_trophies_map(
 ) -> dict[int, list[PlayerTrophy]]:
     """Собирает кубки за призовые места (1–3) для набора игроков одним запросом.
 
-    Место берётся из ``TournamentPlayerResult.place`` (олимпийская система,
-    круговой формат, ТВД). Для одноэтапной сетки, где место не записывается,
-    победитель основной сетки считается 1-м местом, финалист — 2-м.
-
     Args:
         player_ids (Iterable[int]): Идентификаторы игроков.
         club (Club | None): Клуб для фильтрации турниров. ``None`` — только
             платформенные турниры (без клуба).
+        sport (str | None): Вид спорта турнира. ``None`` — любой.
 
     Returns:
         dict[int, list[PlayerTrophy]]: Кубки по id игрока; каждый список
         отсортирован по месту (1-е выше), внутри места — от новых турниров
         к старым.
     """
-    from .models import TournamentPlayerResult
-
     results = (
-        TournamentPlayerResult.objects.filter(
-            player_id__in=list(player_ids),
-            tournament__status=TournamentStatus.COMPLETED,
-        )
-        .filter(
-            Q(place__in=(1, 2, 3))
-            | Q(
-                place__isnull=True,
-                is_consolation=False,
-                round_eliminated__in=(
-                    TournamentPlayerResult.RoundEliminated.WINNER,
-                    TournamentPlayerResult.RoundEliminated.FINAL,
-                ),
-            )
-        )
+        trophy_results(club=club, sport=sport)
+        .filter(player_id__in=list(player_ids))
         .select_related("tournament")
     )
-    if club is None:
-        results = results.filter(tournament__club__isnull=True)
-    else:
-        results = results.filter(tournament__club=club)
-    if sport:
-        results = results.filter(tournament__sport=sport)
 
     trophies_map: dict[int, list[PlayerTrophy]] = {}
     for result in results:
-        place = result.place
-        if place is None:
-            # Одноэтапная сетка: место не записано, определяем по раунду вылета.
-            is_winner = (
-                result.round_eliminated == TournamentPlayerResult.RoundEliminated.WINNER
-            )
-            place = 1 if is_winner else 2
         trophies_map.setdefault(result.player_id, []).append(
             PlayerTrophy(
-                place=place,
+                place=result.trophy_place,
                 tournament_name=result.tournament.name,
                 tournament_slug=result.tournament.slug,
                 date=result.tournament.end_date or result.tournament.start_date,

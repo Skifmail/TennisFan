@@ -6,7 +6,7 @@
 {% block content %}
 <div class="page-header">
     <h1 class="page-title">Рейтинг игроков</h1>
-    <p class="page-subtitle">Рейтинг по победам, сыгранным матчам и стажу на платформе</p>
+    <p class="page-subtitle">Рейтинг по победам, сыгранным матчам и кубкам</p>
 </div>
 
 <div class="container">
@@ -35,7 +35,7 @@
 
     <div class="rating-toggle">
         <p class="rating-toggle__formula">
-            Балл = 100 × победы + 1 × матчи + 1 × % побед. При равенстве балла выше тот, кто раньше зарегистрировался на платформе.
+            Балл = 100 × победы + 1 × матчи + 1 × % побед. При равном балле выше тот, у кого больше кубков за первые места, затем за вторые и третьи. Если кубки равны, решают процент побед, рейтинг и дата регистрации.{% if user.is_authenticated %} <a href="{% url 'rules' %}#rating-rules">Подробнее в правилах</a>{% endif %}
         </p>
         <button type="button" class="btn btn-outline" id="rating-toggle-btn">Показать в виде диаграммы</button>
     </div>

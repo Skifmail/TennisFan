@@ -233,6 +233,14 @@ class Player(CompressImageFieldsMixin, models.Model):
     )
     matches_played = models.PositiveIntegerField("Сыграно матчей", default=0)
     matches_won = models.PositiveIntegerField("Побед", default=0)
+    ranking_adjustment = models.IntegerField(
+        "Поправка к баллу рейтинга",
+        default=0,
+        help_text=(
+            "Баллы тенниса, добавленные организатором вручную. "
+            "Может быть меньше нуля. Для падела — в профиле вида спорта."
+        ),
+    )
 
     tennis_entry_level_set: "models.BooleanField[bool, bool]" = models.BooleanField(
         "Стартовый уровень тенниса задан", default=True
@@ -667,6 +675,11 @@ class PlayerSportProfile(models.Model):
     )
     matches_played = models.PositiveIntegerField("Сыграно матчей", default=0)
     matches_won = models.PositiveIntegerField("Побед", default=0)
+    ranking_adjustment = models.IntegerField(
+        "Поправка к баллу рейтинга",
+        default=0,
+        help_text="Баллы, добавленные организатором вручную. Может быть меньше нуля.",
+    )
     entry_level_set = models.BooleanField(
         "Стартовый уровень задан",
         default=False,

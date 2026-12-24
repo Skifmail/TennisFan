@@ -499,7 +499,7 @@ def reopen_manual_stages_tournament(tournament: Tournament) -> None:
 
     if tournament.is_retroactive:
         calculated_matches = list(
-            Match.objects.select_for_update()
+            Match.objects.select_for_update(of=("self",))
             .filter(
                 tournament=tournament,
                 rating_status=Match.RatingCalcStatus.CALCULATED,

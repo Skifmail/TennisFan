@@ -27,7 +27,7 @@
                 </form>
             </details>
             {% if item.can_delete_stage %}
-            <form method="post" data-confirm-title="Удалить этап?" data-confirm-text="Удалить этап «{{ item.stage.name }}» и все его несыгранные матчи?" data-confirm-ok="Удалить этап" data-confirm-tone="danger">
+            <form method="post" data-confirm-title="Удалить этап?" data-confirm-text="{% if tournament.is_retroactive %}Удалить этап «{{ item.stage.name }}» и все его матчи?{% else %}Удалить этап «{{ item.stage.name }}» и все его несыгранные матчи?{% endif %}" data-confirm-ok="Удалить этап" data-confirm-tone="danger">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="delete_stage">
                 <input type="hidden" name="stage_id" value="{{ item.stage.pk }}">
@@ -81,8 +81,8 @@
     <article class="bracket-match stage-match-card" id="stage-match-{{ match.pk }}">
         <div class="stage-match-card__head">
             <p class="stage-match-card__meta text-secondary mb-0">{{ match.round_name }} · <a href="{% url 'match_detail' pk=match.pk %}">Открыть матч</a></p>
-            {% if can_manage_stages and not stages_closed and match.status != 'completed' and match.status != 'walkover' and not match.next_match_id %}
-            <form method="post" data-confirm-title="Удалить матч?" data-confirm-text="Удалить этот несыгранный матч?" data-confirm-ok="Удалить" data-confirm-tone="danger">
+            {% if can_manage_stages and match.can_delete_match %}
+            <form method="post" data-confirm-title="Удалить матч?" data-confirm-text="{% if match.status == 'completed' or match.status == 'walkover' %}Удалить этот матч вместе с его результатом?{% else %}Удалить этот несыгранный матч?{% endif %}" data-confirm-ok="Удалить" data-confirm-tone="danger">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="delete_stage_match">
                 <input type="hidden" name="match_id" value="{{ match.pk }}">
@@ -97,12 +97,10 @@
             {% if match.player1_set2 is not None %} {{ match.player1_set2 }}:{{ match.player2_set2 }}{% endif %}
             {% if match.player1_set3 is not None %} {{ match.player1_set3 }}:{{ match.player2_set3 }}{% endif %}</p>
             {% if not match.player2_id %}<p class="stage-match-card__result mb-0">Проход без игры.</p>{% endif %}
-            {% if can_manage_stages and not stages_closed %}
-                {% if not knockouts_created and item.stage.kind == 'qualifier' or tournament.is_retroactive and not match.next_match_id %}
+            {% if can_manage_stages and match.can_edit_result %}
                 <details class="stage-match-card__edit"><summary>Исправить счёт</summary>
                     {% include 'includes/manage_group_match_result.html' with match=match tournament=tournament %}
                 </details>
-                {% endif %}
             {% endif %}
         {% elif can_manage_stages and not stages_closed and match.player1_id and match.player2_id %}
             {% include 'includes/manage_group_match_result.html' with match=match tournament=tournament %}

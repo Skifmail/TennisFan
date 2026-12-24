@@ -922,6 +922,338 @@ class RetroactiveTournamentWorkflowTests(TestCase):
         self.assertEqual(stage.tour_name, "Групповой этап")
         self.assertTrue(match.round_name.startswith("Женский разряд · "))
 
+    @patch(
+        "apps.tournaments.completion_notify._deliver_completion_notifications",
+        return_value=4,
+    )
+    def test_reopen_completed_retroactive_knockout_edit_and_republish(
+        self,
+        mock_deliver,
+    ) -> None:
+        """После завершения ретро-турнир можно переоткрыть, изменить исход полуфинала/финала,
+        удалить сыгранный матч/этап и перепубликовать итоги без задвоения очков и статистики.
+        """
+        from apps.tournaments.models import SeasonPoints
+        from apps.tournaments.utils import get_player_trophies
+
+        t = make_tournament(
+            slug="retro-reopen-knockout",
+            format=TournamentFormat.WEEKEND_DAY,
+            status=TournamentStatus.UPCOMING,
+            start_date=date.today() - timedelta(days=3),
+            registration_deadline=timezone.now() - timedelta(days=4),
+        )
+        players = self.players[:4]
+        t.participants.set(players)
+        initial_ratings = {p.pk: float(p.total_points) for p in players}
+
+        self.client.post(reverse("tournament_manage_enable_retroactive", args=[t.slug]))
+        stages_url = reverse("tournament_manage_stages", args=[t.slug])
+        manage_url = reverse("tournament_manage", args=[t.slug])
+
+        # Создаём олимпийскую сетку на 4 участников: ПФ1 (p0 vs p1), ПФ2 (p2 vs p3), Финал.
+        add_stage(
+            t,
+            "Плей-офф",
+            ManualTournamentStage.Kind.KNOCKOUT,
+            [f"p:{p.pk}" for p in players],
+            tour_name="Финальный день",
+        )
+        ko_stage = t.manual_stages.get(name="Плей-офф")
+        semis = list(ko_stage.matches.filter(round_index=1).order_by("round_order"))
+        final = ko_stage.matches.get(next_match__isnull=True)
+        self.assertEqual(len(semis), 2)
+
+        # ПФ1: p0 побеждает p1 тех. поражением (Retired -> штраф -40 для p1).
+        self.client.post(
+            reverse("tournament_manage_match_result", args=[t.slug, semis[0].pk]),
+            {
+                "winner_id": semis[0].player1_id,
+                "walkover": "1",
+                "next": stages_url,
+            },
+        )
+        # ПФ2: p2 побеждает p3 6:3 6:2.
+        self.client.post(
+            reverse("tournament_manage_match_result", args=[t.slug, semis[1].pk]),
+            {
+                "winner_id": semis[1].player1_id,
+                "score1": 6,
+                "score2": 3,
+                "set2_p1": 6,
+                "set2_p2": 2,
+                "next": stages_url,
+            },
+        )
+        final.refresh_from_db()
+        self.assertEqual(final.player1_id, semis[0].player1_id)
+        self.assertEqual(final.player2_id, semis[1].player1_id)
+
+        # Финал: p0 побеждает p2 6:4 6:4.
+        self.client.post(
+            reverse("tournament_manage_match_result", args=[t.slug, final.pk]),
+            {
+                "winner_id": final.player1_id,
+                "score1": 6,
+                "score2": 4,
+                "set2_p1": 6,
+                "set2_p2": 4,
+                "next": stages_url,
+            },
+        )
+
+        # Публикуем итоги первый раз (с captureOnCommitCallbacks, чтобы сработала рассылка).
+        with self.captureOnCommitCallbacks(execute=True):
+            resp_pub = self.client.post(
+                stages_url,
+                {"action": "finish_stages", "final_stage": str(ko_stage.pk)},
+            )
+        self.assertRedirects(resp_pub, stages_url)
+        t.refresh_from_db()
+        self.assertEqual(t.status, TournamentStatus.COMPLETED)
+        self.assertIsNotNone(t.completion_notified_at)
+        self.assertEqual(t.fan_results.get(place=1).player_id, players[0].pk)
+        self.assertEqual(get_player_trophies(players[0])[0].place, 1)
+        self.assertEqual(get_player_trophies(players[1])[0].place, 3)
+        self.assertEqual(mock_deliver.call_count, 1)
+
+        # На странице manage/ ссылка на этапы доступна, а на manage/stages/ есть кнопка переоткрытия.
+        resp_manage = self.client.get(manage_url)
+        self.assertContains(resp_manage, stages_url)
+        resp_closed = self.client.get(stages_url)
+        self.assertContains(resp_closed, "Открыть для редактирования")
+
+        # Переоткрываем турнир для редактирования.
+        resp_reopen = self.client.post(stages_url, {"action": "reopen_tournament"})
+        self.assertRedirects(resp_reopen, stages_url)
+        t.refresh_from_db()
+        self.assertEqual(t.status, TournamentStatus.ACTIVE)
+        self.assertIsNotNone(t.completion_notified_at)
+        self.assertFalse(t.fan_results.exists())
+
+        # Проверяем полный откат сезонных очков, счётчиков матчей и FAN-рейтинга (включая штраф -40 за Retired).
+        for p in players:
+            p.refresh_from_db()
+            self.assertEqual(p.matches_played, 0)
+            self.assertEqual(p.matches_won, 0)
+            self.assertAlmostEqual(
+                float(p.total_points), initial_ratings[p.pk], places=2
+            )
+            sp = SeasonPoints.objects.filter(player=p).first()
+            if sp is not None:
+                self.assertEqual(sp.current_season_points, 0)
+        for m in ko_stage.matches.all():
+            self.assertEqual(m.rating_status, Match.RatingCalcStatus.PENDING)
+            self.assertEqual(m.rating_delta_player1, 0.0)
+            self.assertEqual(m.rating_delta_player2, 0.0)
+
+        # На странице этапов теперь есть кнопка «Исправить счёт» даже для полуфиналов.
+        resp_open = self.client.get(stages_url)
+        self.assertContains(resp_open, "Исправить счёт")
+
+        # Меняем исход ПФ1: теперь побеждает player2 (p1) со счётом 6:2 6:1.
+        self.client.post(
+            reverse("tournament_manage_match_result", args=[t.slug, semis[0].pk]),
+            {
+                "winner_id": semis[0].player2_id,
+                "score1": 2,
+                "score2": 6,
+                "set2_p1": 1,
+                "set2_p2": 6,
+                "next": stages_url,
+            },
+        )
+        # Финал должен автоматически обновиться (новый участник p1 и сброс старого счёта).
+        final.refresh_from_db()
+        self.assertEqual(final.status, Match.MatchStatus.SCHEDULED)
+        self.assertIsNone(final.winner_id)
+        self.assertEqual(final.player1_id, semis[0].player2_id)
+        self.assertEqual(final.player2_id, semis[1].player1_id)
+
+        # Проверяем, что в черновом ретро-режиме можно удалить даже сыгранный отдельный матч и целый этап.
+        add_stage(t, "Ошибочный этап", ManualTournamentStage.Kind.CUSTOM_MATCHES, [])
+        extra_stage = t.manual_stages.get(name="Ошибочный этап")
+        extra_match = add_stage_match(
+            t,
+            extra_stage.pk,
+            f"p:{players[0].pk}",
+            f"p:{players[3].pk}",
+            round_name="Лишний",
+        )
+        self.client.post(
+            reverse("tournament_manage_match_result", args=[t.slug, extra_match.pk]),
+            {
+                "winner_id": players[0].pk,
+                "score1": 6,
+                "score2": 0,
+                "set2_p1": 6,
+                "set2_p2": 0,
+                "next": stages_url,
+            },
+        )
+        self.client.post(
+            stages_url, {"action": "delete_stage_match", "match_id": extra_match.pk}
+        )
+        self.assertFalse(Match.objects.filter(pk=extra_match.pk).exists())
+        extra_match2 = add_stage_match(
+            t,
+            extra_stage.pk,
+            f"p:{players[0].pk}",
+            f"p:{players[3].pk}",
+            round_name="Лишний 2",
+        )
+        self.client.post(
+            reverse("tournament_manage_match_result", args=[t.slug, extra_match2.pk]),
+            {
+                "winner_id": players[0].pk,
+                "score1": 6,
+                "score2": 0,
+                "set2_p1": 6,
+                "set2_p2": 0,
+                "next": stages_url,
+            },
+        )
+        self.client.post(
+            stages_url, {"action": "delete_stage", "stage_id": extra_stage.pk}
+        )
+        self.assertFalse(
+            ManualTournamentStage.objects.filter(pk=extra_stage.pk).exists()
+        )
+
+        # Вносим новый результат финала: p1 побеждает p2 6:3 6:4.
+        self.client.post(
+            reverse("tournament_manage_match_result", args=[t.slug, final.pk]),
+            {
+                "winner_id": final.player1_id,
+                "score1": 6,
+                "score2": 3,
+                "set2_p1": 6,
+                "set2_p2": 4,
+                "next": stages_url,
+            },
+        )
+
+        # Публикуем итоги повторно.
+        with self.captureOnCommitCallbacks(execute=True):
+            resp_repub = self.client.post(
+                stages_url,
+                {"action": "finish_stages", "final_stage": str(ko_stage.pk)},
+            )
+        self.assertRedirects(resp_repub, stages_url)
+        t.refresh_from_db()
+        self.assertEqual(t.status, TournamentStatus.COMPLETED)
+
+        # Новый чемпион — p1, финалист — p2; кубки и сезонные очки переназначены без задвоения.
+        self.assertEqual(t.fan_results.get(place=1).player_id, players[1].pk)
+        self.assertEqual(t.fan_results.get(place=2).player_id, players[2].pk)
+        self.assertEqual(len(get_player_trophies(players[1])), 1)
+        self.assertEqual(get_player_trophies(players[1])[0].place, 1)
+        # p0 теперь проиграл в полуфинале (3-е место), а не чемпион.
+        self.assertEqual(t.fan_results.get(player=players[0]).place, 3)
+
+        # Проверяем точные счётчики матчей и отсутствие задвоения сезонных очков.
+        p0, p1, p2, p3 = players
+        for p in players:
+            p.refresh_from_db()
+        self.assertEqual((p0.matches_played, p0.matches_won), (1, 0))
+        self.assertEqual((p1.matches_played, p1.matches_won), (2, 2))
+        self.assertEqual((p2.matches_played, p2.matches_won), (2, 1))
+        self.assertEqual((p3.matches_played, p3.matches_won), (1, 0))
+
+        for res in t.fan_results.select_related("player"):
+            sp = SeasonPoints.objects.get(player=res.player)
+            self.assertEqual(sp.current_season_points, res.fan_points)
+
+        # Повторная рассылка уведомлений о завершении не выполнялась.
+        self.assertEqual(mock_deliver.call_count, 1)
+
+    def test_retroactive_places_stage_edit_round1_rebuilds_only_on_winner_change(
+        self,
+    ) -> None:
+        """В сетке с розыгрышем мест правка счёта сохраняет раунд 2, а смена победителя перестраивает его."""
+        t = make_tournament(
+            slug="retro-places-edit",
+            format=TournamentFormat.WEEKEND_DAY,
+            status=TournamentStatus.UPCOMING,
+            start_date=date.today() - timedelta(days=2),
+            registration_deadline=timezone.now() - timedelta(days=3),
+        )
+        players = self.players[:4]
+        t.participants.set(players)
+        self.client.post(reverse("tournament_manage_enable_retroactive", args=[t.slug]))
+        stages_url = reverse("tournament_manage_stages", args=[t.slug])
+        add_stage(
+            t,
+            "За все места",
+            ManualTournamentStage.Kind.PLACES,
+            [f"p:{p.pk}" for p in players],
+        )
+        stage = t.manual_stages.get(name="За все места")
+        r1 = list(stage.matches.filter(round_index=1).order_by("round_order"))
+        for m in r1:
+            self.client.post(
+                reverse("tournament_manage_match_result", args=[t.slug, m.pk]),
+                {
+                    "winner_id": m.player1_id,
+                    "score1": 6,
+                    "score2": 4,
+                    "set2_p1": 6,
+                    "set2_p2": 4,
+                    "next": stages_url,
+                },
+            )
+        r2_before = list(stage.matches.filter(round_index=2).order_by("round_order"))
+        self.assertEqual(len(r2_before), 2)
+        # Играем один матч раунда 2.
+        self.client.post(
+            reverse("tournament_manage_match_result", args=[t.slug, r2_before[0].pk]),
+            {
+                "winner_id": r2_before[0].player1_id,
+                "score1": 6,
+                "score2": 3,
+                "set2_p1": 6,
+                "set2_p2": 3,
+                "next": stages_url,
+            },
+        )
+        # Меняем только счёт в r1[0] без смены победителя — раунд 2 не сбрасывается.
+        self.client.post(
+            reverse("tournament_manage_match_result", args=[t.slug, r1[0].pk]),
+            {
+                "winner_id": r1[0].player1_id,
+                "score1": 6,
+                "score2": 1,
+                "set2_p1": 6,
+                "set2_p2": 2,
+                "next": stages_url,
+            },
+        )
+        self.assertTrue(
+            Match.objects.filter(
+                pk=r2_before[0].pk, status=Match.MatchStatus.COMPLETED
+            ).exists()
+        )
+
+        # Меняем победителя в r1[0] — раунд 2 перестраивается с новым финалистом.
+        self.client.post(
+            reverse("tournament_manage_match_result", args=[t.slug, r1[0].pk]),
+            {
+                "winner_id": r1[0].player2_id,
+                "score1": 2,
+                "score2": 6,
+                "set2_p1": 3,
+                "set2_p2": 6,
+                "next": stages_url,
+            },
+        )
+        r2_after = list(stage.matches.filter(round_index=2).order_by("round_order"))
+        self.assertEqual(len(r2_after), 2)
+        self.assertEqual(r2_after[0].status, Match.MatchStatus.SCHEDULED)
+        self.assertEqual(
+            {r2_after[0].player1_id, r2_after[0].player2_id},
+            {r1[0].player2_id, r1[1].player1_id},
+        )
+
     def test_parallel_divisions_both_start_from_place_one(self) -> None:
         """Два непересекающихся этапа (например, Мужчины и Девушки) могут оба начинаться с 1-го места."""
         t = make_tournament(

@@ -123,7 +123,7 @@
                 <p class="text-secondary mb-3">
                     Автоматические задачи, дедлайны, учёт просрочек и списание FT отключены. Изменения состава, оплат, этапов и результатов матчей сохраняются без промежуточных уведомлений — участники получат только финальное уведомление с итогами после завершения турнира.
                 </p>
-                {% if tournament.status != 'completed' and tournament.status != 'cancelled' %}
+                {% if tournament.status != 'cancelled' %}
                 <div class="d-flex flex-wrap gap-2">
                     <a class="btn btn-primary btn-sm" href="{% url 'tournament_manage_stages' slug=tournament.slug %}">Открыть этапы, матчи и завершение</a>
                 </div>

@@ -29,8 +29,10 @@ from .manual_stages import (
     finish_stages,
     placement_signature,
     rename_manual_stage,
+    reopen_manual_stages_tournament,
     stage_context,
 )
+from .models import TournamentStatus
 
 
 @login_required
@@ -119,7 +121,7 @@ def manage_stages(request: HttpRequest, slug: str) -> HttpResponse:
                 if not match_id_raw.isascii() or not match_id_raw.isdigit():
                     raise ManualPairingError("Не указан матч для удаления.")
                 delete_stage_match(tournament, int(match_id_raw))
-                messages.success(request, "Несыгранный матч удалён.")
+                messages.success(request, "Матч удалён.")
             elif action == "delete_stage":
                 stage_id_raw = request.POST.get("stage_id", "")
                 if not stage_id_raw.isascii() or not stage_id_raw.isdigit():
@@ -154,6 +156,12 @@ def manage_stages(request: HttpRequest, slug: str) -> HttpResponse:
                 finish_stages(tournament, request.POST.get("final_stage", ""))
                 messages.success(
                     request, "Турнир завершён, итоговые места опубликованы."
+                )
+            elif action == "reopen_tournament":
+                reopen_manual_stages_tournament(tournament)
+                messages.success(
+                    request,
+                    "Турнир открыт для редактирования. После внесения изменений снова опубликуйте итоги — места, победители, кубки, очки и рейтинги пересчитаются.",
                 )
             elif action == "qualifiers":
                 groups: dict[str, list[str]] = defaultdict(list)
@@ -216,7 +224,10 @@ def manage_stages(request: HttpRequest, slug: str) -> HttpResponse:
         )
         item["can_delete_stage"] = bool(
             not context["stages_closed"]
-            and not any(match.status in FINAL_STATUSES for match in item["matches"])
+            and (
+                tournament.is_retroactive
+                or not any(match.status in FINAL_STATUSES for match in item["matches"])
+            )
         )
         if stage.kind not in CUSTOM_KINDS:
             continue
@@ -270,6 +281,10 @@ def manage_stages(request: HttpRequest, slug: str) -> HttpResponse:
             "group_numbers": [str(index) for index in range(1, max_groups + 1)],
             "can_create_stages": not tournament.matches.exists()
             and not context["stages_closed"],
+            "can_reopen_stages": bool(
+                tournament.status == TournamentStatus.COMPLETED
+                and context["has_stages"]
+            ),
         }
     )
     return render(

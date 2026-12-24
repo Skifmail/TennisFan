@@ -253,7 +253,29 @@
     {% endif %}
 
     {% if stages_closed %}
+    {% if can_reopen_stages %}
+    <section class="pairs-card mb-4" data-reopen-stages-banner>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <div>
+                <h2 class="pairs-card__title mb-1">{{ tournament.get_status_display }}. Редактирование закрыто.</h2>
+                <p class="pairs-card__text mb-0">
+                    Нужно исправить счёт, победителя, сетку или этапы? Откройте турнир для редактирования — итоговые места, кубки, сезонные очки{% if tournament.is_retroactive %} и рейтинги матчей{% endif %} будут временно сняты и пересчитаются заново после повторной публикации итогов.
+                </p>
+            </div>
+            <form method="post"
+                  data-confirm-title="Открыть турнир для редактирования?"
+                  data-confirm-text="Турнир вернётся в статус «Активный». Итоговые места, кубки, сезонные очки{% if tournament.is_retroactive %} и начисленный за матчи рейтинг FAN{% endif %} будут откачены, чтобы после ваших правок и повторной публикации всё пересчиталось заново без дублирования. Повторные уведомления о завершении рассылаться не будут."
+                  data-confirm-ok="Открыть для редактирования"
+                  data-confirm-tone="primary">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="reopen_tournament">
+                <button type="submit" class="btn btn-primary">Открыть для редактирования</button>
+            </form>
+        </div>
+    </section>
+    {% else %}
     <p class="alert alert-info" data-persist-messages="true">{{ tournament.get_status_display }}. Редактирование закрыто.</p>
+    {% endif %}
     {% endif %}
 
     {% include 'tournaments/_manual_stages.html' %}

@@ -113,6 +113,7 @@ def _match_result_snapshot(match: Match) -> dict[str, Any]:
         "rating_delta_player2": match.rating_delta_player2,
         "rating_status": match.rating_status,
         "draw": match.is_sparring_draw(),
+        "is_walkover_loss": match.is_walkover_loss(),
     }
 
 
@@ -191,6 +192,13 @@ def _revert_match_result_effects(snapshot: dict[str, Any], match: Match) -> None
             old_won = old_winner_id is not None and old_winner_id in side_ids
             new_won = match.winner_id is not None and match.winner_id in side_ids
         delta = float(snapshot.get(f"rating_delta_player{side}") or 0.0)
+        had_old_winner = (
+            snapshot.get("winner_team_id") is not None
+            if (match.team1_id and match.team2_id)
+            else old_winner_id is not None
+        )
+        if snapshot.get("is_walkover_loss") and had_old_winner and not old_won:
+            delta -= 40.0
         _revert_player_rating(player, delta, match.sport)
         adjust_wins(player, match.sport, int(new_won) - int(old_won))
 
@@ -477,6 +485,7 @@ def update_player_stats(sender, instance, created, **kwargs):
                 _apply_fan_shadow(match)
         _walkover_loss = instance.is_walkover_loss()
         skip_season_points = _walkover_loss or instance.is_no_show_walkover()
+        match._old_match_snapshot = getattr(instance, "_old_match_snapshot", None)
         _handle_manual_bracket_completion(
             t,
             match,
@@ -500,6 +509,15 @@ def update_player_stats(sender, instance, created, **kwargs):
             logger.info("Match %s: recalculating after result edit", match.pk)
             _revert_match_result_effects(snapshot, match)
             _apply_fan_shadow(match)
+            if t is not None:
+                _walkover_loss = instance.is_walkover_loss()
+                skip_season_points = _walkover_loss or instance.is_no_show_walkover()
+                _handle_manual_bracket_completion(
+                    t,
+                    match,
+                    skip_points=skip_season_points,
+                    mutual_no_show=mutual_no_show,
+                )
             return
         # Результат изменился, но рейтинг ещё не считался (типично: статус «Завершён» без победителя)
         logger.debug(

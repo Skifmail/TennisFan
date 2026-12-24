@@ -4087,6 +4087,7 @@ def tournament_manage_match_result(
     match.walkover_no_show_side2 = False
     if is_walkover:
         match.status = Match.MatchStatus.WALKOVER
+        match.is_nonstandard_score = False
         if match.winner_id == match.player1_id or (
             is_doubles_match and match.winner_team_id == match.team1_id
         ):
@@ -4158,6 +4159,7 @@ def tournament_manage_match_result(
                 "Если вы ввели счёт верно, но перепутали колонки — внесите снова, поменяв числа местами.",
             )
             return redirect(fallback_url)
+        match.is_nonstandard_score = bool(allow_nonstandard)
         match.status = Match.MatchStatus.COMPLETED
     if previous_result == tuple(getattr(match, field) for field in result_fields):
         messages.info(

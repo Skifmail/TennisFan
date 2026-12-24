@@ -606,3 +606,75 @@ class ManualStagesTests(TestCase):
         final.refresh_from_db()
         self.assertEqual(semifinals[1].status, Match.MatchStatus.SCHEDULED)
         self.assertIsNone(final.player2_id)
+
+    def test_reopen_completed_non_retroactive_round_edit_and_republish(self) -> None:
+        """Завершённый обычный турнир с ручными этапами можно переоткрыть, исправить счёт и перепубликовать без задвоения."""
+        from apps.tournaments.models import SeasonPoints
+
+        url = reverse("tournament_manage_stages", args=[self.tournament.slug])
+        add_stage(
+            self.tournament,
+            "Круг",
+            ManualTournamentStage.Kind.ROUND,
+            self.tokens[:3],
+        )
+        stage = self.tournament.manual_stages.get(name="Круг")
+        matches = list(stage.matches.order_by("round_index", "round_order"))
+        # p0 обыгрывает всех (2 победы), p1 обыгрывает p2 (1 победа).
+        for m in matches:
+            self._complete(m)
+
+        self.client.post(url, {"action": "finish_stages", "final_stage": str(stage.pk)})
+        self.tournament.refresh_from_db()
+        self.assertEqual(self.tournament.status, TournamentStatus.COMPLETED)
+        self.assertEqual(
+            self.tournament.fan_results.get(place=1).player_id, self.players[0].pk
+        )
+
+        # Переоткрываем турнир через POST.
+        resp = self.client.post(url, {"action": "reopen_tournament"})
+        self.assertRedirects(resp, url)
+        self.tournament.refresh_from_db()
+        self.assertEqual(self.tournament.status, TournamentStatus.ACTIVE)
+        self.assertFalse(self.tournament.fan_results.exists())
+        for p in self.players[:3]:
+            sp = SeasonPoints.objects.filter(player=p).first()
+            if sp is not None:
+                self.assertEqual(sp.current_season_points, 0)
+
+        # Меняем результат матча p0 vs p1: теперь побеждает p1.
+        m_01 = stage.matches.get(
+            player1_id=self.players[0].pk, player2_id=self.players[1].pk
+        )
+        self.client.post(
+            reverse(
+                "tournament_manage_match_result",
+                args=[self.tournament.slug, m_01.pk],
+            ),
+            {
+                "winner_id": self.players[1].pk,
+                "score1": 3,
+                "score2": 6,
+                "set2_p1": 4,
+                "set2_p2": 6,
+                "next": url,
+            },
+        )
+
+        # Публикуем итоги повторно.
+        self.client.post(url, {"action": "finish_stages", "final_stage": str(stage.pk)})
+        self.tournament.refresh_from_db()
+        self.assertEqual(self.tournament.status, TournamentStatus.COMPLETED)
+        # Новый лидер — p1 (2 победы).
+        self.assertEqual(
+            self.tournament.fan_results.get(place=1).player_id, self.players[1].pk
+        )
+        for p in self.players[:3]:
+            p.refresh_from_db()
+            self.assertEqual(p.matches_played, 2)
+        self.assertEqual(self.players[1].matches_won, 2)
+        self.assertEqual(self.players[0].matches_won, 1)
+        self.assertEqual(self.players[2].matches_won, 0)
+        for res in self.tournament.fan_results.select_related("player"):
+            sp = SeasonPoints.objects.get(player=res.player)
+            self.assertEqual(sp.current_season_points, res.fan_points)

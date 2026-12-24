@@ -244,6 +244,174 @@ def create_two_knockouts(
         _build_knockout(stage, entities)
 
 
+def _revert_calculated_match_stats(match: Match) -> None:
+    """Откатить FAN-рейтинг, ``matches_played`` и ``matches_won`` за расчитанный матч.
+
+    Используется при переоткрытии завершённого турнира или удалении/сбросе
+    сыгранного матча в ручных этапах.
+    """
+    from apps.core.sports import Sport
+    from apps.users.sport_rating import get_sport_profile
+
+    from .signals import _revert_player_rating
+    from .utils import get_match_participants, get_match_player_side
+
+    if match.rating_status != Match.RatingCalcStatus.CALCULATED:
+        return
+    if not (match.player1_id and match.player2_id) and not (
+        match.team1_id and match.team2_id
+    ):
+        return
+
+    d1 = float(match.rating_delta_player1 or 0.0)
+    d2 = float(match.rating_delta_player2 or 0.0)
+    is_retired = match.is_walkover_loss()
+
+    winner_side: int | None = None
+    if match.team1_id and match.team2_id:
+        if match.winner_team_id == match.team1_id:
+            winner_side = 1
+        elif match.winner_team_id == match.team2_id:
+            winner_side = 2
+    elif match.winner_id:
+        winner_side = get_match_player_side(match, match.winner)
+
+    for player in sorted(get_match_participants(match), key=lambda p: p.pk):
+        if getattr(player, "is_bye", False):
+            continue
+        side = get_match_player_side(match, player)
+        if side is None:
+            continue
+        delta = d1 if side == 1 else d2
+        # В _apply_fan_shadow штраф -40 за Retired вычитается из рейтинга сверх
+        # сохранённой дельты result.delta_a/b, поэтому откатываем и его.
+        if is_retired and winner_side is not None and side != winner_side:
+            delta -= 40.0
+        _revert_player_rating(player, delta, match.sport)
+        stats = (
+            get_sport_profile(player, Sport.PADEL)
+            if match.sport == Sport.PADEL
+            else player
+        )
+        if stats is None:
+            continue
+        stats.refresh_from_db(fields=["matches_played", "matches_won"])
+        stats.matches_played = max(0, int(stats.matches_played) - 1)
+        if side == winner_side:
+            stats.matches_won = max(0, int(stats.matches_won) - 1)
+        stats.save(update_fields=["matches_played", "matches_won"])
+
+
+def _rollback_tournament_season_points(tournament: Tournament) -> None:
+    """Вычесть начисленные за турнир сезонные очки текущего сезона и очистить итоги."""
+    from apps.core.sports import Sport
+
+    from .models import SeasonPoints, SportSeasonPoints
+    from .season_utils import get_current_season
+
+    current_season = get_current_season()
+    results = list(tournament.fan_results.select_related("player"))
+    for result in results:
+        awarded = int(result.fan_points or 0)
+        if awarded <= 0 or not result.player_id:
+            continue
+        if tournament.sport == Sport.PADEL:
+            sp_row = (
+                SportSeasonPoints.objects.select_for_update()
+                .filter(player_id=result.player_id, sport=Sport.PADEL)
+                .first()
+            )
+        else:
+            sp_row = (
+                SeasonPoints.objects.select_for_update()
+                .filter(player_id=result.player_id)
+                .first()
+            )
+        if (
+            sp_row is None
+            or sp_row.season_name != current_season.name
+            or sp_row.season_year != current_season.year
+        ):
+            continue
+        sp_row.current_season_points = max(
+            0, int(sp_row.current_season_points) - awarded
+        )
+        sp_row.save(update_fields=["current_season_points", "updated_at"])
+    tournament.fan_results.all().delete()
+
+
+def _reset_downstream_knockout_slot(match: Match, *, clear_slot: bool = False) -> None:
+    """Синхронизировать или очистить слот следующего матча в дереве плей-офф.
+
+    Если победитель матча изменился (или матч сброшен) и следующий матч уже
+    был сыгран, следующий матч откатывается в запланированный с откатом его
+    статистики/рейтинга и рекурсивной очисткой его собственного потомка.
+    """
+    if not match.next_match_id:
+        return
+    target = Match.objects.select_for_update().filter(pk=match.next_match_id).first()
+    if target is None:
+        return
+    side = 1 if match.round_order % 2 else 2
+    if clear_slot:
+        new_player_id = None
+        new_team_id = None
+    else:
+        new_team_id = match.winner_team_id
+        new_player_id = match.winner_id
+        if new_player_id is None and new_team_id and match.winner_team:
+            new_player_id = match.winner_team.player1_id
+    current_player_id = getattr(target, f"player{side}_id")
+    current_team_id = getattr(target, f"team{side}_id")
+    slot_changed = current_player_id != new_player_id or current_team_id != new_team_id
+
+    if slot_changed and target.status in FINAL_STATUSES:
+        _revert_calculated_match_stats(target)
+        _reset_downstream_knockout_slot(target, clear_slot=True)
+        Match.objects.filter(pk=target.pk).update(
+            status=Match.MatchStatus.SCHEDULED,
+            winner=None,
+            winner_team=None,
+            player1_set1=None,
+            player2_set1=None,
+            player1_set2=None,
+            player2_set2=None,
+            player1_set3=None,
+            player2_set3=None,
+            is_nonstandard_score=False,
+            walkover_no_show_side1=False,
+            walkover_no_show_side2=False,
+            completed_datetime=None,
+            rating_status=Match.RatingCalcStatus.NOT_APPLICABLE,
+            rating_delta_player1=0.0,
+            rating_delta_player2=0.0,
+            points_player1=0,
+            points_player2=0,
+        )
+        target.refresh_from_db()
+
+    fields: dict[str, Any] = {
+        f"player{side}_id": new_player_id,
+        f"team{side}_id": new_team_id,
+    }
+    was_ready = bool(target.player1_id and target.player2_id)
+    Match.objects.filter(pk=target.pk).update(**fields)
+    target.refresh_from_db()
+    if (
+        not clear_slot
+        and not was_ready
+        and target.player1_id
+        and target.player2_id
+        and target.tournament is not None
+        and not target.tournament.is_retroactive
+    ):
+        from .signals import notify_telegram_match_created
+
+        target.deadline = _ready_deadline(target.tournament, target.round_index)
+        Match.objects.filter(pk=target.pk).update(deadline=target.deadline)
+        notify_telegram_match_created(Match, target, created=True)
+
+
 def _advance(match: Match) -> None:
     """Передать победителя в закреплённую сторону следующего матча.
 
@@ -253,27 +421,30 @@ def _advance(match: Match) -> None:
     Raises:
         ManualPairingError: Если следующий матч потерял связь с турниром.
     """
-    if not match.next_match_id or not (match.winner_id or match.winner_team_id):
+    if not match.next_match_id:
         return
     target = Match.objects.select_for_update().get(pk=match.next_match_id)
     tournament = target.tournament
     if tournament is None:
         raise ManualPairingError("У следующего матча нет турнира.")
-    side = 1 if match.round_order % 2 else 2
-    fields: dict[str, Any] = {f"player{side}_id": match.winner_id}
-    if match.winner_team_id:
-        fields[f"team{side}_id"] = match.winner_team_id
-    # Служебное заполнение участника не запускает повторный учёт результата.
-    was_ready = bool(target.player1_id and target.player2_id)
-    Match.objects.filter(pk=target.pk).update(**fields)
-    target.refresh_from_db()
-    if not was_ready and target.player1_id and target.player2_id:
-        from .signals import notify_telegram_match_created
+    if not (match.winner_id or match.winner_team_id):
+        _reset_downstream_knockout_slot(match, clear_slot=True)
+        return
+    _reset_downstream_knockout_slot(match, clear_slot=False)
 
-        if not tournament.is_retroactive:
-            target.deadline = _ready_deadline(tournament, target.round_index)
-            Match.objects.filter(pk=target.pk).update(deadline=target.deadline)
-            notify_telegram_match_created(Match, target, created=True)
+
+def _sync_places_stage_after_edit(stage: ManualTournamentStage, edited: Match) -> None:
+    """Откатить и перестроить последующие раунды сетки с розыгрышем мест при смене победителя."""
+    later_matches = list(
+        stage.matches.select_for_update()
+        .filter(round_index__gt=edited.round_index)
+        .order_by("-round_index", "-round_order", "-pk")
+    )
+    if later_matches:
+        for later in later_matches:
+            _revert_calculated_match_stats(later)
+        stage.matches.filter(round_index__gt=edited.round_index).delete()
+    _classification(stage, generate=True)
 
 
 def result_is_locked(match: Match) -> bool:
@@ -283,9 +454,7 @@ def result_is_locked(match: Match) -> bool:
         return False
     if stage.kind in CUSTOM_KINDS:
         if stage.tournament.is_retroactive:
-            return bool(
-                match.next_match_id and (match.winner_id or match.winner_team_id)
-            )
+            return False
         if stage.tournament.manual_stages.filter(order__gt=stage.order).exists():
             return True
         if stage.kind == Kind.PLACES:
@@ -303,6 +472,74 @@ def result_is_locked(match: Match) -> bool:
 
 
 @transaction.atomic
+def reopen_manual_stages_tournament(tournament: Tournament) -> None:
+    """Вернуть завершённый турнир с ручными этапами в редактирование.
+
+    Откатывает итоговые места, кубки (``TournamentPlayerResult``), сезонные
+    очки текущего сезона, а для ретроактивных турниров также откатывает
+    начисленные при завершении FAN-дельты и счётчики ``matches_played`` /
+    ``matches_won``, чтобы после любых правок и повторной публикации все
+    итоги пересчитались начисто без задвоения.
+
+    Args:
+        tournament: Завершённый турнир с ручными этапами.
+
+    Raises:
+        ManualPairingError: Если турнир не завершён или не использует ручные этапы.
+    """
+    tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+    if tournament.status != TournamentStatus.COMPLETED:
+        raise ManualPairingError(
+            "Переоткрыть для редактирования можно только завершённый турнир."
+        )
+    if not has_manual_stages(tournament):
+        raise ManualPairingError("У этого турнира нет ручных этапов.")
+
+    _rollback_tournament_season_points(tournament)
+
+    if tournament.is_retroactive:
+        calculated_matches = list(
+            Match.objects.select_for_update()
+            .filter(
+                tournament=tournament,
+                rating_status=Match.RatingCalcStatus.CALCULATED,
+            )
+            .select_related(
+                "player1",
+                "player2",
+                "partner1",
+                "partner2",
+                "winner",
+                "team1__player1",
+                "team1__player2",
+                "team2__player1",
+                "team2__player2",
+                "winner_team",
+                "manual_stage",
+            )
+            .order_by("-manual_stage__order", "-round_index", "-round_order", "-pk")
+        )
+        for match in calculated_matches:
+            _revert_calculated_match_stats(match)
+            Match.objects.filter(pk=match.pk).update(
+                rating_status=Match.RatingCalcStatus.PENDING,
+                rating_delta_player1=0.0,
+                rating_delta_player2=0.0,
+                points_player1=0,
+                points_player2=0,
+            )
+
+    tournament.status = TournamentStatus.ACTIVE
+    tournament.save(update_fields=["status"])
+    try:
+        from django.core.cache import cache
+
+        cache.delete("home_hero_stats:v4")
+    except Exception:
+        pass
+
+
+@transaction.atomic
 def handle_result(tournament: Tournament, match: Match) -> None:
     """Продвинуть победителя и завершить турнир только после обеих сеток."""
     tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
@@ -315,7 +552,21 @@ def handle_result(tournament: Tournament, match: Match) -> None:
         if match_stage.kind == Kind.KNOCKOUT:
             _advance(match)
         elif match_stage.kind == Kind.PLACES:
-            _classification(match_stage, generate=True)
+            snapshot = getattr(match, "_old_match_snapshot", None)
+            winner_changed = snapshot is None or (
+                snapshot.get("winner_id") != match.winner_id
+                or snapshot.get("winner_team_id") != match.winner_team_id
+            )
+            if (
+                tournament.is_retroactive
+                and winner_changed
+                and match_stage.matches.filter(
+                    round_index__gt=match.round_index
+                ).exists()
+            ):
+                _sync_places_stage_after_edit(match_stage, match)
+            else:
+                _classification(match_stage, generate=True)
         return
     if match_stage.kind != ManualTournamentStage.Kind.QUALIFIER:
         _advance(match)
@@ -571,6 +822,24 @@ def stage_context(tournament: Tournament) -> dict[str, Any]:
             }
             for place, token in ranked_tokens
         ]
+        stages_closed_flag = tournament.status in (
+            TournamentStatus.COMPLETED,
+            TournamentStatus.CANCELLED,
+        )
+        bracket_parent_ids = {m.next_match_id for m in matches if m.next_match_id}
+        for match in matches:
+            match.can_edit_result = bool(
+                not stages_closed_flag
+                and match.player1_id
+                and match.player2_id
+                and not result_is_locked(match)
+            )
+            match.can_delete_match = bool(
+                not stages_closed_flag
+                and not match.next_match_id
+                and match.pk not in bracket_parent_ids
+                and (tournament.is_retroactive or match.status not in FINAL_STATUSES)
+            )
         stages.append(
             {
                 "stage": stage,
@@ -833,17 +1102,22 @@ def add_stage_match(
 
 @transaction.atomic
 def delete_stage_match(tournament: Tournament, match_id: int) -> None:
-    """Удалить несыгранный матч из ручного этапа.
+    """Удалить матч из ручного этапа.
 
-    Завершённые матчи не удаляются, чтобы не нарушать историю рейтинга FAN.
+    В обычном турнире завершённые матчи не удаляются, чтобы не нарушать историю
+    рейтинга FAN. В черновом ретроактивном турнире допускается удаление любого
+    отдельного матча (не связанного с деревом плей-офф).
 
     Args:
         tournament: Турнир.
         match_id: ID матча.
 
     Raises:
-        ManualPairingError: Если матч не найден или уже завершён.
+        ManualPairingError: Если матч не найден, связан с сеткой или уже завершён
+            в обычном турнире.
     """
+    from .retroactive import is_draft_retroactive_tournament
+
     tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
     _ensure_active(tournament)
     match = (
@@ -853,37 +1127,51 @@ def delete_stage_match(tournament: Tournament, match_id: int) -> None:
     )
     if match is None:
         raise ManualPairingError("Матч этапа не найден.")
-    if match.status in FINAL_STATUSES:
-        raise ManualPairingError(
-            "Нельзя удалить уже сыгранный матч. При необходимости отредактируйте счёт."
-        )
-    if match.next_match_id is not None:
+    if match.next_match_id is not None or match.prev_matches.exists():
         raise ManualPairingError(
             "Матч связан с деревом сетки и не может быть удалён по отдельности."
         )
+    if match.status in FINAL_STATUSES:
+        if not is_draft_retroactive_tournament(tournament):
+            raise ManualPairingError(
+                "Нельзя удалить уже сыгранный матч. При необходимости отредактируйте счёт."
+            )
+        _revert_calculated_match_stats(match)
     match.delete()
 
 
 @transaction.atomic
 def delete_manual_stage(tournament: Tournament, stage_id: int) -> None:
-    """Удалить ручной этап целиком, если в нём нет сыгранных матчей.
+    """Удалить ручной этап целиком.
+
+    В обычном турнире этап можно удалить только пока в нём нет сыгранных матчей.
+    В черновом ретроактивном турнире допускается удаление этапа целиком вместе
+    с матчами (с откатом статистики, если она уже была посчитана).
 
     Args:
         tournament: Турнир.
         stage_id: ID этапа.
 
     Raises:
-        ManualPairingError: Если в этапе уже есть завершённые матчи.
+        ManualPairingError: Если этап не найден или в обычном турнире уже есть
+            завершённые матчи.
     """
+    from .retroactive import is_draft_retroactive_tournament
+
     tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
     _ensure_active(tournament)
     stage = tournament.manual_stages.select_for_update().filter(pk=stage_id).first()
     if stage is None:
         raise ManualPairingError("Этап не найден.")
     if stage.matches.filter(status__in=FINAL_STATUSES).exists():
-        raise ManualPairingError(
-            "Нельзя удалить этап, в котором уже есть сыгранные матчи."
-        )
+        if not is_draft_retroactive_tournament(tournament):
+            raise ManualPairingError(
+                "Нельзя удалить этап, в котором уже есть сыгранные матчи."
+            )
+        for match in stage.matches.select_for_update().order_by(
+            "-round_index", "-round_order", "-pk"
+        ):
+            _revert_calculated_match_stats(match)
     stage.matches.all().delete()
     stage.delete()
 

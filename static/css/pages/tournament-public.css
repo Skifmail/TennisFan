@@ -241,11 +241,6 @@
         grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
         gap: clamp(1.75rem, 3vw, 3.25rem);
     }
-
-    .tournament-detail-page .tournament-detail-hero--with-media .tournament-detail-hero__media {
-        position: sticky;
-        top: 96px;
-    }
 }
 
 .tournament-detail-page .tournament-detail-hero__media {
@@ -1629,6 +1624,43 @@
 
 .tournament-detail-page .tournament-gallery__main-img {
     transition: transform 0.5s var(--tp-ease);
+}
+
+/* Полноширинная галерея под hero: фото занимают всю ширину страницы,
+   а не вытягиваются узкой колонкой справа от описания турнира. */
+.tournament-detail-page .tp-gallery {
+    margin-bottom: clamp(1.25rem, 2.2vw, 1.85rem);
+}
+
+.tournament-detail-page .tp-gallery .tournament-photos__header {
+    margin-bottom: 0.85rem;
+}
+
+.tournament-detail-page .tp-gallery .tournament-photos__grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: clamp(0.5rem, 0.9vw, 0.75rem);
+}
+
+.tournament-detail-page .tp-gallery .tournament-photos__grid .tournament-photos__item-wrap {
+    grid-column: span 1;
+    aspect-ratio: 4 / 3;
+}
+
+.tournament-detail-page .tp-gallery .tournament-photos__grid .tournament-photos__item-wrap:first-child:last-child {
+    grid-column: 1 / -1;
+    aspect-ratio: 16 / 9;
+}
+
+@media (width <= 992px) and (width > 640px) {
+    .tournament-detail-page .tp-gallery .tournament-photos__grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (width <= 640px) {
+    .tournament-detail-page .tp-gallery .tournament-photos__grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
 .tournament-detail-page .tournament-photos__title {

@@ -7,7 +7,7 @@
 {% block title %}{{ tournament.name }}{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/pages/tournament-public.css' %}?v=20261225-2">
+<link rel="stylesheet" href="{% static 'css/pages/tournament-public.css' %}?v=20261225-4">
 {% endblock %}
 
 {% block meta_description %}
@@ -53,10 +53,9 @@
         {% endif %}
     </nav>
 
-    <div class="tournament-detail-hero{% if tournament.image or tournament.photos.all or show_tournament_photo_upload_ui %} tournament-detail-hero--with-media{% endif %}">
-        {% if tournament.image or tournament.photos.all or show_tournament_photo_upload_ui %}
+    <div class="tournament-detail-hero{% if tournament.image %} tournament-detail-hero--with-media{% endif %}">
+        {% if tournament.image %}
         <div class="tournament-detail-hero__media">
-            {% if tournament.image %}
             <a href="{{ tournament.image.url }}"
                class="js-lightbox tournament-gallery__main tournament-cover"
                data-lightbox-src="{{ tournament.image.url }}"
@@ -65,142 +64,6 @@
                 <div class="tournament-gallery__bg-blur" style="background-image: url('{{ tournament.image|media_variant:'gallery' }}');"></div>
                 {% media_img tournament.image "gallery" css_class="tournament-gallery__main-img" alt=tournament.name loading="eager" fetchpriority="high" %}
             </a>
-            {% endif %}
-            {% if tournament.photos.all or show_tournament_photo_upload_ui %}
-            <div class="tournament-photos" aria-label="Фотогалерея">
-                <div class="tournament-photos__header">
-                    <h3 class="tournament-photos__title">Фотогалерея</h3>
-                    {% if show_tournament_photo_upload_ui %}
-                    <div class="tournament-photos__actions">
-                        {% if can_upload_tournament_photo %}
-                        <details class="tournament-photos__upload">
-                            <summary class="btn btn-outline btn-sm tournament-photos__upload-toggle">Добавить фото</summary>
-                            <form method="post"
-                                  action="{% url 'tournament_photo_upload' slug=tournament.slug %}"
-                                  enctype="multipart/form-data"
-                                  class="tournament-photos__upload-form">
-                                {% csrf_token %}
-                                <div class="tournament-photos__upload-label">
-                                    <span>Фото</span>
-                                    <div class="tournament-photos__file-picker" data-file-picker>
-                                        <input id="tournament-photo-upload-input"
-                                               type="file"
-                                               name="image"
-                                               accept="image/*"
-                                               required
-                                               class="tournament-photos__file-picker-input">
-                                        <label for="tournament-photo-upload-input" class="tournament-photos__file-picker-btn">
-                                            Выберите файл
-                                        </label>
-                                        <span class="tournament-photos__file-picker-name" data-file-name>Файл не выбран</span>
-                                    </div>
-                                </div>
-                                <label class="tournament-photos__upload-label">
-                                    <span>Подпись</span>
-                                    <input type="text" name="caption" maxlength="200" placeholder="Необязательно" class="form-control">
-                                </label>
-                                <label class="tournament-photos__winner-check">
-                                    <input type="checkbox" name="is_winner_photo" value="1">
-                                    <span>🏆 На фото победители / награждение</span>
-                                </label>
-                                {% if not can_manage_tournament_photos %}
-                                <p class="tournament-photos__upload-hint">
-                                    Загружено {{ participant_photo_count }} из {{ participant_photo_limit }} ваших фото.
-                                </p>
-                                {% endif %}
-                                <button type="submit" class="btn btn-primary btn-sm">Загрузить</button>
-                            </form>
-                        </details>
-                        {% elif participant_photo_limit_reached %}
-                        <button type="button" class="btn btn-outline btn-sm" disabled title="Вы загрузили максимальное количество фото">
-                            Добавить фото
-                        </button>
-                        <p class="tournament-photos__limit-msg">Вы загрузили максимальное количество фото ({{ participant_photo_limit }}).</p>
-                        {% endif %}
-                    </div>
-                    {% endif %}
-                </div>
-                {% if tournament.photos.all %}
-                <div class="tournament-photos__grid">
-                    {% for photo in tournament.photos.all %}
-                    <figure class="tournament-photos__item-wrap">
-                        <a href="{{ photo.image.url }}"
-                           class="js-lightbox tournament-photos__item"
-                           style="--tournament-photo-bg: url('{{ photo.image|media_variant:'thumb'|escape }}');"
-                           data-lightbox-src="{{ photo.image.url }}"
-                           data-lightbox-caption="{{ photo.caption|default:'' }}"
-                           data-lightbox-group="tournament-photos"{% if photo.is_winner_photo %}
-                           data-lightbox-winner="1"{% endif %}>
-                            {% media_img photo.image "thumb" alt=photo.caption %}
-                            {% if photo.caption %}
-                            <span class="tournament-photos__caption">{{ photo.caption }}</span>
-                            {% endif %}
-                        </a>
-                        {% if can_toggle_all_tournament_winner_photos or current_player and photo.uploaded_by_id == current_player.id %}
-                        <form method="post"
-                              action="{% url 'tournament_photo_toggle_winner' slug=tournament.slug pk=photo.pk %}"
-                              class="photo-winner-toggle-form"
-                              data-winner-toggle-form>
-                            {% csrf_token %}
-                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                            <button type="submit"
-                                    class="photo-winner-btn{% if photo.is_winner_photo %} is-active{% endif %}"
-                                    aria-pressed="{{ photo.is_winner_photo|yesno:'true,false' }}"
-                                    aria-label="{% if photo.is_winner_photo %}Убрать отметку «На фото победители»{% else %}Отметить «На фото победители»{% endif %}"
-                                    title="{% if photo.is_winner_photo %}На фото победители (играет музыка) — нажмите, чтобы снять отметку{% else %}Отметить: на фото победители (включить победную музыку){% endif %}">🏆</button>
-                        </form>
-                        {% elif photo.is_winner_photo %}
-                        <span class="photo-winner-badge" title="Победители турнира" aria-label="На фото победители">🏆</span>
-                        {% endif %}
-                        {% if current_player and photo.uploaded_by_id == current_player.id %}
-                        <form method="post"
-                              action="{% url 'tournament_photo_delete' slug=tournament.slug pk=photo.pk %}"
-                              class="tournament-photos__delete-form"
-                              data-photo-delete-form>
-                            {% csrf_token %}
-                            <button type="button"
-                                    class="tournament-photos__delete-btn"
-                                    data-photo-delete-open
-                                    aria-label="Удалить фото"
-                                    title="Удалить">×</button>
-                        </form>
-                        {% endif %}
-                    </figure>
-                    {% endfor %}
-                </div>
-                {% elif show_tournament_photo_upload_ui %}
-                <p class="tournament-photos__empty">Пока нет фото. Будьте первым — добавьте снимок с турнира.</p>
-                {% endif %}
-                <div id="tournament-photo-delete-modal"
-                     class="modal-overlay club-confirm-modal"
-                     style="display:none;"
-                     aria-hidden="true">
-                    <div class="modal-dialog club-confirm-modal__dialog"
-                         role="dialog"
-                         aria-modal="true"
-                         aria-labelledby="tournament-photo-delete-title"
-                         aria-describedby="tournament-photo-delete-text">
-                        <div class="club-confirm-modal__eyebrow">Подтверждение</div>
-                        <h3 id="tournament-photo-delete-title" class="modal-dialog__title club-confirm-modal__title">Удалить фото?</h3>
-                        <p id="tournament-photo-delete-text" class="modal-dialog__text club-confirm-modal__text">
-                            Фото будет удалено из галереи турнира. Это действие нельзя отменить.
-                        </p>
-                        <div class="modal-dialog__actions club-confirm-modal__actions">
-                            <button type="button"
-                                    class="btn btn-sm club-confirm-modal__btn club-confirm-modal__btn--secondary"
-                                    data-photo-delete-close>
-                                Отмена
-                            </button>
-                            <button type="button"
-                                    class="btn btn-sm btn-danger club-confirm-modal__btn club-confirm-modal__btn--primary"
-                                    data-photo-delete-confirm>
-                                Удалить
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            {% endif %}
         </div>
         {% endif %}
 
@@ -311,6 +174,142 @@
 
         </div>
     </div>
+
+    {% if tournament.photos.all or show_tournament_photo_upload_ui %}
+    <section class="tournament-photos tp-gallery" aria-label="Фотогалерея">
+        <div class="tournament-photos__header">
+            <h3 class="tournament-photos__title">Фотогалерея</h3>
+            {% if show_tournament_photo_upload_ui %}
+            <div class="tournament-photos__actions">
+                {% if can_upload_tournament_photo %}
+                <details class="tournament-photos__upload">
+                    <summary class="btn btn-outline btn-sm tournament-photos__upload-toggle">Добавить фото</summary>
+                    <form method="post"
+                          action="{% url 'tournament_photo_upload' slug=tournament.slug %}"
+                          enctype="multipart/form-data"
+                          class="tournament-photos__upload-form">
+                        {% csrf_token %}
+                        <div class="tournament-photos__upload-label">
+                            <span>Фото</span>
+                            <div class="tournament-photos__file-picker" data-file-picker>
+                                <input id="tournament-photo-upload-input"
+                                       type="file"
+                                       name="image"
+                                       accept="image/*"
+                                       required
+                                       class="tournament-photos__file-picker-input">
+                                <label for="tournament-photo-upload-input" class="tournament-photos__file-picker-btn">
+                                    Выберите файл
+                                </label>
+                                <span class="tournament-photos__file-picker-name" data-file-name>Файл не выбран</span>
+                            </div>
+                        </div>
+                        <label class="tournament-photos__upload-label">
+                            <span>Подпись</span>
+                            <input type="text" name="caption" maxlength="200" placeholder="Необязательно" class="form-control">
+                        </label>
+                        <label class="tournament-photos__winner-check">
+                            <input type="checkbox" name="is_winner_photo" value="1">
+                            <span>🏆 На фото победители / награждение</span>
+                        </label>
+                        {% if not can_manage_tournament_photos %}
+                        <p class="tournament-photos__upload-hint">
+                            Загружено {{ participant_photo_count }} из {{ participant_photo_limit }} ваших фото.
+                        </p>
+                        {% endif %}
+                        <button type="submit" class="btn btn-primary btn-sm">Загрузить</button>
+                    </form>
+                </details>
+                {% elif participant_photo_limit_reached %}
+                <button type="button" class="btn btn-outline btn-sm" disabled title="Вы загрузили максимальное количество фото">
+                    Добавить фото
+                </button>
+                <p class="tournament-photos__limit-msg">Вы загрузили максимальное количество фото ({{ participant_photo_limit }}).</p>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+        {% if tournament.photos.all %}
+        <div class="tournament-photos__grid">
+            {% for photo in tournament.photos.all %}
+            <figure class="tournament-photos__item-wrap">
+                <a href="{{ photo.image.url }}"
+                   class="js-lightbox tournament-photos__item"
+                   style="--tournament-photo-bg: url('{{ photo.image|media_variant:'thumb'|escape }}');"
+                   data-lightbox-src="{{ photo.image.url }}"
+                   data-lightbox-caption="{{ photo.caption|default:'' }}"
+                   data-lightbox-group="tournament-photos"{% if photo.is_winner_photo %}
+                   data-lightbox-winner="1"{% endif %}>
+                    {% media_img photo.image "thumb" alt=photo.caption %}
+                    {% if photo.caption %}
+                    <span class="tournament-photos__caption">{{ photo.caption }}</span>
+                    {% endif %}
+                </a>
+                {% if can_toggle_all_tournament_winner_photos or current_player and photo.uploaded_by_id == current_player.id %}
+                <form method="post"
+                      action="{% url 'tournament_photo_toggle_winner' slug=tournament.slug pk=photo.pk %}"
+                      class="photo-winner-toggle-form"
+                      data-winner-toggle-form>
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button type="submit"
+                            class="photo-winner-btn{% if photo.is_winner_photo %} is-active{% endif %}"
+                            aria-pressed="{{ photo.is_winner_photo|yesno:'true,false' }}"
+                            aria-label="{% if photo.is_winner_photo %}Убрать отметку «На фото победители»{% else %}Отметить «На фото победители»{% endif %}"
+                            title="{% if photo.is_winner_photo %}На фото победители (играет музыка) — нажмите, чтобы снять отметку{% else %}Отметить: на фото победители (включить победную музыку){% endif %}">🏆</button>
+                </form>
+                {% elif photo.is_winner_photo %}
+                <span class="photo-winner-badge" title="Победители турнира" aria-label="На фото победители">🏆</span>
+                {% endif %}
+                {% if current_player and photo.uploaded_by_id == current_player.id %}
+                <form method="post"
+                      action="{% url 'tournament_photo_delete' slug=tournament.slug pk=photo.pk %}"
+                      class="tournament-photos__delete-form"
+                      data-photo-delete-form>
+                    {% csrf_token %}
+                    <button type="button"
+                            class="tournament-photos__delete-btn"
+                            data-photo-delete-open
+                            aria-label="Удалить фото"
+                            title="Удалить">×</button>
+                </form>
+                {% endif %}
+            </figure>
+            {% endfor %}
+        </div>
+        {% elif show_tournament_photo_upload_ui %}
+        <p class="tournament-photos__empty">Пока нет фото. Будьте первым — добавьте снимок с турнира.</p>
+        {% endif %}
+        <div id="tournament-photo-delete-modal"
+             class="modal-overlay club-confirm-modal"
+             style="display:none;"
+             aria-hidden="true">
+            <div class="modal-dialog club-confirm-modal__dialog"
+                 role="dialog"
+                 aria-modal="true"
+                 aria-labelledby="tournament-photo-delete-title"
+                 aria-describedby="tournament-photo-delete-text">
+                <div class="club-confirm-modal__eyebrow">Подтверждение</div>
+                <h3 id="tournament-photo-delete-title" class="modal-dialog__title club-confirm-modal__title">Удалить фото?</h3>
+                <p id="tournament-photo-delete-text" class="modal-dialog__text club-confirm-modal__text">
+                    Фото будет удалено из галереи турнира. Это действие нельзя отменить.
+                </p>
+                <div class="modal-dialog__actions club-confirm-modal__actions">
+                    <button type="button"
+                            class="btn btn-sm club-confirm-modal__btn club-confirm-modal__btn--secondary"
+                            data-photo-delete-close>
+                        Отмена
+                    </button>
+                    <button type="button"
+                            class="btn btn-sm btn-danger club-confirm-modal__btn club-confirm-modal__btn--primary"
+                            data-photo-delete-confirm>
+                        Удалить
+                    </button>
+                </div>
+            </div>
+        </div>
+    </section>
+    {% endif %}
 
     <section class="card tournament-meta tp-meta mb-4" aria-label="Подробная информация о турнире">
         <div class="card-body">

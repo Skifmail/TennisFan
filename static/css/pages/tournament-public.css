@@ -374,16 +374,6 @@
     flex: 0 0 auto;
 }
 
-.tournament-detail-page .tournament-detail__host .tournament-brand-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    padding: 0.3rem 0.7rem;
-    border-radius: 999px;
-    border: 1px solid rgb(227 193 130 / 18%);
-    background: rgb(255 255 255 / 4%);
-}
-
 .tp-hero__facts {
     display: flex;
     flex-wrap: wrap;

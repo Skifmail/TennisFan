@@ -541,6 +541,7 @@ class HomeClubTournamentsIntegrationTestCase(TestCase):
 
 class SupportDialogsFlowTestCase(TestCase):
     def setUp(self) -> None:
+        cache.clear()
         self.client = Client()
         self.staff = User.objects.create_user(
             email="support-admin@test.local",

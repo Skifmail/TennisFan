@@ -744,13 +744,13 @@
 }
 
 /* Мобильная адаптация */
-@media (max-width: 1120px) {
+@media (width <= 1120px) {
     .stage-matches-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 
-@media (max-width: 900px) {
+@media (width <= 900px) {
     .stage-steps {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -773,13 +773,13 @@
     }
 }
 
-@media (max-width: 720px) {
+@media (width <= 720px) {
     .stage-matches-grid {
         grid-template-columns: minmax(0, 1fr);
     }
 }
 
-@media (max-width: 600px) {
+@media (width <= 600px) {
     .stage-page {
         padding-top: var(--spacing-lg) !important;
     }

@@ -207,6 +207,19 @@
     padding: var(--spacing-xs) var(--spacing-sm);
 }
 
+/* Honeypot-поле и капча в форме гостя */
+.feedback-chat-widget__honeypot {
+    position: absolute;
+    left: -10000px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
+.feedback-chat-widget__captcha {
+    margin-top: var(--spacing-sm);
+}
+
 /* Поле ввода сообщения */
 .feedback-chat-widget__input-area {
     flex-shrink: 0;

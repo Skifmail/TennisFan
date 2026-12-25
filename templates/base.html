@@ -181,6 +181,9 @@
     <script defer src="{% static 'js/analytics_presence.js' %}?v=20261218-1"></script>
     <script defer src="{% static 'js/lightbox.js' %}" data-winner-audio-src="{% static 'audio/winner_fanfare.mp3' %}"></script>
     <script defer src="{% static 'js/feedback_widget.js' %}"></script>
+    {% if support_captcha_site_key and not user.is_authenticated %}
+    <script defer src="https://smartcaptcha.cloud.yandex.ru/captcha.js"></script>
+    {% endif %}
     <script defer src="{% static 'js/city_autocomplete.js' %}"></script>
     <!-- Header -->
     {% if is_club_panel and club %}
@@ -564,6 +567,10 @@
             <!-- Форма ввода (только для первого сообщения от гостя) -->
             {% if not user.is_authenticated %}
             <div class="feedback-chat-widget__guest-form" id="feedback-guest-form">
+                <div class="feedback-chat-widget__honeypot" aria-hidden="true">
+                    <label for="feedback-guest-website">Ваш сайт</label>
+                    <input type="text" id="feedback-guest-website" name="website" tabindex="-1" autocomplete="off">
+                </div>
                 <div class="form-group">
                     <input type="text" id="feedback-guest-name" name="guest_name" class="form-control" maxlength="200" required placeholder="Ваше имя *">
                 </div>
@@ -573,6 +580,11 @@
                 <div class="form-group">
                     <input type="email" id="feedback-guest-contact" name="guest_contact" class="form-control" maxlength="200" required placeholder="Email (обязательно) *">
                 </div>
+                {% if support_captcha_site_key %}
+                <div class="form-group feedback-chat-widget__captcha">
+                    <div id="feedback-captcha" class="smart-captcha" data-sitekey="{{ support_captcha_site_key }}" data-hl="ru"></div>
+                </div>
+                {% endif %}
             </div>
             {% endif %}
 

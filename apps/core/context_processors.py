@@ -31,6 +31,13 @@ def telegram_community_url(request):
     return {"telegram_community_url": url.strip() or None}
 
 
+def support_captcha(request):
+    """Передаёт в шаблоны публичный ключ Yandex SmartCaptcha, если она включена."""
+    from .support_antispam import support_captcha_site_key
+
+    return {"support_captcha_site_key": support_captcha_site_key()}
+
+
 def footer_social_links(request):
     """
     Добавляет в контекст список ссылок на соцсети из админки (раздел «Соцсети»).

@@ -30,6 +30,9 @@ venv/bin/python manage.py test tests.integration.test_core_consent tests.integra
 venv/bin/pytest tests/
 ```
 
+Файлы из тестов сохраняются во временную папку и удаляются после прогона. `USE_S3`
+из `.env` на тесты не действует (`config/settings.py`, блок MEDIA STORAGE).
+
 ## Конвенции
 
 - Базовые классы: `django.test.TestCase` (с БД) и `SimpleTestCase` (без БД).

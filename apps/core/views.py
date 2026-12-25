@@ -108,6 +108,14 @@ from .models import (
     SupportThread,
     TechnicalWorksBanner,
 )
+from .support_antispam import (
+    CAPTCHA_ERROR_MESSAGE,
+    RATE_LIMIT_ERROR_MESSAGE,
+    captcha_enabled,
+    consume_support_rate_limit,
+    get_client_ip,
+    verify_smartcaptcha,
+)
 from .support_notifications import (
     send_admin_support_notification,
     send_user_support_reply_async,
@@ -2840,6 +2848,8 @@ def support_feedback_submit(request):
                 "guest_contact",
                 "kind",
                 "page_url",
+                "guest_website",
+                "smart_token",
             )
         ):
             return JsonResponse(
@@ -2849,6 +2859,8 @@ def support_feedback_submit(request):
         subject = (data.get("subject") or "").strip()
         guest_name = (data.get("guest_name") or "").strip()
         guest_contact = (data.get("guest_contact") or "").strip().lower()
+        guest_website = (data.get("guest_website") or "").strip()
+        smart_token = (data.get("smart_token") or "").strip()
     except (json.JSONDecodeError, TypeError):
         return JsonResponse(
             {"success": False, "error": "Неверный формат запроса"}, status=400
@@ -2859,6 +2871,20 @@ def support_feedback_submit(request):
             {"success": False, "error": "Введите сообщение."}, status=400
         )
 
+    # Скрытое поле honeypot: обычные пользователи его не видят и не заполняют.
+    if guest_website:
+        logger.warning("support: honeypot rejected | ip=%s", get_client_ip(request))
+        return JsonResponse(
+            {
+                "success": True,
+                "message_id": None,
+                "bug_report": None,
+                "bug_reply_to": None,
+                "attachments": [],
+            }
+        )
+
+    previous_thread: SupportThread | None = None
     # Контакты уже известного гостя сохраняются при повторном открытии чата.
     if not request.user.is_authenticated:
         previous_thread = SupportThread.objects.filter(
@@ -2884,6 +2910,34 @@ def support_feedback_submit(request):
             return JsonResponse(
                 {"success": False, "error": "Введите корректный email."}, status=400
             )
+
+    user_id = request.user.id if request.user.is_authenticated else None
+    guest_session_key = (
+        "" if user_id is not None else _get_or_create_guest_session_key(request)
+    )
+    if not consume_support_rate_limit(
+        request, user_id=user_id, session_key=guest_session_key
+    ):
+        logger.warning(
+            "support: rate limit rejected | user_id=%s ip=%s",
+            user_id,
+            get_client_ip(request),
+        )
+        return JsonResponse(
+            {"success": False, "error": RATE_LIMIT_ERROR_MESSAGE}, status=429
+        )
+
+    # Капча нужна только гостю при первом сообщении в новой сессии.
+    if (
+        user_id is None
+        and previous_thread is None
+        and captcha_enabled()
+        and not verify_smartcaptcha(smart_token, ip=get_client_ip(request))
+    ):
+        logger.warning("support: captcha rejected | ip=%s", get_client_ip(request))
+        return JsonResponse(
+            {"success": False, "error": CAPTCHA_ERROR_MESSAGE}, status=400
+        )
 
     author = _build_support_author(
         request,

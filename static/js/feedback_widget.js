@@ -26,6 +26,8 @@
     var guestNameInput = document.getElementById("feedback-guest-name");
     var guestTelegramInput = document.getElementById("feedback-guest-telegram");
     var guestContactInput = document.getElementById("feedback-guest-contact");
+    var guestWebsiteInput = document.getElementById("feedback-guest-website");
+    var captchaContainer = document.getElementById("feedback-captcha");
 
     var submitUrl = widget.getAttribute("data-submit-url");
     var threadsUrl = widget.getAttribute("data-threads-url");
@@ -297,6 +299,33 @@
         renderMessages();
     }
 
+    function getCaptchaToken() {
+        if (!captchaContainer) return "";
+        if (window.smartCaptcha && typeof window.smartCaptcha.getResponse === "function") {
+            try {
+                var response = window.smartCaptcha.getResponse();
+                if (response) return response;
+            } catch (e) {
+                // Виджет мог ещё не успеть отрисоваться.
+            }
+        }
+        var input = captchaContainer.querySelector('input[name="smart-token"]');
+        return input ? (input.value || "") : "";
+    }
+
+    function resetCaptcha() {
+        if (!captchaContainer) return;
+        if (window.smartCaptcha && typeof window.smartCaptcha.reset === "function") {
+            try {
+                window.smartCaptcha.reset();
+            } catch (e) {
+                // Игнорируем ошибку сброса, токен всё равно очистим ниже.
+            }
+        }
+        var input = captchaContainer.querySelector('input[name="smart-token"]');
+        if (input) input.value = "";
+    }
+
     function sendMessage() {
         if (!messageInput || !submitUrl || sending) return;
         var message = (messageInput.value || "").trim();
@@ -304,6 +333,8 @@
         function showError(text) { if (formError) { formError.textContent = text; formError.style.display = "block"; } }
         if (!isAuth && !chatState.guestInfoCollected && (!guestNameInput || !(guestNameInput.value || "").trim())) { showError("Введите ваше имя."); return; }
         if (!isAuth && !chatState.guestInfoCollected && (!guestContactInput || !guestContactInput.validity.valid || !guestContactInput.value.trim())) { showError("Введите email для ответа."); return; }
+        var smartToken = (!isAuth && !chatState.guestInfoCollected && captchaContainer) ? getCaptchaToken() : "";
+        if (!isAuth && !chatState.guestInfoCollected && captchaContainer && !smartToken) { showError("Подтвердите, что вы не робот."); return; }
         var files = Array.from(attachmentsInput.files || []);
         if (files.length > 3 || files.some(function (file) { return file.size > 5 * 1024 * 1024; })) { showError("Прикрепите до 3 изображений, не больше 5 МБ каждое."); return; }
         var payload = new FormData();
@@ -313,6 +344,8 @@
         if (!isAuth) {
             payload.append("guest_name", guestNameInput.value.trim());
             payload.append("guest_contact", guestContactInput.value.trim());
+            payload.append("smart_token", smartToken);
+            payload.append("guest_website", guestWebsiteInput ? guestWebsiteInput.value : "");
         }
         files.forEach(function (file) { payload.append("attachments", file); });
         if (formError) formError.style.display = "none";
@@ -339,11 +372,14 @@
                     attachmentsClear.hidden = true;
                     renderMessages();
                     startPolling();
-                } else showError(data.error || "Не удалось отправить сообщение.");
-            } catch (error) { showError("Не удалось отправить сообщение. Текст и вложения сохранены в форме."); }
+                } else {
+                    showError(data.error || "Не удалось отправить сообщение.");
+                    resetCaptcha();
+                }
+            } catch (error) { showError("Не удалось отправить сообщение. Текст и вложения сохранены в форме."); resetCaptcha(); }
             finish();
         };
-        xhr.onerror = function () { showError("Не удалось связаться с сервером. Текст и вложения сохранены в форме."); finish(); };
+        xhr.onerror = function () { showError("Не удалось связаться с сервером. Текст и вложения сохранены в форме."); resetCaptcha(); finish(); };
         xhr.send(payload);
     }
 

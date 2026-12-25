@@ -6,6 +6,10 @@
 
 {% block title %}{{ tournament.name }}{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/tournament-public.css' %}?v=20261225-2">
+{% endblock %}
+
 {% block meta_description %}
 {{ tournament.city }} • {% include 'includes/tournament_dates.html' with pending_label="старт после набора" %}. {{ tournament.description|striptags|truncatechars:150 }}
 {% endblock %}
@@ -35,13 +39,19 @@
 
 {% block content %}
 <div class="container tournament-detail-page">
-    <div class="mb-4">
+    <nav class="tp-back" aria-label="Навигация по турнирам">
         {% if tournament.club %}
-        <a href="{% url 'clubs:club_tournaments_list' slug=tournament.club.slug %}" class="text-secondary">&larr; Турниры клуба</a>
+        <a href="{% url 'clubs:club_tournaments_list' slug=tournament.club.slug %}" class="tp-back__link">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>
+            Турниры клуба
+        </a>
         {% else %}
-        <a href="{% url 'tournament_list' %}" class="text-secondary">&larr; Все турниры</a>
+        <a href="{% url 'tournament_list' %}" class="tp-back__link">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>
+            Все турниры
+        </a>
         {% endif %}
-    </div>
+    </nav>
 
     <div class="tournament-detail-hero{% if tournament.image or tournament.photos.all or show_tournament_photo_upload_ui %} tournament-detail-hero--with-media{% endif %}">
         {% if tournament.image or tournament.photos.all or show_tournament_photo_upload_ui %}
@@ -262,7 +272,7 @@
                 </section>
             </div>
 
-            <h1 class="page-title" style="text-align: left;">{{ tournament.name }}</h1>
+            <h1 class="page-title tp-hero__title">{{ tournament.name }}</h1>
             <div class="tournament-detail__host" aria-label="Организатор турнира">
                 {% if tournament.club %}
                 <a href="{% url 'clubs:club_public_detail' slug=tournament.club.slug %}" class="tournament-table__club-badge tournament-table__club-badge--host" title="{{ tournament.club.name }}">{{ tournament.club.name }}</a>
@@ -270,416 +280,323 @@
                 <span class="tournament-card-badge-slot__brand">{% include 'includes/tennis_fan_platform_badge.html' %}</span>
                 {% endif %}
             </div>
-            <p class="text-secondary mb-4 d-flex flex-wrap align-items-center gap-2">
-                {% if tournament.geo_area %}
-                {{ tournament.geo_area.name }}{% if tournament.get_region_display %}, {{ tournament.get_region_display }}{% endif %}
-                {% else %}
-                {{ tournament.city }}
+            <div class="tp-hero__facts">
+                <span class="tp-fact">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 14s4.5-4.1 4.5-7.5a4.5 4.5 0 1 0-9 0C3.5 9.9 8 14 8 14Z"/><circle cx="8" cy="6.5" r="1.6"/></svg>
+                    <span>
+                        {% if tournament.geo_area %}
+                        {{ tournament.geo_area.name }}{% if tournament.get_region_display %}, {{ tournament.get_region_display }}{% endif %}
+                        {% else %}
+                        {{ tournament.city }}
+                        {% endif %}
+                    </span>
+                </span>
+                <span class="tp-fact">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.25" y="3.25" width="11.5" height="10.5" rx="2"/><path d="M2.25 6.5h11.5M5.25 1.75v3M10.75 1.75v3"/></svg>
+                    <span>{% include 'includes/tournament_dates.html' with pending_label="старт после набора" %}</span>
+                </span>
+                {% if tournament.registration_deadline %}
+                <span class="tp-fact tp-fact--deadline">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.75"/><path d="M8 4.75V8l2.1 1.35"/></svg>
+                    <span>Запись до {{ tournament.registration_deadline|date:"d.m.Y H:i" }}</span>
+                </span>
                 {% endif %}
-                •
-                {% include 'includes/tournament_dates.html' with pending_label="старт после набора" %}
-                {% if tournament.registration_deadline %}, запись до {{ tournament.registration_deadline|date:"d.m.Y H:i" }}{% endif %}
                 {% if can_manage_tournament %}
                 <span class="btn-manage-tournament-wrap">
                     <a href="{% url 'tournament_manage' slug=tournament.slug %}" class="btn btn-manage-tournament">Управление турниром</a>
                 </span>
                 {% endif %}
-            </p>
+            </div>
+            {% include 'tournaments/includes/tournament_registration_cta.html' %}
 
-            <div class="card mb-4 tournament-meta">
-                <div class="card-body tournament-meta-grid">
-                    <div class="tournament-meta-group">
-                        <h3 class="tournament-meta-title">Основная информация</h3>
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">Тип турнира</span>
-                            <span class="tournament-meta-value">{{ tournament.get_tournament_type_display }}</span>
-                        </div>
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">Формат</span>
-                            <span class="tournament-meta-value">
-                                {% if tournament.uses_manual_pairing %}
-                                Ручной формат · порядок матчей определяет организатор
-                                {% elif tournament.format == 'single_elimination' %}
-                                <a href="{% url 'rules' %}#tournament-rules/fan" class="tournament-meta-link">
-                                    {{ tournament.get_format_display }}
-                                </a>
-                                {% elif tournament.format == 'olympic_consolation' %}
-                                <a href="{% url 'rules' %}#tournament-rules/olympic" class="tournament-meta-link">
-                                    {{ tournament.public_format_label }}
-                                </a>
-                                {% elif tournament.format == 'round_robin' %}
-                                <a href="{% url 'rules' %}#tournament-rules/round-robin" class="tournament-meta-link">
-                                    Круговой
-                                </a>
-                                {% elif tournament.format == 'weekend_day' %}
-                                <a href="{% url 'rules' %}#tournament-rules/tvd" class="tournament-meta-link">
-                                    {{ tournament.get_format_display }}
-                                </a>
-                                {% else %}
-                                    {{ tournament.get_format_display }}
-                                {% endif %}
-                                {% if tournament.match_format %}
-                                    · {{ tournament.get_match_format_display }}
-                                {% endif %}
-                            </span>
-                        </div>
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">Вариант</span>
-                            <span class="tournament-meta-value">{{ tournament.get_variant_display }}</span>
-                        </div>
-                        {% if tournament.geo_area or tournament.region %}
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">{% if tournament.region == 'moscow_oblast' %}Город{% else %}Район{% endif %}</span>
-                            <span class="tournament-meta-value">
-                                {% if tournament.geo_area %}{{ tournament.geo_area.name }}{% endif %}
-                                {% if tournament.get_region_display %}
-                                    {% if tournament.geo_area %} · {% endif %}{{ tournament.get_region_display }}
-                                {% endif %}
-                            </span>
-                        </div>
-                        {% endif %}
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">Пол</span>
-                            <span class="tournament-meta-value">{{ tournament.get_gender_display }}</span>
-                        </div>
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">Продолжительность</span>
-                            <span class="tournament-meta-value">
-                                {% if tournament.start_date_is_pending %}
-                                    Старт после набора
-                                    {% if tournament.is_one_day %}· однодневный{% else %}· многодневный{% endif %}
-                                {% else %}
-                                    {{ tournament.get_duration_display }}
-                                {% endif %}
-                                {% if tournament.duration != 'single' and tournament.match_days_per_round %} · {{ tournament.match_days_per_round }} дн. на раунд{% endif %}
-                            </span>
-                        </div>
-                    </div>
+        </div>
+    </div>
 
-                    <div class="tournament-meta-group">
-                        <h3 class="tournament-meta-title">Регистрация и участники</h3>
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">Вступительный взнос</span>
-                            <span class="tournament-meta-value">
-                                {% if tournament.entry_fee and tournament.entry_fee > 0 %}
-                                    {{ tournament.entry_fee|floatformat:0|intcomma }} ₽
-                                    {% include 'tournaments/includes/entry_fee_note.html' %}
-                                {% else %}
-                                    Бесплатно
-                                {% endif %}
-                            </span>
-                        </div>
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">Длительность</span>
-                            <span class="tournament-meta-value">
-                                {% if tournament.is_one_day %}
-                                    Однодневный турнир
-                                {% else %}
-                                    Многодневный турнир
-                                {% endif %}
-                            </span>
-                        </div>
-                        {% if tournament.start_date_is_pending %}
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">Условия старта</span>
-                            <span class="tournament-meta-value">
-                                {% if tournament.is_doubles %}
-                                    {% if tournament.min_teams %}
-                                    Старт после набора {{ tournament.min_teams }} команд
-                                    {% else %}
-                                    Старт после набора
-                                    {% endif %}
-                                {% else %}
-                                    {% if tournament.min_participants %}
-                                    Старт после набора {{ tournament.min_participants }} участников
-                                    {% else %}
-                                    Старт после набора
-                                    {% endif %}
-                                {% endif %}
-                                {% if tournament.is_doubles %}
-                                    · сейчас {{ tournament.teams.count }} /
-                                    {% if tournament.max_teams %}{{ tournament.max_teams }}{% else %}∞{% endif %}
-                                {% else %}
-                                    · сейчас {{ tournament.participants.count }} /
-                                    {% if tournament.max_participants %}{{ tournament.max_participants }}{% else %}∞{% endif %}
-                                {% endif %}
-                            </span>
-                        </div>
-                        {% endif %}
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">Дедлайн регистрации</span>
-                            <span class="tournament-meta-value">
-                                {% if tournament.registration_deadline %}
-                                    {{ tournament.registration_deadline|date:"d.m.Y H:i" }}
-                                {% else %}
-                                    Не указан
-                                {% endif %}
-                            </span>
-                        </div>
-                        {% if tournament.is_doubles %}
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">Минимум команд</span>
-                            <span class="tournament-meta-value">
-                                {% if tournament.min_teams %}{{ tournament.min_teams }}{% else %}Не задано{% endif %}
-                            </span>
-                        </div>
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">Максимум команд</span>
-                            <span class="tournament-meta-value">
-                                {% if tournament.max_teams %}{{ tournament.max_teams }}{% else %}Не ограничено{% endif %}
-                            </span>
-                        </div>
+    <section class="card tournament-meta tp-meta mb-4" aria-label="Подробная информация о турнире">
+        <div class="card-body">
+            <h2 class="section-title tp-meta__title">Подробная информация</h2>
+            <div class="tournament-meta-grid">
+            <div class="tournament-meta-group">
+                <h3 class="tournament-meta-title">Основная информация</h3>
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">Тип турнира</span>
+                    <span class="tournament-meta-value">{{ tournament.get_tournament_type_display }}</span>
+                </div>
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">Формат</span>
+                    <span class="tournament-meta-value">
+                        {% if tournament.uses_manual_pairing %}
+                        Ручной формат · порядок матчей определяет организатор
+                        {% elif tournament.format == 'single_elimination' %}
+                        <a href="{% url 'rules' %}#tournament-rules/fan" class="tournament-meta-link">
+                            {{ tournament.get_format_display }}
+                        </a>
+                        {% elif tournament.format == 'olympic_consolation' %}
+                        <a href="{% url 'rules' %}#tournament-rules/olympic" class="tournament-meta-link">
+                            {{ tournament.public_format_label }}
+                        </a>
+                        {% elif tournament.format == 'round_robin' %}
+                        <a href="{% url 'rules' %}#tournament-rules/round-robin" class="tournament-meta-link">
+                            Круговой
+                        </a>
+                        {% elif tournament.format == 'weekend_day' %}
+                        <a href="{% url 'rules' %}#tournament-rules/tvd" class="tournament-meta-link">
+                            {{ tournament.get_format_display }}
+                        </a>
                         {% else %}
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">Минимум участников</span>
-                            <span class="tournament-meta-value">
-                                {% if tournament.min_participants %}{{ tournament.min_participants }}{% else %}Не задано{% endif %}
-                            </span>
-                        </div>
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">Максимум участников</span>
-                            <span class="tournament-meta-value">
-                                {% if tournament.max_participants %}{{ tournament.max_participants }}{% else %}Не ограничено{% endif %}
-                            </span>
-                        </div>
+                            {{ tournament.get_format_display }}
                         {% endif %}
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">Свободных мест</span>
-                            <span class="tournament-meta-value">
-                                {% with free=tournament.available_slots %}
-                                    {% if free > 0 %}
-                                        {{ free }}
-                                    {% else %}
-                                        Нет свободных мест
-                                    {% endif %}
-                                {% endwith %}
-                            </span>
-                        </div>
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">Статус</span>
-                            <span class="tournament-meta-value">{{ tournament.get_status_display }}</span>
-                        </div>
-                    </div>
+                        {% if tournament.match_format %}
+                            · {{ tournament.get_match_format_display }}
+                        {% endif %}
+                    </span>
+                </div>
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">Вариант</span>
+                    <span class="tournament-meta-value">{{ tournament.get_variant_display }}</span>
+                </div>
+                {% if tournament.geo_area or tournament.region %}
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">{% if tournament.region == 'moscow_oblast' %}Город{% else %}Район{% endif %}</span>
+                    <span class="tournament-meta-value">
+                        {% if tournament.geo_area %}{{ tournament.geo_area.name }}{% endif %}
+                        {% if tournament.get_region_display %}
+                            {% if tournament.geo_area %} · {% endif %}{{ tournament.get_region_display }}
+                        {% endif %}
+                    </span>
+                </div>
+                {% endif %}
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">Пол</span>
+                    <span class="tournament-meta-value">{{ tournament.get_gender_display }}</span>
+                </div>
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">Продолжительность</span>
+                    <span class="tournament-meta-value">
+                        {% if tournament.start_date_is_pending %}
+                            Старт после набора
+                            {% if tournament.is_one_day %}· однодневный{% else %}· многодневный{% endif %}
+                        {% else %}
+                            {{ tournament.get_duration_display }}
+                        {% endif %}
+                        {% if tournament.duration != 'single' and tournament.match_days_per_round %} · {{ tournament.match_days_per_round }} дн. на раунд{% endif %}
+                    </span>
+                </div>
+            </div>
 
-                    <div class="tournament-meta-group tournament-meta-group--compact">
-                        <h3 class="tournament-meta-title">Система очков</h3>
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">1 круг / 2 круг</span>
-                            <span class="tournament-meta-value">
-                                {{ tournament.fan_points_r1 }} / {{ tournament.fan_points_r2 }}
-                            </span>
-                        </div>
-                        <div class="tournament-meta-row">
-                            <span class="tournament-meta-label">Полуфинал / финал / победитель</span>
-                            <span class="tournament-meta-value">
-                                {{ tournament.fan_points_sf }} / {{ tournament.fan_points_final }} / {{ tournament.fan_points_winner }}
-                            </span>
-                        </div>
-                    </div>
+            <div class="tournament-meta-group">
+                <h3 class="tournament-meta-title">Регистрация и участники</h3>
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">Вступительный взнос</span>
+                    <span class="tournament-meta-value">
+                        {% if tournament.entry_fee and tournament.entry_fee > 0 %}
+                            {{ tournament.entry_fee|floatformat:0|intcomma }} ₽
+                            {% include 'tournaments/includes/entry_fee_note.html' %}
+                        {% else %}
+                            Бесплатно
+                        {% endif %}
+                    </span>
+                </div>
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">Длительность</span>
+                    <span class="tournament-meta-value">
+                        {% if tournament.is_one_day %}
+                            Однодневный турнир
+                        {% else %}
+                            Многодневный турнир
+                        {% endif %}
+                    </span>
+                </div>
+                {% if tournament.start_date_is_pending %}
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">Условия старта</span>
+                    <span class="tournament-meta-value">
+                        {% if tournament.is_doubles %}
+                            {% if tournament.min_teams %}
+                            Старт после набора {{ tournament.min_teams }} команд
+                            {% else %}
+                            Старт после набора
+                            {% endif %}
+                        {% else %}
+                            {% if tournament.min_participants %}
+                            Старт после набора {{ tournament.min_participants }} участников
+                            {% else %}
+                            Старт после набора
+                            {% endif %}
+                        {% endif %}
+                        {% if tournament.is_doubles %}
+                            · сейчас {{ tournament.teams.count }} /
+                            {% if tournament.max_teams %}{{ tournament.max_teams }}{% else %}∞{% endif %}
+                        {% else %}
+                            · сейчас {{ tournament.participants.count }} /
+                            {% if tournament.max_participants %}{{ tournament.max_participants }}{% else %}∞{% endif %}
+                        {% endif %}
+                    </span>
+                </div>
+                {% endif %}
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">Дедлайн регистрации</span>
+                    <span class="tournament-meta-value">
+                        {% if tournament.registration_deadline %}
+                            {{ tournament.registration_deadline|date:"d.m.Y H:i" }}
+                        {% else %}
+                            Не указан
+                        {% endif %}
+                    </span>
+                </div>
+                {% if tournament.is_doubles %}
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">Минимум команд</span>
+                    <span class="tournament-meta-value">
+                        {% if tournament.min_teams %}{{ tournament.min_teams }}{% else %}Не задано{% endif %}
+                    </span>
+                </div>
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">Максимум команд</span>
+                    <span class="tournament-meta-value">
+                        {% if tournament.max_teams %}{{ tournament.max_teams }}{% else %}Не ограничено{% endif %}
+                    </span>
+                </div>
+                {% else %}
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">Минимум участников</span>
+                    <span class="tournament-meta-value">
+                        {% if tournament.min_participants %}{{ tournament.min_participants }}{% else %}Не задано{% endif %}
+                    </span>
+                </div>
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">Максимум участников</span>
+                    <span class="tournament-meta-value">
+                        {% if tournament.max_participants %}{{ tournament.max_participants }}{% else %}Не ограничено{% endif %}
+                    </span>
+                </div>
+                {% endif %}
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">Свободных мест</span>
+                    <span class="tournament-meta-value">
+                        {% with free=tournament.available_slots %}
+                            {% if free > 0 %}
+                                {{ free }}
+                            {% else %}
+                                Нет свободных мест
+                            {% endif %}
+                        {% endwith %}
+                    </span>
+                </div>
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">Статус</span>
+                    <span class="tournament-meta-value">{{ tournament.get_status_display }}</span>
+                </div>
+            </div>
+
+            <div class="tournament-meta-group tournament-meta-group--compact">
+                <h3 class="tournament-meta-title">Система очков</h3>
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">1 круг / 2 круг</span>
+                    <span class="tournament-meta-value">
+                        {{ tournament.fan_points_r1 }} / {{ tournament.fan_points_r2 }}
+                    </span>
+                </div>
+                <div class="tournament-meta-row">
+                    <span class="tournament-meta-label">Полуфинал / финал / победитель</span>
+                    <span class="tournament-meta-value">
+                        {{ tournament.fan_points_sf }} / {{ tournament.fan_points_final }} / {{ tournament.fan_points_winner }}
+                    </span>
                 </div>
             </div>
         </div>
     </div>
+</section>
 
-    <div class="card mb-4">
+    <section class="card tp-panel mb-4">
         <div class="card-body">
-            <h3 class="section-title mb-2">Место проведения</h3>
-            {% if tournament.court %}
-            <p class="mb-1"><strong>{{ tournament.court.name }}</strong></p>
-            <p class="text-secondary mb-1">{{ tournament.court.display_address|default:tournament.court.address }}{% if tournament.court.surface %} • {{ tournament.court.surface }}{% endif %}</p>
-            <a href="{% url 'court_detail' slug=tournament.court.slug %}" class="btn btn-outline btn-sm">Подробнее о корте</a>
-            {% else %}
-            <p class="text-secondary mb-0">Точный адрес сообщим, когда завершится набор участников.</p>
-            {% endif %}
+            <div class="tp-panel__inner">
+                <h3 class="section-title tp-panel__title">Место проведения</h3>
+                <div class="tp-panel__body">
+                    {% if tournament.court %}
+                    <p class="tp-location__name">{{ tournament.court.name }}</p>
+                    <p class="tp-location__address">{{ tournament.court.display_address|default:tournament.court.address }}{% if tournament.court.surface %} • {{ tournament.court.surface }}{% endif %}</p>
+                    <a href="{% url 'court_detail' slug=tournament.court.slug %}" class="btn btn-outline btn-sm">Подробнее о корте</a>
+                    {% else %}
+                    <p class="tp-prose mb-0">Точный адрес сообщим, когда завершится набор участников.</p>
+                    {% endif %}
+                </div>
+            </div>
         </div>
-    </div>
+    </section>
 
     {% if tournament.description %}
-    <div class="card mb-4">
+    <section class="card tp-panel mb-4">
         <div class="card-body">
-            <h3 class="section-title mb-2">Описание</h3>
-            <div class="text-secondary mb-0">{{ tournament.description|linebreaksbr }}</div>
+            <div class="tp-panel__inner">
+                <h3 class="section-title tp-panel__title">Описание</h3>
+                <div class="tp-panel__body tp-prose">{{ tournament.description|linebreaksbr }}</div>
+            </div>
         </div>
-    </div>
+    </section>
     {% endif %}
 
     {% if is_round_robin and match_format_description %}
-    <div class="card mb-4">
+    <section class="card tp-panel mb-4">
         <div class="card-body">
-            <h3 class="section-title mb-2">Формат матча</h3>
-            <p class="text-secondary mb-0">{{ match_format_description }}</p>
+            <div class="tp-panel__inner">
+                <h3 class="section-title tp-panel__title">Формат матча</h3>
+                <div class="tp-panel__body tp-prose">{{ match_format_description }}</div>
+            </div>
         </div>
-    </div>
+    </section>
     {% endif %}
 
     {% include "tournaments/includes/tournament_howto.html" %}
 
-    {# Кнопка регистрации #}
-    {% if user.is_authenticated %}
-        {% if user_is_registered %}
-        <div class="card mb-4" style="background: rgba(166, 130, 74, 0.1); border-left: 3px solid var(--color-primary);">
-            <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-3">
-                <p class="mb-0" style="color: var(--color-primary); font-weight: 600;">✓ Вы зарегистрированы на этот турнир</p>
-                <div class="d-flex align-items-center flex-wrap gap-2">
-                    {% if user_postpayment_payment_url %}
-                    <a href="{{ user_postpayment_payment_url }}" class="btn btn-primary btn-sm" data-analytics="tournament_fee_pay">Оплатить взнос</a>
-                    {% endif %}
-                    {% if user_can_switch_postpayment_to_onsite %}
-                    <a href="{% url 'tournament_postpayment_onsite' slug=tournament.slug %}{% if user_pending_postpayment_invoice %}?invoice={{ user_pending_postpayment_invoice.pk }}{% endif %}" class="btn btn-outline btn-sm">Оплатить на корте</a>
-                    {% endif %}
-                    {% if tournament.club and tournament.status == 'upcoming' and not tournament.bracket_generated %}
-                    <form method="post" action="{% url 'clubs:my_tournament_cancel' tournament_slug=tournament.slug %}" data-cancel-tournament-form data-tournament-name="{{ tournament.name }}">
-                        {% csrf_token %}
-                        <button type="submit" class="btn btn-danger btn-sm">Отменить запись</button>
-                    </form>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-        {% elif tournament.status == 'completed' %}
-        <div class="card mb-4" style="background: rgba(15, 118, 110, 0.12); border-left: 3px solid var(--color-border-light);">
-            <div class="card-body">
-                <p class="mb-0 text-secondary">Турнир завершён. Регистрация недоступна.</p>
-            </div>
-        </div>
-        {% elif tournament.status == 'cancelled' %}
-        <div class="card mb-4" style="background: rgba(127, 29, 29, 0.12); border-left: 3px solid var(--color-error);">
-            <div class="card-body">
-                <p class="mb-0" style="color: var(--color-error);">Турнир отменён. Регистрация недоступна.</p>
-            </div>
-        </div>
-        {% elif show_club_join_pending %}
-        <div class="card mb-4" style="background: rgba(255, 255, 255, 0.04); border-left: 3px solid var(--color-primary);">
-            <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-3">
-                <p class="mb-0 text-secondary">Заявка на вступление в клуб отправлена. После одобрения администратором вы сможете записаться на турнир.</p>
-                <button type="button" class="btn btn-outline" disabled>Заявка на вступление отправлена</button>
-            </div>
-        </div>
-        {% elif show_club_join_cta %}
-        <div class="card mb-4" style="background: rgba(255, 255, 255, 0.04); border-left: 3px solid var(--color-primary);">
-            <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-3">
-                <div>
-                    <h3 class="mb-1" style="font-size: var(--font-size-lg);">Турнир клуба</h3>
-                    <p class="text-secondary mb-0">Чтобы записаться, вступите в клуб «{{ tournament.club.name }}». После одобрения заявки кнопка записи станет доступна.</p>
-                </div>
-                <form method="post" action="{% url 'clubs:join_request_create' slug=tournament.club.slug %}" class="d-flex flex-shrink-0">
-                    {% csrf_token %}
-                    <input type="hidden" name="next" value="{{ tournament_join_next }}">
-                    <button type="submit" class="btn btn-primary" data-analytics="club_join">Вступить в клуб</button>
-                </form>
-            </div>
-        </div>
-        {% elif can_register %}
-        <div class="card mb-4">
-            <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-3">
-                <div>
-                    <h3 class="mb-1" style="font-size: var(--font-size-lg);">Регистрация на турнир</h3>
-                    <p class="text-secondary mb-0">
-                        {% if tournament.variant == 'doubles' %}
-                        Зарегистрируйтесь на парный турнир: самостоятельно, с партнёром или присоединитесь к игроку без пары.
-                        {% else %}
-                        Зарегистрируйтесь для участия в турнире.
-                        {% endif %}
-                    </p>
-                </div>
-                <div>
-                    {% if tournament.variant == 'doubles' %}
-                    <a href="{% url 'tournament_register_doubles' slug=tournament.slug %}" class="btn btn-primary" data-metrika-goal="tournament_cta_click">
-                        Принять участие
-                    </a>
-                    {% else %}
-                    <a href="{% url 'tournament_register' slug=tournament.slug %}" class="btn btn-primary" data-metrika-goal="tournament_cta_click">
-                        Принять участие
-                    </a>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-        {% elif club_plan_error %}
-        <div class="card mb-4" style="background: rgba(255, 0, 0, 0.05); border-left: 3px solid var(--color-error);">
-            <div class="card-body">
-                <p class="mb-0" style="color: var(--color-error);">{{ club_plan_error }}</p>
-            </div>
-        </div>
-        {% elif registration_closed %}
-        <div class="card mb-4" style="background: rgba(255, 0, 0, 0.05); border-left: 3px solid var(--color-error);">
-            <div class="card-body">
-                <p class="mb-0" style="color: var(--color-error);">
-                    {% if tournament.bracket_generated %}
-                    Регистрация закрыта: сетка турнира уже сформирована.
-                    {% elif tournament.is_full %}
-                    Регистрация закрыта: все места заняты.
-                    {% else %}
-                    Регистрация закрыта.
-                    {% endif %}
-                </p>
-            </div>
-        </div>
-        {% endif %}
-    {% else %}
-        {% if not registration_closed and not tournament.status == 'completed' and not tournament.status == 'cancelled' %}
-        <div class="card mb-4">
-            <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-3">
-                <div>
-                    <h3 class="mb-1" style="font-size: var(--font-size-lg);">Принять участие</h3>
-                    <p class="text-secondary mb-0">Регистрация открыта. Войдите или создайте аккаунт. После авторизации вы вернётесь на страницу турнира.</p>
-                </div>
-                <div>
-                    {% if tournament.variant == 'doubles' %}
-                    <a href="{% url 'tournament_register_doubles' slug=tournament.slug %}" class="btn btn-primary" data-metrika-goal="tournament_cta_click">
-                        Принять участие
-                    </a>
-                    {% else %}
-                    <a href="{% url 'tournament_register' slug=tournament.slug %}" class="btn btn-primary" data-metrika-goal="tournament_cta_click">
-                        Принять участие
-                    </a>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-        {% endif %}
-    {% endif %}
-
     {% if is_interclub %}
-    <div class="card mb-4" style="border-left: 3px solid var(--color-info);">
+    <section class="card tp-panel tp-panel--interclub mb-4">
         <div class="card-body">
-            <h3 style="font-size: var(--font-size-lg); margin-bottom: var(--spacing-sm);">Межклубный турнир</h3>
-            <p class="text-secondary" style="margin-bottom: var(--spacing-md);">Этот турнир открыт для заявок от других клубов.</p>
-            {% if interclub_can_apply_clubs %}
-                {% for club in interclub_can_apply_clubs %}
-                <form method="post" action="{% url 'clubs:club_tournament_apply' slug=club.slug tournament_id=tournament.id %}" style="display: inline-block; margin-right: var(--spacing-sm); margin-bottom: var(--spacing-sm);">
-                    {% csrf_token %}
-                    <button type="submit" class="btn btn-primary btn-sm">Подать заявку от «{{ club.name }}»</button>
-                </form>
-                {% endfor %}
-            {% endif %}
-            {% if interclub_applied_clubs %}
-                {% for item in interclub_applied_clubs %}
-                <p style="margin: var(--spacing-xs) 0;">
-                    <strong>{{ item.club.name }}</strong> —
-                    {% if item.application.status == 'pending' %}
-                        <span style="color: var(--color-warning);">Заявка на рассмотрении</span>
-                    {% elif item.application.status == 'approved' %}
-                        <span style="color: var(--color-success);">Заявка одобрена</span>
-                    {% elif item.application.status == 'rejected' %}
-                        <span style="color: var(--color-error);">Заявка отклонена</span>
+            <div class="tp-panel__inner">
+                <h3 class="section-title tp-panel__title">Межклубный турнир</h3>
+                <div class="tp-panel__body">
+                    <p class="tp-prose mb-2">Этот турнир открыт для заявок от других клубов.</p>
+                    {% if interclub_can_apply_clubs %}
+                        <div class="tp-interclub__actions">
+                        {% for club in interclub_can_apply_clubs %}
+                            <form method="post" action="{% url 'clubs:club_tournament_apply' slug=club.slug tournament_id=tournament.id %}">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-primary btn-sm">Подать заявку от «{{ club.name }}»</button>
+                            </form>
+                        {% endfor %}
+                        </div>
                     {% endif %}
-                </p>
-                {% endfor %}
-            {% endif %}
+                    {% if interclub_applied_clubs %}
+                        <div class="tp-interclub__list">
+                        {% for item in interclub_applied_clubs %}
+                            <p class="tp-interclub__item">
+                                <strong>{{ item.club.name }}</strong> —
+                                {% if item.application.status == 'pending' %}
+                                    <span class="tp-status tp-status--pending">Заявка на рассмотрении</span>
+                                {% elif item.application.status == 'approved' %}
+                                    <span class="tp-status tp-status--approved">Заявка одобрена</span>
+                                {% elif item.application.status == 'rejected' %}
+                                    <span class="tp-status tp-status--rejected">Заявка отклонена</span>
+                                {% endif %}
+                            </p>
+                        {% endfor %}
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
         </div>
-    </div>
+    </section>
     {% endif %}
 
     {% if participants %}
     <h2 class="section-title mb-3">{% if tournament.variant == 'doubles' %}Команды{% else %}Участники{% endif %} ({{ participants|length }})</h2>
     {% if can_join_team and solo_teams %}
-    <div class="card mb-3">
+    <div class="card mb-3 tp-panel tp-panel--join">
         <div class="card-body">
-            <p class="text-secondary mb-2">Есть игроки без пары. Присоединитесь к одному из них:</p>
-            <div class="d-flex flex-wrap gap-2">
+            <p class="tp-prose mb-2">Есть игроки без пары. Присоединитесь к одному из них:</p>
+            <div class="tp-join-list">
                 {% for team in solo_teams %}
-                <form method="post" action="{% url 'tournament_join_team' slug=tournament.slug team_id=team.id %}" class="d-inline">
+                <form method="post" action="{% url 'tournament_join_team' slug=tournament.slug team_id=team.id %}">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-outline btn-sm">
                         {{ team.player1 }} <span class="text-secondary">(УС: {{ team.player1.ntrp_level|floatformat:2 }}, Р: {{ team.player1.total_points|floatformat:0 }})</span> — присоединиться
@@ -690,9 +607,9 @@
         </div>
     </div>
     {% endif %}
-    <div class="card mb-4">
+    <div class="card mb-4 tp-participants">
         <div class="card-body">
-            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: var(--spacing-md);">
+            <div class="tp-participants-grid">
                 {% for participant in participants %}
                 {% if tournament.variant == 'doubles' %}
                 <div class="tournament-team-card">
@@ -725,11 +642,11 @@
                     </div>
                 </div>
                 {% else %}
-                <a href="{% player_profile_url participant %}" style="display: flex; align-items: center; gap: var(--spacing-md); padding: var(--spacing-sm); background: var(--color-bg-elevated); border-radius: var(--radius-md); transition: all var(--transition-fast); text-decoration: none;">
+                <a href="{% player_profile_url participant %}" class="tp-participant">
                     {% include 'includes/avatar.html' with avatar=participant.avatar class="player-avatar" size="48" %}
-                    <div style="flex: 1; min-width: 0;">
-                        <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 2px; min-width: 0;">
-                            <span style="font-weight: 500; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    <div class="tp-participant__inner">
+                        <div class="tp-participant__head">
+                            <span class="tp-participant__name">
                                 {{ participant }}
                             </span>
                             {% if participant.id in withdrawn_player_ids %}<span class="withdrawn-badge" title="Снят с турнира">Снят</span>{% endif %}
@@ -754,7 +671,7 @@
     {% include 'tournaments/_manual_stages_public.html' %}
     {% if tournament.status == 'completed' %}
     <h2 class="section-title mb-3">Итоговые места</h2>
-    <div class="card mb-4 round-robin-table-wrapper">
+    <div class="card mb-4 round-robin-table-wrapper tp-table-panel">
         <div class="card-body p-0">
             <div class="table-responsive">
                 <table class="standings-table round-robin-standings">
@@ -784,7 +701,7 @@
     {% else %}
     {% if is_round_robin and matrix_rows and rr_standings %}
     <h2 class="section-title mb-3">Матрица результатов</h2>
-    <div class="card mb-4 round-robin-table-wrapper">
+    <div class="card mb-4 round-robin-table-wrapper tp-table-panel">
         <div class="card-body p-0">
             <table class="round-robin-matrix">
                 <thead>
@@ -835,7 +752,7 @@
     </div>
 
     <h2 class="section-title mb-3">Таблица результатов</h2>
-    <div class="card mb-4 round-robin-table-wrapper">
+    <div class="card mb-4 round-robin-table-wrapper tp-table-panel">
         <div class="card-body p-0">
             <table class="round-robin-standings">
                 <thead>
@@ -881,7 +798,7 @@
 
     {% if standings and not is_round_robin and tournament.status != 'upcoming' %}
     <h2 class="section-title mb-3">Турнирная таблица</h2>
-    <div class="card mb-4">
+    <div class="card mb-4 tp-table-panel">
         <div class="card-body p-0">
             <div class="table-responsive">
                 <table class="standings-table round-robin-standings">

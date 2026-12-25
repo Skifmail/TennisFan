@@ -65,19 +65,22 @@ def _counted_matches(player_ids: list[int], sport: SportArg) -> QuerySet[Match]:
         QuerySet[Match]: Матчи от новых к старым.
     """
     from apps.tournaments.models import Match
+    from apps.tournaments.retroactive import exclude_draft_retroactive_matches
 
     return (
-        Match.objects.filter(
-            Q(player1_id__in=player_ids)
-            | Q(player2_id__in=player_ids)
-            | Q(partner1_id__in=player_ids)
-            | Q(partner2_id__in=player_ids)
-            | Q(team1__player1_id__in=player_ids)
-            | Q(team1__player2_id__in=player_ids)
-            | Q(team2__player1_id__in=player_ids)
-            | Q(team2__player2_id__in=player_ids),
-            sport=sport_code(sport),
-            status__in=(Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER),
+        exclude_draft_retroactive_matches(
+            Match.objects.filter(
+                Q(player1_id__in=player_ids)
+                | Q(player2_id__in=player_ids)
+                | Q(partner1_id__in=player_ids)
+                | Q(partner2_id__in=player_ids)
+                | Q(team1__player1_id__in=player_ids)
+                | Q(team1__player2_id__in=player_ids)
+                | Q(team2__player1_id__in=player_ids)
+                | Q(team2__player2_id__in=player_ids),
+                sport=sport_code(sport),
+                status__in=(Match.MatchStatus.COMPLETED, Match.MatchStatus.WALKOVER),
+            )
         )
         .exclude(
             Q(player1__is_bye=True)

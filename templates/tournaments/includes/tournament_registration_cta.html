@@ -1,0 +1,123 @@
+{# Блок регистрации и статуса участия на публичной странице турнира #}
+{% if user.is_authenticated %}
+    {% if user_is_registered %}
+    <div class="tp-cta tp-cta--registered">
+        <div class="tp-cta__body">
+            <p class="tp-cta__eyebrow">Ваше участие</p>
+            <p class="tp-cta__title"><span class="tp-cta__check" aria-hidden="true">✓</span> Вы зарегистрированы на этот турнир</p>
+        </div>
+        <div class="tp-cta__actions">
+            {% if user_postpayment_payment_url %}
+            <a href="{{ user_postpayment_payment_url }}" class="btn btn-primary btn-sm" data-analytics="tournament_fee_pay">Оплатить взнос</a>
+            {% endif %}
+            {% if user_can_switch_postpayment_to_onsite %}
+            <a href="{% url 'tournament_postpayment_onsite' slug=tournament.slug %}{% if user_pending_postpayment_invoice %}?invoice={{ user_pending_postpayment_invoice.pk }}{% endif %}" class="btn btn-outline btn-sm">Оплатить на корте</a>
+            {% endif %}
+            {% if tournament.club and tournament.status == 'upcoming' and not tournament.bracket_generated %}
+            <form method="post" action="{% url 'clubs:my_tournament_cancel' tournament_slug=tournament.slug %}" data-cancel-tournament-form data-tournament-name="{{ tournament.name }}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-danger btn-sm">Отменить запись</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+    {% elif tournament.status == 'completed' %}
+    <div class="tp-cta tp-cta--muted">
+        <div class="tp-cta__body">
+            <p class="tp-cta__text">Турнир завершён. Регистрация недоступна.</p>
+        </div>
+    </div>
+    {% elif tournament.status == 'cancelled' %}
+    <div class="tp-cta tp-cta--error">
+        <div class="tp-cta__body">
+            <p class="tp-cta__text">Турнир отменён. Регистрация недоступна.</p>
+        </div>
+    </div>
+    {% elif show_club_join_pending %}
+    <div class="tp-cta tp-cta--info">
+        <div class="tp-cta__body">
+            <p class="tp-cta__text">Заявка на вступление в клуб отправлена. После одобрения администратором вы сможете записаться на турнир.</p>
+        </div>
+        <div class="tp-cta__actions">
+            <button type="button" class="btn btn-outline" disabled>Заявка на вступление отправлена</button>
+        </div>
+    </div>
+    {% elif show_club_join_cta %}
+    <div class="tp-cta tp-cta--info">
+        <div class="tp-cta__body">
+            <h3 class="tp-cta__title">Турнир клуба</h3>
+            <p class="tp-cta__text">Чтобы записаться, вступите в клуб «{{ tournament.club.name }}». После одобрения заявки кнопка записи станет доступна.</p>
+        </div>
+        <form method="post" action="{% url 'clubs:join_request_create' slug=tournament.club.slug %}" class="tp-cta__actions">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ tournament_join_next }}">
+            <button type="submit" class="btn btn-primary" data-analytics="club_join">Вступить в клуб</button>
+        </form>
+    </div>
+    {% elif can_register %}
+    <div class="tp-cta tp-cta--primary">
+        <div class="tp-cta__body">
+            <p class="tp-cta__eyebrow">Регистрация открыта</p>
+            <h3 class="tp-cta__title">Регистрация на турнир</h3>
+            <p class="tp-cta__text">
+                {% if tournament.variant == 'doubles' %}
+                Зарегистрируйтесь на парный турнир: самостоятельно, с партнёром или присоединитесь к игроку без пары.
+                {% else %}
+                Зарегистрируйтесь для участия в турнире.
+                {% endif %}
+            </p>
+        </div>
+        <div class="tp-cta__actions">
+            {% if tournament.variant == 'doubles' %}
+            <a href="{% url 'tournament_register_doubles' slug=tournament.slug %}" class="btn btn-primary btn-lg" data-metrika-goal="tournament_cta_click">
+                Принять участие
+            </a>
+            {% else %}
+            <a href="{% url 'tournament_register' slug=tournament.slug %}" class="btn btn-primary btn-lg" data-metrika-goal="tournament_cta_click">
+                Принять участие
+            </a>
+            {% endif %}
+        </div>
+    </div>
+    {% elif club_plan_error %}
+    <div class="tp-cta tp-cta--error">
+        <div class="tp-cta__body">
+            <p class="tp-cta__text">{{ club_plan_error }}</p>
+        </div>
+    </div>
+    {% elif registration_closed %}
+    <div class="tp-cta tp-cta--error">
+        <div class="tp-cta__body">
+            <p class="tp-cta__text">
+                {% if tournament.bracket_generated %}
+                Регистрация закрыта: сетка турнира уже сформирована.
+                {% elif tournament.is_full %}
+                Регистрация закрыта: все места заняты.
+                {% else %}
+                Регистрация закрыта.
+                {% endif %}
+            </p>
+        </div>
+    </div>
+    {% endif %}
+{% else %}
+    {% if not registration_closed and not tournament.status == 'completed' and not tournament.status == 'cancelled' %}
+    <div class="tp-cta tp-cta--guest">
+        <div class="tp-cta__body">
+            <h3 class="tp-cta__title">Принять участие</h3>
+            <p class="tp-cta__text">Регистрация открыта. Войдите или создайте аккаунт. После авторизации вы вернётесь на страницу турнира.</p>
+        </div>
+        <div class="tp-cta__actions">
+            {% if tournament.variant == 'doubles' %}
+            <a href="{% url 'tournament_register_doubles' slug=tournament.slug %}" class="btn btn-primary btn-lg" data-metrika-goal="tournament_cta_click">
+                Принять участие
+            </a>
+            {% else %}
+            <a href="{% url 'tournament_register' slug=tournament.slug %}" class="btn btn-primary btn-lg" data-metrika-goal="tournament_cta_click">
+                Принять участие
+            </a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+{% endif %}

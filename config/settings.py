@@ -3,10 +3,13 @@ Django settings for TennisFan project.
 Production-ready configuration.
 """
 
+import atexit
 import base64
 import hashlib
 import os
+import shutil
 import sys
+import tempfile
 from datetime import timedelta
 from pathlib import Path
 from typing import Final
@@ -27,7 +30,12 @@ if os.environ.get("DEBUG", "False").strip().lower() == "true":
 DEBUG = os.environ.get("DEBUG", "False") == "True"
 # manage.py test передаёт «test» в argv; pytest — нет, иначе включается manifest staticfiles.
 _TEST_RUNNER = Path(sys.argv[0]).name
-TESTING = "test" in sys.argv or _TEST_RUNNER in ("pytest", "py.test")
+# «python -m pytest» и запуск из редактора видны только по загруженному модулю.
+TESTING = (
+    "test" in sys.argv
+    or _TEST_RUNNER in ("pytest", "py.test")
+    or "pytest" in sys.modules
+)
 PROFILING = os.environ.get("PROFILING", "False") == "True"
 
 SECRET_KEY = os.environ.get("SECRET_KEY")
@@ -240,6 +248,7 @@ TEMPLATES = [
                 "apps.core.context_processors.site_meta",
                 "apps.core.context_processors.metrika_goals",
                 "apps.core.context_processors.site_branding",
+                "apps.core.context_processors.support_captcha",
                 "apps.core.web_push.web_push_context",
                 "apps.core.context_processors.platform_activity_unseen",
                 "apps.clubs.context_processors.club_context",
@@ -324,7 +333,17 @@ STORAGES = {
 # MEDIA STORAGE (Spaceweb S3 или локально)
 # ------------------------------------------------------------------------------
 
-if os.environ.get("USE_S3", "False") == "True":
+if TESTING:
+    # Тесты никогда не пишут в рабочий бакет и в media/, даже если в .env включён S3.
+    STORAGES["default"] = {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    }
+
+    MEDIA_URL = "/media/"
+    MEDIA_ROOT = Path(tempfile.mkdtemp(prefix="tennison-test-media-"))
+    atexit.register(shutil.rmtree, MEDIA_ROOT, ignore_errors=True)
+
+elif os.environ.get("USE_S3", "False") == "True":
     STORAGES["default"] = {
         "BACKEND": "storages.backends.s3boto3.S3Boto3Storage",
     }
@@ -570,6 +589,15 @@ YANDEX_MAPS_API_KEY = os.environ.get("YANDEX_MAPS_API_KEY", "")
 YANDEX_GEOCODER_API_KEY = os.environ.get("YANDEX_GEOCODER_API_KEY", "")
 YANDEX_GEOCODER_REFERER = os.environ.get("YANDEX_GEOCODER_REFERER", "")
 # Отдельный ключ сервиса Яндекса «API Поиска по организациям» (search-maps.yandex.ru).
+# Ключи SmartCaptcha для формы поддержки. Пока оба не заданы,
+# капча выключена и работают honeypot и лимит частоты отправок.
+YANDEX_SMARTCAPTCHA_SITE_KEY = os.environ.get(
+    "YANDEX_SMARTCAPTCHA_SITE_KEY", ""
+).strip()
+YANDEX_SMARTCAPTCHA_SECRET_KEY = os.environ.get(
+    "YANDEX_SMARTCAPTCHA_SECRET_KEY", ""
+).strip()
+
 # Ключи Геокодера и JS API Карт к нему НЕ подходят.
 YANDEX_SEARCH_API_KEY = os.environ.get("YANDEX_SEARCH_API_KEY", "")
 

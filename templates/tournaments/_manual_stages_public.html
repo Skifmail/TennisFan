@@ -11,7 +11,7 @@
     {% if item.is_round_robin %}
         {% if item.matrix_rows %}
         <h4 class="h5 mb-2">Матрица результатов</h4>
-        <div class="card mb-4 round-robin-table-wrapper">
+        <div class="card mb-4 round-robin-table-wrapper tp-table-panel">
             <div class="card-body p-0">
                 <table class="round-robin-matrix">
                     <thead>
@@ -60,7 +60,7 @@
 
         {% if item.standings %}
         <h4 class="h5 mb-2">Таблица результатов</h4>
-        <div class="card mb-4 round-robin-table-wrapper">
+        <div class="card mb-4 round-robin-table-wrapper tp-table-panel">
             <div class="card-body p-0">
                 <table class="round-robin-standings">
                     <thead>
@@ -191,7 +191,7 @@
 
         {% if item.ranked_rows %}
         <h4 class="h5 mb-2">Места в этапе</h4>
-        <div class="card mb-4 round-robin-table-wrapper">
+        <div class="card mb-4 round-robin-table-wrapper tp-table-panel">
             <div class="card-body p-0">
                 <table class="standings-table round-robin-standings">
                     <thead>
@@ -224,7 +224,7 @@
     {% else %}
         {% if item.standings %}
         <h4 class="h5 mb-2">Таблица результатов</h4>
-        <div class="card mb-4 round-robin-table-wrapper">
+        <div class="card mb-4 round-robin-table-wrapper tp-table-panel">
             <div class="card-body p-0">
                 <table class="round-robin-standings">
                     <thead>

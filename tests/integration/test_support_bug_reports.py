@@ -5,6 +5,7 @@ from io import BytesIO
 from unittest.mock import patch
 
 import pytest
+from django.core.cache import cache
 from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
@@ -20,6 +21,7 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture(autouse=True)
 def support_settings(settings, tmp_path, monkeypatch):
     settings.SECURE_SSL_REDIRECT = False
+    cache.clear()
     storage = FileSystemStorage(location=tmp_path / "private-support")
     monkeypatch.setattr(SupportAttachment._meta.get_field("image"), "storage", storage)
     with (

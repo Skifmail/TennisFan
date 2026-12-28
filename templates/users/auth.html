@@ -3,6 +3,10 @@
 
 {% block title %}{% if active_mode == 'login' %}Вход{% else %}Регистрация{% endif %}{% endblock %}
 
+{% block after_nav %}
+{% include "includes/email_delivery_banner.html" %}
+{% endblock %}
+
 {% block content %}
 <div class="auth-wrapper">
     <div class="auth-page">

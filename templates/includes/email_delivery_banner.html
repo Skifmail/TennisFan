@@ -1,0 +1,10 @@
+{% if email_delivery_banner_enabled %}
+<div class="email-delivery-banner" role="status">
+    <div class="container">
+        <div class="email-delivery-banner__inner">
+            <span class="email-delivery-banner__icon" aria-hidden="true">✉️</span>
+            <p class="email-delivery-banner__text">{{ email_delivery_banner_text|linebreaksbr }}</p>
+        </div>
+    </div>
+</div>
+{% endif %}

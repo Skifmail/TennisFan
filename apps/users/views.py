@@ -27,7 +27,11 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from apps.core.decorators import login_required_with_message
-from apps.core.models import LegalAcceptanceLog, UserTelegramLink
+from apps.core.models import (
+    EmailDeliveryBanner,
+    LegalAcceptanceLog,
+    UserTelegramLink,
+)
 from apps.core.redirects import append_next, get_safe_next_url
 from apps.core.sports import Sport
 from apps.legal.utils import LEGAL_DOCUMENT_PATHS, LEGAL_VERSION_LENGTH
@@ -804,6 +808,7 @@ def auth(request):
                     }
                 )
 
+    email_delivery_banner = EmailDeliveryBanner.load()
     return render(
         request,
         "users/auth.html",
@@ -814,6 +819,8 @@ def auth(request):
             "active_mode": active_mode,
             "show_register_step2": show_register_step2,
             "next_url": next_url,
+            "email_delivery_banner_enabled": email_delivery_banner.is_enabled,
+            "email_delivery_banner_text": email_delivery_banner.message,
         },
     )
 

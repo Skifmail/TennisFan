@@ -1469,3 +1469,62 @@ class TechnicalWorksBanner(models.Model):
         """
         obj, _ = cls.objects.get_or_create(pk=1)
         return cast("TechnicalWorksBanner", obj)
+
+
+class EmailDeliveryBanner(models.Model):
+    """Глобальный переключатель баннера о проблемах с доставкой писем."""
+
+    DEFAULT_MESSAGE = (
+        "В данный момент наблюдаются проблемы с доставкой электронных писем "
+        "по не зависящим от нас причинам на стороне почтового клиента. "
+        "В связи с этим доставка электронных писем ограничена."
+    )
+
+    is_enabled = models.BooleanField(
+        "Показывать баннер о проблемах с доставкой писем",
+        default=False,
+        help_text=(
+            "Баннер появляется на главной странице и на странице регистрации "
+            "сразу под панелью навигации."
+        ),
+    )
+    message = models.TextField(
+        "Текст баннера",
+        default=DEFAULT_MESSAGE,
+        help_text="Текст, который видят пользователи на баннере.",
+    )
+
+    class Meta:
+        verbose_name = "баннер проблем с доставкой писем"
+        verbose_name_plural = "Баннер проблем с доставкой писем"
+
+    def __str__(self) -> str:
+        """Вернуть текущее состояние баннера для админки.
+
+        Returns:
+            str: «Включён» или «Выключен».
+        """
+        return "Включён" if self.is_enabled else "Выключен"
+
+    def save(self, *args: object, **kwargs: object) -> None:
+        """Гарантирует singleton: pk всегда = 1.
+
+        Args:
+            *args: Позиционные аргументы ``Model.save``.
+            **kwargs: Именованные аргументы ``Model.save``.
+
+        Returns:
+            None: Сохранение выполняется стандартным методом Django.
+        """
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls) -> "EmailDeliveryBanner":
+        """Загрузить или создать единственный экземпляр настроек баннера.
+
+        Returns:
+            EmailDeliveryBanner: Единственная запись настроек.
+        """
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return cast("EmailDeliveryBanner", obj)

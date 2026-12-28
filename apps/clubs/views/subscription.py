@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -47,6 +48,7 @@ from ..plan_services import (
     cancel_member_plan_auto_renew,
     enable_member_plan_auto_renew,
     get_member_active_plan,
+    is_plan_payment_fulfilled,
     purchase_member_plan,
 )
 from ..services import (
@@ -573,36 +575,39 @@ def my_plan_payment_return(request: HttpRequest) -> HttpResponse:
             "club_id": member.club_id,
         },
     )
-    PaymentRecord.objects.update_or_create(
-        user=request.user,
-        yookassa_payment_id=payment_id,
-        defaults={
-            "payment_type": PaymentRecord.PaymentType.CLUB_PLAN,
-            "item_id": str(plan.id),
-            "item_label": f"{member.club.name}: {plan.name}",
-            "amount": plan.monthly_fee,
-            "status": "succeeded",
-            "is_recurring": False,
-            "autopay_enabled": enable_autopay,
-            "metadata": {
-                "club_id": member.club_id,
-                "club_slug": member.club.slug,
-                "balance_amount": str(pending.get("balance_amount", "") or "0"),
-                "external_amount": str(pending.get("amount", "") or "0"),
-                "total_amount": str(
-                    pending.get("total_amount", "") or f"{plan.monthly_fee:.2f}"
-                ),
+    with transaction.atomic():
+        # Вебхук мог выдать тариф раньше: запись дополняем, срок не продлеваем.
+        already_granted = is_plan_payment_fulfilled(member, payment_id)
+        PaymentRecord.objects.update_or_create(
+            user=request.user,
+            yookassa_payment_id=payment_id,
+            defaults={
+                "payment_type": PaymentRecord.PaymentType.CLUB_PLAN,
+                "item_id": str(plan.id),
+                "item_label": f"{member.club.name}: {plan.name}",
+                "amount": plan.monthly_fee,
+                "status": "succeeded",
+                "is_recurring": False,
+                "autopay_enabled": enable_autopay,
+                "metadata": {
+                    "club_id": member.club_id,
+                    "club_slug": member.club.slug,
+                    "balance_amount": str(pending.get("balance_amount", "") or "0"),
+                    "external_amount": str(pending.get("amount", "") or "0"),
+                    "total_amount": str(
+                        pending.get("total_amount", "") or f"{plan.monthly_fee:.2f}"
+                    ),
+                },
             },
-        },
-    )
-
-    purchase_member_plan(
-        member,
-        plan,
-        assigned_by=request.user,
-        change_reason="Оплата клубного тарифа участником",
-        auto_renew=enable_autopay,
-    )
+        )
+        if not already_granted:
+            purchase_member_plan(
+                member,
+                plan,
+                assigned_by=request.user,
+                change_reason="Оплата клубного тарифа участником",
+                auto_renew=enable_autopay,
+            )
     record_club_consent(request, member.club)
     request.session["current_club_slug"] = member.club.slug
     del request.session["club_plan_payment_pending"]

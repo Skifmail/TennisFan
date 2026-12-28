@@ -1,5 +1,7 @@
 from django import forms
 
+from .amounts import MAX_DONATION_AMOUNT
+
 
 class DonateForm(forms.Form):
     name_or_email = forms.CharField(
@@ -13,6 +15,7 @@ class DonateForm(forms.Form):
     amount = forms.DecimalField(
         label="Сумма (руб)",
         min_value=10,
+        max_value=MAX_DONATION_AMOUNT,
         decimal_places=2,
         widget=forms.NumberInput(
             attrs={"class": "form-control", "placeholder": "Введите сумму"}

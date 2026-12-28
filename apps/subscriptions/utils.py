@@ -8,7 +8,9 @@ from django.utils import timezone
 
 from apps.notifications.infrastructure.email import send_event_mail as send_mail
 
-from .models import RegionalTierPrice, UserSubscription
+from .models import RegionalTierPrice, SubscriptionTier, UserSubscription
+
+FIRST_SUBSCRIPTION_PRICE = Decimal("1.00")
 
 
 def get_subscription_renew_amount(subscription: UserSubscription) -> Decimal:
@@ -20,14 +22,50 @@ def get_subscription_renew_amount(subscription: UserSubscription) -> Decimal:
     Returns:
         Decimal: Сумма к списанию в рублях.
     """
-    tier = subscription.tier
-    purchase_city = normalize_city_for_pricing(subscription.purchase_city or "")
-    amount: Decimal = cast(Decimal, tier.price)
-    if purchase_city and purchase_city != "moscow":
+    return get_tier_price_for_city(subscription.tier, subscription.purchase_city or "")
+
+
+def get_subscription_purchase_amount(
+    user: Any, tier: SubscriptionTier
+) -> tuple[Decimal, bool]:
+    """Рассчитать цену покупки тарифа для пользователя.
+
+    Единственный источник цены для предпросмотра и создания платежа: сумма из
+    браузера не используется.
+
+    Args:
+        user (Any): Покупатель.
+        tier (SubscriptionTier): Покупаемый тариф.
+
+    Returns:
+        tuple[Decimal, bool]: Сумма в рублях и признак акции «первая за 1 ₽».
+    """
+    player = getattr(user, "player", None)
+    if (
+        tier.first_subscription_one_ruble
+        and player is not None
+        and not player.has_ever_paid_subscription
+    ):
+        return FIRST_SUBSCRIPTION_PRICE, True
+    city = getattr(player, "city", None) or ""
+    return get_tier_price_for_city(tier, city), False
+
+
+def get_tier_price_for_city(tier: SubscriptionTier, city: str) -> Decimal:
+    """Вернуть цену тарифа с учётом региональной цены.
+
+    Args:
+        tier (SubscriptionTier): Тариф.
+        city (str): Город покупателя в произвольном формате.
+
+    Returns:
+        Decimal: Региональная цена вне Москвы, если она задана, иначе базовая.
+    """
+    if normalize_city_for_pricing(city) != "moscow":
         regional = RegionalTierPrice.objects.filter(tier=tier).first()
         if regional is not None:
-            amount = cast(Decimal, regional.price)
-    return amount
+            return cast(Decimal, regional.price)
+    return cast(Decimal, tier.price)
 
 
 def normalize_city_for_pricing(city_str: str) -> str:

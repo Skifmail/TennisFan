@@ -1099,6 +1099,29 @@ def send_phone_changed_email(user: User, old_phone: str, new_phone: str) -> bool
     )
 
 
+def send_login_method_changed_email(user: User, recipient: str, change: str) -> bool:
+    """Предупредить владельца об изменении способа входа.
+
+    Args:
+        user (User): Пользователь, у которого изменился вход.
+        recipient (str): Адрес владельца; при смене email — прежний.
+        change (str): Описание изменения для письма.
+
+    Returns:
+        bool: ``True``, если письмо отправлено.
+    """
+    if not recipient:
+        return False
+    return _send_html_email(
+        subject="TennisFan: способ входа в аккаунт изменён",
+        template_name="emails/security_login_method_changed.html",
+        context={"user": user, "change": change, "event_at": timezone.now()},
+        recipient=recipient,
+        category="security",
+        event_key="account.login_method_changed",
+    )
+
+
 def send_email_verification(user: User) -> bool:
     """Создать токен и отправить письмо подтверждения email.
 

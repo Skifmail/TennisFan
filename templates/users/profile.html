@@ -93,7 +93,7 @@
                         </span>
                     </p>
                     <p><strong>Населённый пункт</strong> {{ player.city }}</p>
-                    <p><strong>Дата рождения</strong> {{ player.birth_date|date:"d.m.Y" }}</p>
+                    {% if is_profile_owner or request.user.is_staff %}<p><strong>Дата рождения</strong> {{ player.birth_date|date:"d.m.Y" }}</p>{% endif %}
                     {% if player.calculated_age %}<p><strong>Возраст</strong> {{ player.calculated_age }} {{ player.calculated_age|years_suffix }}</p>{% endif %}
                     <p><strong>Пол</strong> {{ player.get_gender_display }}</p>
                     <p><strong>Ведущая рука</strong> {{ player.get_forehand_display }}</p>

@@ -663,7 +663,7 @@ class SocialAuthTests(TestCase):
             email="owner@test.local", password="StrongPass123!"
         )
         self.client.force_login(user)
-        self.callback(self.start(process="connect"))
+        self.callback(self.start(process="connect", current_password="StrongPass123!"))
         self.assertTrue(SocialIdentity.objects.filter(user=user).exists())
         self.client.post(reverse("social_disconnect", args=["yandex"]), secure=True)
         self.assertFalse(SocialIdentity.objects.filter(user=user).exists())
@@ -698,7 +698,11 @@ class SocialAuthTests(TestCase):
         )
         self.client.force_login(user)
         target = reverse("profile_edit") + "#profile-connections"
-        response = self.callback(self.start(process="connect", next=target))
+        response = self.callback(
+            self.start(
+                process="connect", next=target, current_password="StrongPass123!"
+            )
+        )
         self.assertEqual(response.url, target)
         response = self.client.post(
             reverse("social_disconnect", args=["yandex"]), {"next": target}, secure=True
@@ -712,7 +716,9 @@ class SocialAuthTests(TestCase):
         )
         self.client.force_login(user)
         target = reverse("profile_edit") + "#profile-connections"
-        flow = self.start(process="connect", next=target)
+        flow = self.start(
+            process="connect", next=target, current_password="StrongPass123!"
+        )
         response = self.client.get(
             reverse("social_callback", args=["yandex"]),
             {"state": flow.state, "error": "access_denied"},

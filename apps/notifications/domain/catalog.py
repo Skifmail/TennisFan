@@ -89,6 +89,9 @@ EVENTS: Final[dict[str, EventDefinition]] = {
     "account.phone_changed": EventDefinition(
         "Телефон изменён", "Аккаунт и безопасность", "email", False
     ),
+    "account.login_method_changed": EventDefinition(
+        "Способ входа изменён", "Аккаунт и безопасность", "email", False
+    ),
     "subscription.pre_debit": EventDefinition(
         "Предстоящее списание подписки", "Подписки", "email", False
     ),
@@ -329,6 +332,7 @@ PRODUCER_EVENTS: Final[dict[str, str]] = {
     "apps.core.email_service:send_court_application_decision_email": "court.application_decision",
     "apps.core.email_service:send_donation_thanks_email": "payment.donation",
     "apps.core.email_service:send_email_verification": "account.email_verification",
+    "apps.core.email_service:send_login_method_changed_email": "account.login_method_changed",
     "apps.core.email_service:send_match_deadline_changed_email": "match.deadline_changed",
     "apps.core.email_service:send_match_deadline_overdue_admin_email": "match.overdue_admin",
     "apps.core.email_service:send_match_deadline_reminder_email": "match.deadline_reminder",

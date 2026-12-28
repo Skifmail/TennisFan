@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 from django.test import Client
@@ -55,3 +55,25 @@ def test_shared_match_unlocks_messengers(client: Client) -> None:
 
     assert page.status_code == 200
     assert "https://t.me/target_match" in page.content.decode()
+
+
+@pytest.mark.parametrize(
+    ("viewer_kind", "is_visible"),
+    [("stranger", False), ("owner", True), ("staff", True)],
+)
+def test_full_birth_date_is_visible_only_to_owner_and_staff(
+    client: Client, viewer_kind: str, is_visible: bool
+) -> None:
+    """Полную дату рождения видят владелец и сотрудники, остальные нет."""
+    target = _player("birth-target", "birth_target")
+    Player.objects.filter(pk=target.pk).update(birth_date=date(2010, 3, 17))
+    viewer = target if viewer_kind == "owner" else _player("birth-viewer", "viewer")
+    if viewer_kind == "staff":
+        viewer.user.is_staff = True
+        viewer.user.save(update_fields=["is_staff"])
+    client.force_login(viewer.user)
+
+    page = client.get(reverse("profile", args=[target.pk]), secure=True)
+
+    assert page.status_code == 200
+    assert ("17.03.2010" in page.content.decode()) is is_visible

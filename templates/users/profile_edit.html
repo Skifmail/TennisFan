@@ -82,6 +82,7 @@
                 <div class="profile-editor__grid">
                     {% include 'users/partials/profile_edit_field.html' with field=form.email %}
                     {% include 'users/partials/profile_edit_field.html' with field=form.phone %}
+                    {% if form.current_password %}{% include 'users/partials/profile_edit_field.html' with field=form.current_password %}{% endif %}
                 </div>
                 <p class="profile-editor__contact-note">{% if request.user.email_verified %}<span class="profile-editor__status">Email подтверждён</span> При смене адреса потребуется подтвердить новую почту.{% else %}Подтвердите email, чтобы получать уведомления и участвовать в играх. При добавлении или смене адреса отправим письмо подтверждения.{% endif %}</p>
                 <h3 class="profile-editor__subheading">Мессенджеры <span>по желанию</span></h3>

@@ -119,7 +119,13 @@ AXES_LOCKOUT_TEMPLATE = "axes/lockout.html"
 AXES_LOCKOUT_URL = None
 # Блокируем пару «IP + аккаунт», а не весь IP: иначе пять чужих ошибок
 # в общем офисе или мобильном NAT закрывают вход всем пользователям.
-AXES_LOCKOUT_PARAMETERS = ["ip_address", "username"]
+# Вложенный список обязателен: плоский блокирует по IP или по аккаунту отдельно.
+AXES_LOCKOUT_PARAMETERS = [["ip_address", "username"]]
+# За Traefik REMOTE_ADDR одинаков для всех посетителей.
+AXES_CLIENT_IP_CALLABLE = "apps.core.client_ip.get_proxy_client_ip"
+# Форма входа передаёт email под именем username. Без этой настройки axes ищет
+# поле email, пишет неудачи без аккаунта и пара «IP + аккаунт» не срабатывает.
+AXES_USERNAME_FORM_FIELD = "username"
 # Успешный вход сбрасывает счётчик неудач, чтобы они не копились месяцами.
 AXES_RESET_ON_SUCCESS = True
 
@@ -420,11 +426,12 @@ else:
         }
     }
 
-# По умолчанию не храним пользовательские сессии в вытесняемом кэше.
+# Сессии храним в базе: выход удаляет запись, и скопированная cookie перестаёт
+# работать. Подписанные cookie действуют до конца срока, а кэш вытесняется.
 # При необходимости можно явно задать SESSION_ENGINE через env.
 SESSION_ENGINE = os.environ.get(
     "SESSION_ENGINE",
-    "django.contrib.sessions.backends.signed_cookies",
+    "django.contrib.sessions.backends.db",
 )
 if SESSION_ENGINE == "django.contrib.sessions.backends.cache":
     SESSION_CACHE_ALIAS = "default"
@@ -708,6 +715,8 @@ CRONJOBS = [
         "django.core.management.call_command",
         ["run_recurring_subscription_payments"],
     ),
+    # Удаляет из базы записи сессий с истёкшим сроком.
+    ("40 4 * * *", "django.core.management.call_command", ["clearsessions"]),
     (
         "5 4 * * *",
         "django.core.management.call_command",

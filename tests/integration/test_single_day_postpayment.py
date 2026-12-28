@@ -185,7 +185,9 @@ class SingleDayPostpaymentTestCase(TestCase):
     def test_single_day_invoice_is_payable_only_after_window_opens(self) -> None:
         """Предпросмотр не требует предоплаты, но принимает счёт открытого окна."""
         self.tournament.participants.add(self.player)
-        self.client.force_login(self.user)
+        # Входим в день открытия окна, иначе сессия к этой дате уже истечёт.
+        with patch("django.utils.timezone.now", return_value=self.opened_at):
+            self.client.force_login(self.user)
         url = reverse("payment_preview")
         params: dict[str, str | int] = {"type": "tournament", "id": self.tournament.pk}
         with patch("django.utils.timezone.now", return_value=self.opened_at):

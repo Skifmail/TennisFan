@@ -148,7 +148,7 @@ ss -tulnp | grep -E ':80 |:443 |:3000 '
 - **Верификация поисковиков:** `GOOGLE_SITE_VERIFICATION`, `YANDEX_VERIFICATION`. Если для `tennisfan.ru` и `tennistop.ru` будут разные meta-токены, укажите оба через запятую.
 - **Почта:** `EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_USE_SSL`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL`
 - **Redis cache:** `USE_REDIS=True`, `REDIS_URL=redis://redis:6379/1`, `CACHE_KEY_PREFIX=tennison`, `CACHE_DEFAULT_TIMEOUT=300`, `CACHE_SOCKET_CONNECT_TIMEOUT=2.0`, `CACHE_SOCKET_TIMEOUT=2.0`
-- **Сессии (рекомендуемо):** `SESSION_ENGINE=django.contrib.sessions.backends.signed_cookies` (не хранить сессии в вытесняемом кешe Redis по умолчанию)
+- **Сессии (рекомендуемо):** `SESSION_ENGINE=django.contrib.sessions.backends.db` (выход завершает сессию на сервере). Не используйте `signed_cookies`: скопированная cookie действует и после выхода
 - **S3:** `USE_S3`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET_NAME`, `S3_ENDPOINT_URL`, `S3_REGION`
 - **Опционально:** `TELEGRAM_USER_BOT_WEBHOOK_SECRET`, `TELEGRAM_SUPPORT_WEBHOOK_SECRET`, `ADMIN_URL`
 - **Первый вход в админку:** чтобы при первом деплое автоматически создать суперпользователя, добавьте в Environment:

@@ -11,7 +11,15 @@ from .domain import ChatAccessError, ChatNotFoundError, ChatValidationError
 from .models import ChatManagementEvent, ChatMembership, ChatRoom
 
 
-def _platform_manager(user: User) -> bool:
+def is_platform_manager(user: User) -> bool:
+    """Проверяет полномочия команды платформы, а не местную роль в комнате.
+
+    Args:
+        user: Проверяемый аккаунт.
+
+    Returns:
+        Разрешено ли сотруднику управлять всеми городскими чатами.
+    """
     return bool(user.is_staff and user.has_perm("chat.change_chatroom"))
 
 
@@ -29,7 +37,7 @@ def can_manage(*, user: User, room: ChatRoom) -> bool:
         not room.is_direct
         and user.is_active
         and user.is_authenticated
-        and (room.administrator_id == user.pk or _platform_manager(user))
+        and (room.administrator_id == user.pk or is_platform_manager(user))
     )
 
 
@@ -58,7 +66,7 @@ def change_role(
         raise ChatNotFoundError("Чат не найден.")
     if not can_manage(user=user, room=room):
         raise ChatAccessError("Требуются права администратора этого чата.")
-    if not _platform_manager(user):
+    if not is_platform_manager(user):
         actor = ChatMembership.objects.filter(
             room=room, user=user, is_active=True
         ).first()
@@ -82,7 +90,7 @@ def change_role(
             return
         room.administrator_id = target_id
         room.save(update_fields=["administrator"])
-        action = "assigned" if _platform_manager(user) else "transferred"
+        action = "assigned" if is_platform_manager(user) else "transferred"
     elif operation == "moderator":
         if target_id == room.administrator_id:
             raise ChatAccessError("Администратор уже имеет права модерации.")
@@ -106,19 +114,35 @@ def change_role(
     )
 
 
-def release_administrator(*, room: ChatRoom, user: User) -> None:
-    """Освобождает управление при отзыве согласий внутри транзакции комнаты.
+def release_roles(*, room: ChatRoom, member: ChatMembership, actor: User) -> None:
+    """Снимает роли с того, кто покидает чат, внутри транзакции комнаты.
+
+    Роль, оставшаяся у неактивного участия, вернулась бы при новом вступлении.
 
     Args:
         room: Уже заблокированная транзакцией комната.
-        user: Отзывающий согласия игрок.
+        member: Участие, которое прекращается либо возобновляется.
+        actor: Сам участник либо удаливший его сотрудник.
     """
-    if room.administrator_id == user.pk:
+    actions: list[str] = []
+    if member.is_moderator:
+        member.is_moderator = False
+        member.save(update_fields=["is_moderator"])
+        actions.append("moderator_removed")
+    if room.administrator_id == member.user_id:
         room.administrator = None
         room.save(update_fields=["administrator"])
-        ChatManagementEvent.objects.create(
-            room=room, actor=user, target=user, action="released"
-        )
+        actions.append("released")
         logger.warning(
-            "Городской чат остался без администратора", room_id=room.pk, user_id=user.pk
+            "Городской чат остался без администратора",
+            room_id=room.pk,
+            user_id=member.user_id,
         )
+    ChatManagementEvent.objects.bulk_create(
+        [
+            ChatManagementEvent(
+                room=room, actor=actor, target=member.user, action=action
+            )
+            for action in actions
+        ]
+    )

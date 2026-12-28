@@ -5,7 +5,7 @@ User forms.
 import logging
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from django import forms
 from django.contrib.auth import get_user_model
@@ -343,6 +343,15 @@ class PlayerProfileForm(forms.ModelForm):
         required=False,
         widget=forms.EmailInput(attrs={"class": "form-control"}),
     )
+    current_password = forms.CharField(
+        label="Текущий пароль",
+        required=False,
+        strip=False,
+        widget=forms.PasswordInput(
+            attrs={"class": "form-control", "autocomplete": "current-password"}
+        ),
+        help_text="Нужен только при смене email.",
+    )
     ntrp_level = NtrpDecimalField(
         label="Уровень силы (NTRP)",
         required=False,
@@ -364,6 +373,9 @@ class PlayerProfileForm(forms.ModelForm):
             .strip()
             .lower()
         )
+        current = str(getattr(self.user, "email", "") or "")
+        if email == current.strip().lower():
+            return current
         if (
             email
             and User.objects.filter(email__iexact=email)
@@ -471,6 +483,8 @@ class PlayerProfileForm(forms.ModelForm):
             self.fields["first_name"].initial = user.first_name
             self.fields["last_name"].initial = user.last_name
             self.fields["phone"].initial = user.phone
+        if not (user and user.email and user.has_usable_password()):
+            self.fields.pop("current_password")
         self.fields["birth_date"].input_formats = ["%Y-%m-%d"]
         country_field = self.fields.get("country")
         if country_field is not None:
@@ -485,12 +499,30 @@ class PlayerProfileForm(forms.ModelForm):
                 if choices and choices[0][0] != "":
                     f.choices = [("", "———")] + choices
 
+    def _check_email_change(self, cleaned_data: dict[str, Any]) -> None:
+        """Разрешить смену адреса входа только подтверждённому владельцу."""
+        from .reauth import confirm_account_owner, email_change_allowed
+
+        new_email = cleaned_data.get("email")
+        if not new_email or not self.user.email or new_email == self.user.email:
+            return
+        if not email_change_allowed(self.user):
+            self.add_error("email", "Email меняли слишком часто. Попробуйте через час.")
+            return
+        error = confirm_account_owner(
+            self.user, cleaned_data.get("current_password") or ""
+        )
+        if error:
+            has_password_field = "current_password" in self.fields
+            self.add_error("current_password" if has_password_field else "email", error)
+
     def clean(self):
         from django.core.exceptions import ValidationError
 
         cleaned_data = super().clean()
         if not self.user:
             return cleaned_data
+        self._check_email_change(cleaned_data)
         city = (cleaned_data.get("city") or "").strip()
         if not city:
             return cleaned_data
@@ -593,14 +625,37 @@ class PlayerProfileForm(forms.ModelForm):
             self.user.last_name = self.cleaned_data["last_name"]
             self.user.phone = self.cleaned_data["phone"]
             if commit:
-                self.user.save()
+                # Остальные поля не трогаем: их могли изменить блокировка или
+                # сброс пароля, пока форма была открыта.
+                self.user.save(
+                    update_fields=[
+                        "first_name",
+                        "last_name",
+                        "phone",
+                        "email",
+                        "email_verified",
+                    ]
+                )
                 if email_changed and new_email:
                     from django.db import transaction
 
-                    from apps.core.email_service import send_email_verification
+                    from apps.core.email_service import (
+                        send_email_verification,
+                        send_login_method_changed_email,
+                    )
 
                     from .models import EmailVerificationToken
+                    from .reauth import count_email_change
 
+                    count_email_change(self.user)
+                    if old_email:
+                        transaction.on_commit(
+                            lambda: send_login_method_changed_email(
+                                self.user,
+                                old_email,
+                                "Email для входа в аккаунт изменён на другой адрес.",
+                            )
+                        )
                     EmailVerificationToken.objects.filter(
                         user=self.user, used_at__isnull=True
                     ).update(used_at=timezone.now())

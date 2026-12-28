@@ -5,6 +5,7 @@ from datetime import date
 from typing import Any
 
 from django.core.management.base import BaseCommand
+from django.db import transaction
 from django.utils import timezone
 
 from apps.clubs.finance_services import (
@@ -21,7 +22,7 @@ from apps.clubs.models import (
     ClubMembershipFee,
 )
 from apps.clubs.payment_utils import decrypt_secret
-from apps.clubs.plan_services import purchase_member_plan
+from apps.clubs.plan_services import is_plan_payment_fulfilled, purchase_member_plan
 from apps.payments.models import PaymentRecord, SavedPaymentMethod
 from apps.payments.yookassa_client import create_recurring_payment_with_credentials
 
@@ -269,22 +270,28 @@ class Command(BaseCommand):
 
                 if status == "succeeded":
                     confirm_reserved_balance(balance_transaction)
-                    self._create_record(
-                        user=user,
-                        member_plan=member_plan,
-                        payment_id=payment_id,
-                        status="succeeded",
-                        balance_amount=f"{breakdown.balance_to_apply:.2f}",
-                        external_amount=f"{breakdown.external_amount_due:.2f}",
-                        payment_method_id=payment_method.payment_method_id,
-                    )
-                    purchase_member_plan(
-                        member_plan.club_member,
-                        member_plan.plan,
-                        assigned_by=user,
-                        change_reason="Автопродление клубного тарифа",
-                        auto_renew=True,
-                    )
+                    with transaction.atomic():
+                        # Вебхук об этом списании мог прийти раньше ответа шлюза.
+                        already_granted = is_plan_payment_fulfilled(
+                            member_plan.club_member, payment_id
+                        )
+                        self._create_record(
+                            user=user,
+                            member_plan=member_plan,
+                            payment_id=payment_id,
+                            status="succeeded",
+                            balance_amount=f"{breakdown.balance_to_apply:.2f}",
+                            external_amount=f"{breakdown.external_amount_due:.2f}",
+                            payment_method_id=payment_method.payment_method_id,
+                        )
+                        if not already_granted:
+                            purchase_member_plan(
+                                member_plan.club_member,
+                                member_plan.plan,
+                                assigned_by=user,
+                                change_reason="Автопродление клубного тарифа",
+                                auto_renew=True,
+                            )
                     succeeded += 1
                 else:
                     cancel_reserved_balance(balance_transaction)

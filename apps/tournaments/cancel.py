@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime, time
+from html import escape
 from typing import TYPE_CHECKING, cast
 
 from django.db import transaction
@@ -181,7 +182,7 @@ def _notify_cancelled(
         reason=message,
     )
     send_to_user_by_user(
-        user, message, skip_email=True, event_key="tournament.cancelled"
+        user, escape(message), skip_email=True, event_key="tournament.cancelled"
     )
     create_notification(
         user=user, message=message, url=url or "", event_key="tournament.cancelled"
@@ -720,7 +721,7 @@ def _notify_tournament_reopened(tournament: Tournament) -> None:
                 exc,
             )
         try:
-            send_to_user_by_user(user, message, event_key="tournament.reopened")
+            send_to_user_by_user(user, escape(message), event_key="tournament.reopened")
         except Exception as exc:
             logger.warning(
                 "Failed telegram reopen notify for user %s: %s",

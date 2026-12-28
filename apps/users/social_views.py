@@ -24,9 +24,14 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from loguru import logger
 
+from apps.core.email_service import (
+    send_login_method_changed_email,
+    send_password_changed_email,
+)
 from apps.core.redirects import get_safe_next_url
 
 from .models import Player, SocialAuthFlow, SocialIdentity, User
+from .reauth import confirm_account_owner
 from .social_avatar import import_social_avatar
 from .social_connections import connection_providers
 from .social_consent import (
@@ -72,6 +77,14 @@ def _failure(request: HttpRequest, message: str, next_url: str = "") -> HttpResp
     )
 
 
+def _has_unverified_email(user: User) -> bool:
+    """Проверить, что указанный email ещё не подтверждён владельцем.
+
+    Без этого можно заранее занять чужой адрес и оставить себе вход через соцсеть.
+    """
+    return bool(user.email) and not user.email_verified
+
+
 def _confirm_consent(
     request: HttpRequest,
     provider: str,
@@ -97,7 +110,14 @@ def _confirm_consent(
     )
     submitted = request.method == "POST" and "token" in request.POST
     form = SocialConsentForm(request.POST) if submitted else build_form(context)
-    if not submitted or not validate_form(form, context):
+    is_valid = submitted and validate_form(form, context)
+    user = cast(User, request.user)
+    owner_error = (
+        confirm_account_owner(user, request.POST.get("current_password", ""))
+        if connect and is_valid
+        else ""
+    )
+    if not is_valid or owner_error:
         if submitted and form.non_field_errors():
             errors = list(form.non_field_errors())
             form = SocialConsentForm({"token": build_form(context)["token"].value()})
@@ -116,6 +136,8 @@ def _confirm_consent(
                     ),
                     "external_provider": external_provider,
                     "connect": connect,
+                    "needs_password": connect and user.has_usable_password(),
+                    "owner_error": owner_error,
                     "register": not connect,
                     "next_url": next_url,
                 },
@@ -167,6 +189,12 @@ def start(request: HttpRequest, provider: str) -> HttpResponse:
     if not _registration_allowed(request):
         return _failure(request, "Слишком много попыток. Попробуйте позже.")
     next_url = get_safe_next_url(request)[:2000]
+    if connect and _has_unverified_email(cast(User, request.user)):
+        return _failure(
+            request,
+            "Сначала подтвердите email по ссылке из письма. Затем можно будет "
+            "подключить соцсеть.",
+        )
     login_only = (
         not connect
         and request.POST.get("process") != "signup"
@@ -272,11 +300,20 @@ def callback(request: HttpRequest, provider: str) -> HttpResponse:
                 if flow.login_only:
                     raise SocialAuthError
                 user = User.objects.select_for_update().get(pk=flow.connect_user_id)
-                if linked and linked.user_id != user.pk:
+                if (linked and linked.user_id != user.pk) or _has_unverified_email(
+                    user
+                ):
                     raise SocialAuthError
                 if not linked:
                     SocialIdentity.objects.create(
                         user=user, provider=provider, subject=identity["subject"]
+                    )
+                    transaction.on_commit(
+                        lambda: send_login_method_changed_email(
+                            user,
+                            user.email or "",
+                            f"К аккаунту подключён вход через {config.label}.",
+                        )
                     )
                 record_social_acceptance(flow, user)
                 target = flow.next_url
@@ -506,6 +543,9 @@ def set_password(request: HttpRequest) -> HttpResponse:
             request,
             "Сначала подтвердите email по ссылке из письма. Затем можно будет задать пароль.",
         )
+    owner_error = confirm_account_owner(user, "")
+    if owner_error:
+        return _failure(request, owner_error)
     form = SetPasswordForm(user, request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
         with transaction.atomic():
@@ -517,6 +557,7 @@ def set_password(request: HttpRequest) -> HttpResponse:
             locked_user.set_password(form.cleaned_data["new_password1"])
             locked_user.save(update_fields=["password"])
         update_session_auth_hash(request, locked_user)
+        send_password_changed_email(locked_user, request)
         messages.success(
             request, "Пароль задан. Теперь можно входить по email и паролю."
         )

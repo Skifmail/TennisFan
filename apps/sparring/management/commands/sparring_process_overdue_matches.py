@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from html import escape
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
@@ -100,7 +101,8 @@ class Command(BaseCommand):
         )
         telegram_text = (
             "⌛ <b>Спарринг отменён</b>\n\n"
-            f"{match.get_player1_display()} — {match.get_player2_display()}\n\n"
+            f"{escape(match.get_player1_display())} — "
+            f"{escape(match.get_player2_display())}\n\n"
             f"Результат не внесён в течение {OVERDUE_CANCEL_DAYS} дней после "
             "дедлайна. Рейтинг не изменился."
         )

@@ -90,7 +90,7 @@ x-app-env: &app-env
   CACHE_DEFAULT_TIMEOUT: ${CACHE_DEFAULT_TIMEOUT:-300}
   CACHE_SOCKET_CONNECT_TIMEOUT: ${CACHE_SOCKET_CONNECT_TIMEOUT:-2.0}
   CACHE_SOCKET_TIMEOUT: ${CACHE_SOCKET_TIMEOUT:-2.0}
-  SESSION_ENGINE: ${SESSION_ENGINE:-django.contrib.sessions.backends.signed_cookies}
+  SESSION_ENGINE: ${SESSION_ENGINE:-django.contrib.sessions.backends.db}
   # Gunicorn runtime (используются в /entrypoint.sh)
   GUNICORN_WORKERS: ${GUNICORN_WORKERS:-3}
   GUNICORN_THREADS: ${GUNICORN_THREADS:-4}

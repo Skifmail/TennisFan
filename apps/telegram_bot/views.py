@@ -627,9 +627,9 @@ def _handle_result_enter_callback(callback_query: dict[str, Any]) -> bool:
         return True
 
     side_text = (
-        f"первую ({match.get_player1_display()})."
+        f"первую ({escape(match.get_player1_display())})."
         if _proposer_is_side1(match, player)
-        else f"вторую ({match.get_player2_display()})."
+        else f"вторую ({escape(match.get_player2_display())})."
     )
 
     # Показываем кнопки выбора типа результата
@@ -761,9 +761,9 @@ def _handle_result_type_callback(callback_query: dict[str, Any]) -> bool:
             explicit_result=explicit_result,
         )
         side_text = (
-            f"первую ({match.get_player1_display()})."
+            f"первую ({escape(match.get_player1_display())})."
             if _proposer_is_side1(match, player)
-            else f"вторую ({match.get_player2_display()})."
+            else f"вторую ({escape(match.get_player2_display())})."
         )
         if explicit_result is not None:
             score_hint = (
@@ -1189,7 +1189,7 @@ def _handle_sparring_callback(
         for i, resp in enumerate(candidates, 1):
             r = resp.respondent
             fan_rating = int(r.total_points) if r.total_points else "—"
-            lines.append(f"<b>{i}.</b> {r} · FAN: {fan_rating}")
+            lines.append(f"<b>{i}.</b> {escape(str(r))} · FAN: {fan_rating}")
             keyboard.append(
                 [{"text": f"👤 {i}. {r}", "callback_data": f"sparring_cand_{resp.pk}"}]
             )
@@ -1785,7 +1785,7 @@ def _handle_menu_callback_action(
                     else "—"
                 )
                 lines.append(
-                    f"<b>{idx}. Турнир:</b> {t.name} · матчей: {match_count} · ближайший дедлайн: {deadline_str}"
+                    f"<b>{idx}. Турнир:</b> {escape(t.name)} · матчей: {match_count} · ближайший дедлайн: {deadline_str}"
                 )
                 matches_keyboard.append(
                     [
@@ -1870,7 +1870,7 @@ def _handle_menu_callback_action(
             )
             t_obj = Tournament.objects.filter(pk=selected_tournament_id).first()
             t_name = t_obj.name if t_obj else "Турнир"
-            header = f"🏆 <b>{t_name}</b>"
+            header = f"🏆 <b>{escape(t_name)}</b>"
 
         matches = list(
             matches_qs.select_related(
@@ -1892,8 +1892,8 @@ def _handle_menu_callback_action(
                 p1 = m.get_player1_display()
                 p2 = m.get_player2_display()
                 lines.append("─────────────────")
-                lines.append(f"<b>{i}.</b> {round_name}")
-                lines.append(f"   {p1}\n   vs\n   {p2}")
+                lines.append(f"<b>{i}.</b> {escape(round_name)}")
+                lines.append(f"   {escape(p1)}\n   vs\n   {escape(p2)}")
                 lines.append(f"   📅 Дедлайн: {deadline_str}")
                 btn_label = f"📝 Матч {i}: {round_name}"
                 if len(btn_label) > 64:
@@ -2570,7 +2570,7 @@ def _dispatch_user_bot_update(data: dict[str, Any]) -> JsonResponse:
                 sets_list, err = _parse_score_input(text)
                 if err or sets_list is None:
                     _send_message_required(
-                        chat_id, f"❌ {err or 'Не удалось распознать счёт.'}"
+                        chat_id, f"❌ {escape(err or 'Не удалось распознать счёт.')}"
                     )
                     return JsonResponse({"ok": True})
                 match = (

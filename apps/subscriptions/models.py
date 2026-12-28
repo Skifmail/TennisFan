@@ -589,12 +589,17 @@ class UserSubscription(models.Model):
             raise ValueError("Нельзя начислить отрицательное количество FANcoin.")
         if amount == 0:
             return
-        self.fancoin_balance += amount
-        self.save(update_fields=["fancoin_balance"])
+        with transaction.atomic():
+            current = type(self).objects.select_for_update().get(pk=self.pk)
+            current.fancoin_balance += amount
+            current.save(update_fields=["fancoin_balance"])
+            self.fancoin_balance = current.fancoin_balance
         try:
             from apps.tournaments.postpayment import try_settle_postpayment_for_user
 
-            try_settle_postpayment_for_user(self.user)
+            # Точка сохранения: сбой списания не должен отменять саму покупку.
+            with transaction.atomic():
+                try_settle_postpayment_for_user(self.user)
         except Exception:
             logger.exception(
                 "Не удалось автоматически списать FT по постоплате: user_id=%s",

@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Способ входа изменён</title>
+</head>
+<body>
+    <p>Здравствуйте, {{ user.get_full_name|default:"игрок TennisFan" }}!</p>
+    <p>{{ change }}</p>
+    <p>Время: {{ event_at|date:"d.m.Y H:i" }}</p>
+    <p>Если это были не вы, срочно обратитесь в поддержку. Если этот адрес ещё привязан к аккаунту, восстановите пароль: это отключит чужие входы и соцсети.</p>
+</body>
+</html>

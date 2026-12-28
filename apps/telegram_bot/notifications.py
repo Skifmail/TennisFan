@@ -214,7 +214,7 @@ def notify_tournament_registered(user: User, tournament: Tournament) -> None:
     grid_word = "групп" if is_tvd else "сетки"
     text = (
         f"🎾 <b>Вы зарегистрированы на турнир</b>\n\n"
-        f"«{tournament.name}» ({tournament.city})\n\n"
+        f"«{html.escape(tournament.name)}» ({html.escape(tournament.city)})\n\n"
         f"Ожидайте формирования {grid_word} {deadline_str}. "
         f"Мы пришлём уведомление о ваших матчах в этом турнире."
     )
@@ -228,7 +228,7 @@ def notify_tournament_removed_refund(
     if not bot.is_configured():
         return
     text = (
-        f"⚠️ <b>Вы сняты с турнира</b> «{tournament.name}».\n\n"
+        f"⚠️ <b>Вы сняты с турнира</b> «{html.escape(tournament.name)}».\n\n"
         "Взнос за участие был оплачен. Для возврата средств обратитесь к администратору через форму обратной связи по ссылке ниже."
     )
     reply_markup = (
@@ -253,7 +253,7 @@ def notify_postpayment_opened(
         return
     text = (
         f"💳 <b>Нужно оплатить турнир</b>\n\n"
-        f"Турнир: «{tournament.name}»\n"
+        f"Турнир: «{html.escape(tournament.name)}»\n"
         f"Сумма: {amount} ₽\n"
         f"Срок оплаты: {due_at_text}\n\n"
         f"{payment_url}"
@@ -269,7 +269,7 @@ def notify_postpayment_1h_reminder(
         return
     text = (
         f"⏰ <b>Напоминание об оплате турнира</b>\n\n"
-        f"Турнир: «{tournament.name}»\n"
+        f"Турнир: «{html.escape(tournament.name)}»\n"
         f"Срок оплаты: {due_at_text}\n\n"
         f"{payment_url}"
     )
@@ -282,7 +282,7 @@ def notify_postpayment_removed(user: User, tournament: Tournament) -> None:
         return
     text = (
         f"⚠️ <b>Регистрация отменена</b>\n\n"
-        f"Вы удалены из турнира «{tournament.name}», потому что срок постоплаты истёк."
+        f"Вы удалены из турнира «{html.escape(tournament.name)}», потому что срок постоплаты истёк."
     )
     send_to_user_by_user(user, text, event_key="tournament.unpaid_removed")
 
@@ -305,17 +305,17 @@ def _player_contact_lines(player: Player) -> list[str]:
     if tg_url:
         username = str(player.telegram or "").strip().lstrip("@")
         label = f"@{html.escape(username)}" if username else "профиль"
-        lines.append(f'Telegram: <a href="{tg_url}">{label}</a>')
+        lines.append(f'Telegram: <a href="{html.escape(tg_url)}">{label}</a>')
     wa_url = getattr(player, "whatsapp_url", None)
     if wa_url:
         lines.append(
-            f'WhatsApp: <a href="{wa_url}">{html.escape(str(player.whatsapp))}</a>'
+            f'WhatsApp: <a href="{html.escape(wa_url)}">{html.escape(str(player.whatsapp))}</a>'
         )
     max_url = getattr(player, "max_url", None)
     max_display = getattr(player, "max_contact_display", None)
     if max_url:
         label = html.escape(str(max_display)) if max_display else "профиль"
-        lines.append(f'MAX: <a href="{max_url}">{label}</a>')
+        lines.append(f'MAX: <a href="{html.escape(max_url)}">{label}</a>')
     elif max_display:
         lines.append(f"MAX: {html.escape(str(max_display))}")
     phone = str(getattr(getattr(player, "user", None), "phone", "") or "").strip()
@@ -438,14 +438,14 @@ def notify_bracket_formed(tournament: Tournament, subtitle: str | None = None) -
         return
     if subtitle:
         text = (
-            f"📋 <b>{subtitle}</b>\n\n"
-            f"«{tournament.name}»\n\n"
+            f"📋 <b>{html.escape(subtitle)}</b>\n\n"
+            f"«{html.escape(tournament.name)}»\n\n"
             "Ваши матчи уже в разделе «Мои матчи». Внесите результат до дедлайна."
         )
     else:
         text = (
             f"📋 <b>Сетка турнира сформирована</b>\n\n"
-            f"«{tournament.name}»\n\n"
+            f"«{html.escape(tournament.name)}»\n\n"
             "Ваши матчи уже в разделе «Мои матчи». Внесите результат до дедлайна."
         )
     reply_markup = {
@@ -869,7 +869,7 @@ def notify_proposal_rejected(proposal: MatchResultProposal) -> None:
 
     # Определяем информацию о турнире/спарринге
     if match.tournament:
-        tournament_info = f"Турнир: {match.tournament.name}"
+        tournament_info = f"Турнир: {html.escape(match.tournament.name)}"
     elif match.is_sparring():
         tournament_info = "Спарринг (личная встреча)"
     else:
@@ -878,10 +878,10 @@ def notify_proposal_rejected(proposal: MatchResultProposal) -> None:
     text = (
         "❌ <b>Результат отклонён</b>\n\n"
         f"{tournament_info}\n"
-        f"Матч: {match.get_player1_display()} vs {match.get_player2_display()}\n"
+        f"Матч: {html.escape(match.get_player1_display())} vs {html.escape(match.get_player2_display())}\n"
         f"Ваш результат: {result}\n"
         f"Счёт: {score}\n\n"
-        f"<b>{opponent}</b> отклонил(а) предложенный счёт.\n"
+        f"<b>{html.escape(opponent)}</b> отклонил(а) предложенный счёт.\n"
         "Введите результат заново (Мои матчи → Внести результат)."
     )
     ok = send_to_user_by_user(proposer_user, text, event_key="match.proposal_updated")
@@ -992,7 +992,7 @@ def notify_extension_approved(extension_request: DeadlineExtensionRequest) -> No
 
     # Определяем информацию о турнире/спарринге
     if match.tournament:
-        match_info = f"Матч «{match.tournament.name}»"
+        match_info = f"Матч «{html.escape(match.tournament.name)}»"
     elif match.is_sparring():
         match_info = "Спарринговый матч"
     else:
@@ -1271,8 +1271,8 @@ def notify_tournament_start(tournament: Tournament) -> None:
     )
     text = (
         f"🏟 <b>Турнир начинается</b>\n\n"
-        f"«{tournament.name}»\n"
-        f"📍 {tournament.city}\n"
+        f"«{html.escape(tournament.name)}»\n"
+        f"📍 {html.escape(tournament.city)}\n"
         f"📅 {start_str}\n\n"
         "Проверьте свои матчи в разделе «Мои матчи» и внесите результат до дедлайна."
     )

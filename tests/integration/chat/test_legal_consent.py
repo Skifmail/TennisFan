@@ -227,7 +227,7 @@ def test_disclosure_when_fields_not_selected_should_hide_name_photo_and_profile_
         user=user, room_id=member.room_id, text="Привет", client_id=uuid4()
     )
     payload = services.serialize_message(message)
-    assert payload["author"] == f"Участник #{user.pk}"
+    assert payload["author"] == member.public_label
     assert payload["avatar"] == payload["profile_url"] == ""
     assert payload["conditions_url"]
 
@@ -599,7 +599,7 @@ def test_photo_when_choice_recorded_should_publish_only_permitted_profile_photo(
     assert payload["avatar"] == (
         player.avatar.url if show_avatar and has_avatar else ""
     )
-    assert payload["author"] == f"Участник #{user.pk}"
+    assert payload["author"] == member.public_label
     assert payload["profile_url"] == ""
     assert member.disclosure_reviewed
 
@@ -641,7 +641,7 @@ def test_join_when_optional_choice_made_should_record_only_confirmed_documents(
         )
         payload = services.serialize_message(message)
         assert not payload["is_deleted"]
-        assert payload["author"] == f"Участник #{user.pk}"
+        assert payload["author"] == member.public_label
         assert payload["avatar"] == ""
     client.post(reverse("chat:withdraw_consent", args=[member.room_id]))
     withdrawal = LegalAcceptanceLog.objects.get(user=user, source="chat_withdrawal")
@@ -700,7 +700,7 @@ def test_join_when_optional_consent_disabled_later_should_hide_previous_profile_
         == 1
     )
     payload = services.serialize_message(message)
-    assert payload["author"] == f"Участник #{user.pk}"
+    assert payload["author"] == member.public_label
     assert payload["avatar"] == ""
     assert payload["text"] == "Остаюсь в чате"
     assert not payload["is_deleted"]

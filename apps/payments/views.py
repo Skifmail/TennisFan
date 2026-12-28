@@ -3,7 +3,11 @@ from __future__ import annotations
 import json
 import logging
 import secrets
+from collections.abc import Callable
+from datetime import timedelta
 from decimal import Decimal
+from functools import partial
+from math import ceil
 from typing import TYPE_CHECKING, cast
 from urllib.parse import urlencode
 
@@ -23,7 +27,14 @@ from loguru import logger as payment_log
 
 from apps.core.models import LegalAcceptanceLog
 from apps.legal.utils import get_legal_document_version
-from apps.subscriptions.models import SubscriptionTier
+from apps.subscriptions.models import SubscriptionTier, UserSubscription
+from apps.subscriptions.purchase import (
+    FIRST_OFFER_KEY,
+    REFUND_REQUIRED_KEY,
+    activate_paid_subscription,
+    get_carried_time,
+)
+from apps.subscriptions.utils import get_subscription_purchase_amount
 from apps.tournaments.entry_payment import (
     cancel_pending_entry_invoice,
     close_expected_onsite_payments,
@@ -40,6 +51,7 @@ from apps.tournaments.postpayment import (
 )
 from apps.users.models import User
 
+from .amounts import parse_donation_amount
 from .forms import DonateForm
 from .models import PaymentRecord, SavedPaymentMethod
 from .yookassa_client import (
@@ -50,7 +62,7 @@ from .yookassa_client import (
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from apps.clubs.models import ClubMemberBalanceTransaction
+    from apps.clubs.models import ClubMemberBalanceTransaction, ClubPlayerPlan
 
 
 def _get_request_ip(request: HttpRequest) -> str | None:
@@ -204,7 +216,14 @@ def _tournament_payment_unavailable_reason(
             "До этого платить не нужно."
         )
     if not user_is_registered(tournament, user):
-        return get_registration_closed_reason(tournament)
+        closed_reason = get_registration_closed_reason(tournament)
+        if closed_reason:
+            return closed_reason
+        # Оплата регистрирует игрока, поэтому допуск проверяется теми же правилами.
+        from apps.tournaments.views import _check_user_can_register_for_tournament
+
+        _, reason = _check_user_can_register_for_tournament(user, tournament)
+        return reason
     return None
 
 
@@ -380,6 +399,28 @@ def _build_preview_redirect(request: HttpRequest, payment_type: str | None):
     return redirect(f"{base_url}?{query_string}" if query_string else base_url)
 
 
+def _get_tier_change_details(
+    user: User, tier: SubscriptionTier
+) -> list[tuple[str, str]]:
+    """Показать до оплаты, сколько дней прежнего тарифа перейдёт в новый."""
+    subscription = UserSubscription.objects.filter(user=user).first()
+    if subscription is None or subscription.tier_id == tier.pk:
+        return []
+    now = timezone.now()
+    if subscription.end_date is None or subscription.end_date <= now:
+        return []
+    city = getattr(getattr(user, "player", None), "city", None) or ""
+    one_day = timedelta(days=1)
+    carried_days = ceil(get_carried_time(subscription, tier, city, now) / one_day)
+    remaining_days = ceil((subscription.end_date - now) / one_day)
+    return [
+        (
+            f"Остаток тарифа «{subscription.tier.get_name_display()}»",
+            f"{remaining_days} дн. → {carried_days} дн. нового тарифа",
+        )
+    ]
+
+
 def donate_view(request: HttpRequest) -> HttpResponse:
     """Страница доната — доступна всем пользователям.
 
@@ -447,45 +488,16 @@ def payment_preview(request: HttpRequest) -> HttpResponse:
     if payment_type == "subscription":
         tier_id = request.GET.get("id")
         tier = get_object_or_404(SubscriptionTier, pk=tier_id)
-        # Эффективная цена: региональная при наличии, иначе из тарифа
-        effective_price = tier.price
-        user_city = "moscow"
-        if request.user.is_authenticated:
-            try:
-                player = getattr(request.user, "player", None)
-                if player and player.city:
-                    city_val = player.city.lower().strip()
-                    user_city = (
-                        "moscow"
-                        if city_val in ("moscow", "moskva", "москва")
-                        else city_val
-                    )
-            except Exception:
-                pass
-        if user_city != "moscow":
-            from apps.subscriptions.models import RegionalTierPrice
-
-            rp = RegionalTierPrice.objects.filter(tier=tier).first()
-            if rp:
-                effective_price = rp.price
-        # Первая подписка за 1 ₽ (если тариф участвует и игрок ещё ни разу не покупал)
-        first_time_one_ruble = False
-        if tier.first_subscription_one_ruble and request.user.is_authenticated:
-            try:
-                if (
-                    getattr(request.user, "player", None)
-                    and not request.user.player.has_ever_paid_subscription
-                ):
-                    first_time_one_ruble = True
-            except Exception:
-                pass
-        amount = Decimal("1") if first_time_one_ruble else effective_price
+        amount, first_time_one_ruble = get_subscription_purchase_amount(
+            request.user, tier
+        )
         details = [
             ("Тариф", tier.get_name_display()),
             ("Срок действия", tier.duration_label),
         ]
         if first_time_one_ruble:
             details.append(("Акция", "Первая подписка за 1 ₽"))
+        details.extend(_get_tier_change_details(cast(User, request.user), tier))
         context = {
             "title": f"Подписка: {tier.get_name_display()}",
             "description": "Подписка на сервис TennisFan",
@@ -708,15 +720,11 @@ def payment_preview(request: HttpRequest) -> HttpResponse:
         }
 
     elif payment_type == "donation":
-        amount = request.GET.get("amount")
         comment = request.GET.get("comment", "")
         name_or_email = request.GET.get("name_or_email", "")
 
-        try:
-            amount_decimal = Decimal(str(amount or "0").replace(",", "."))
-        except Exception:
-            amount_decimal = Decimal("0")
-        if amount_decimal <= 0:
+        amount_decimal = parse_donation_amount(request.GET.get("amount"))
+        if amount_decimal is None:
             messages.warning(request, "Укажите сумму для доната.")
             return redirect(reverse("donate"))
 
@@ -803,12 +811,26 @@ def payment_process(request: HttpRequest) -> HttpResponse:
     club_payment_settings = None
     club_payment_secret = ""
 
-    # Сумма и описание для ЮKassa (нормализуем запятую в точку — форма может отдать "100,00" в русской локали)
-    amount_raw = (request.POST.get("amount") or "").strip().replace(",", ".")
-    try:
-        amount_decimal = Decimal(amount_raw or "0")
-    except Exception:
-        amount_decimal = Decimal("0")
+    # Из браузера сумму берём только для доната: остальные цены считает сервер.
+    amount_decimal = Decimal("0")
+    is_first_offer = False
+    if payment_type == "donation":
+        amount_decimal = parse_donation_amount(request.POST.get("amount")) or Decimal(
+            "0"
+        )
+    elif payment_type == "subscription":
+        tier_id = (request.POST.get("id") or "").strip()
+        purchased_tier = (
+            SubscriptionTier.objects.filter(pk=int(tier_id)).first()
+            if tier_id.isdecimal()
+            else None
+        )
+        if purchased_tier is None:
+            messages.error(request, "Тариф не найден. Выберите подписку ещё раз.")
+            return redirect("pricing")
+        amount_decimal, is_first_offer = get_subscription_purchase_amount(
+            request.user, purchased_tier
+        )
 
     if payment_type == "tournament":
         invoice_id_raw = (request.POST.get("invoice") or "").strip()
@@ -1151,6 +1173,9 @@ def payment_process(request: HttpRequest) -> HttpResponse:
     if balance_transaction is not None:
         record_metadata["balance_transaction_id"] = str(balance_transaction.id)
 
+    if is_first_offer:
+        record_metadata[FIRST_OFFER_KEY] = "1"
+
     # CREATE PENDING RECORD
     _create_payment_record(
         user=payment_user,
@@ -1343,6 +1368,113 @@ def _finalize_successful_tournament_payment(payment_record: PaymentRecord) -> No
     transaction.on_commit(lambda: _progress_tournament_after_payment(tournament.pk))
 
 
+def _notify_donation_received(record: PaymentRecord) -> None:
+    """Поблагодарить за донат и сообщить о нём администраторам."""
+    metadata = record.metadata or {}
+    amount = str(record.amount)
+    try:
+        from apps.core.email_service import send_donation_thanks_email
+
+        send_donation_thanks_email(record.user, amount)
+    except Exception:
+        payment_log.exception("Ошибка письма о донате {}", record.pk)
+    try:
+        from apps.core.telegram_notify import notify_donation
+
+        notify_donation(
+            amount=amount,
+            name_or_email=metadata.get("name_or_email", ""),
+            comment=metadata.get("comment", ""),
+        )
+    except Exception:
+        payment_log.exception("Ошибка Telegram о донате {}", record.pk)
+
+
+def _notify_subscription_paid(
+    record: PaymentRecord, subscription: UserSubscription
+) -> None:
+    """Сообщить о выданной подписке, не отменяя её из-за сбоя уведомлений."""
+    amount = str(record.amount)
+    try:
+        from apps.core.telegram_notify import notify_subscription_purchase
+
+        notify_subscription_purchase(record.user, subscription.tier, amount_paid=amount)
+    except Exception:
+        payment_log.exception("Ошибка Telegram о подписке, платёж {}", record.pk)
+    try:
+        from apps.subscriptions.utils import send_subscription_purchase_email
+
+        send_subscription_purchase_email(
+            user=record.user, subscription=subscription, amount_paid=amount
+        )
+    except Exception:
+        payment_log.exception("Ошибка письма о подписке, платёж {}", record.pk)
+
+
+def _grant_club_plan(record: PaymentRecord) -> ClubPlayerPlan | None:
+    """Выдать клубный тариф действующему участнику клуба."""
+    from apps.clubs.models import ClubMember, ClubMemberStatus, ClubPlayerPlan
+    from apps.clubs.plan_services import purchase_member_plan
+
+    if not record.item_id.isdecimal():
+        return None
+    plan = (
+        ClubPlayerPlan.objects.select_related("club")
+        .filter(pk=int(record.item_id))
+        .first()
+    )
+    if plan is None:
+        return None
+    member = (
+        ClubMember.objects.select_related("club")
+        .filter(club=plan.club, user=record.user, status=ClubMemberStatus.ACTIVE)
+        .first()
+    )
+    if member is not None:
+        try:
+            purchase_member_plan(
+                member,
+                plan,
+                assigned_by=cast(User, record.user),
+                change_reason="Оплата клубного тарифа",
+                auto_renew=(record.metadata or {}).get("enable_autopay") == "1",
+            )
+        except Exception:
+            logger.exception("purchase_member_plan failed")
+    return cast("ClubPlayerPlan", plan)
+
+
+def _notify_club_plan_paid(record: PaymentRecord, plan: ClubPlayerPlan) -> None:
+    """Отправить квитанцию за клубный тариф."""
+    try:
+        from apps.core.email_service import send_club_plan_receipt_email
+
+        send_club_plan_receipt_email(
+            record.user,
+            club_name=plan.club.name,
+            plan_name=plan.name,
+            amount=str(record.amount),
+            auto_renew=(record.metadata or {}).get("enable_autopay") == "1",
+        )
+    except Exception:
+        payment_log.exception("Ошибка квитанции клуба, платёж {}", record.pk)
+
+
+def _grant_paid_service(record: PaymentRecord) -> Callable[[], None] | None:
+    """Выдать услугу и вернуть уведомление, которое отправляют после фиксации."""
+    if record.payment_type == "donation":
+        return partial(_notify_donation_received, record)
+    if record.payment_type == "subscription":
+        subscription = activate_paid_subscription(record)
+        if subscription is not None:
+            return partial(_notify_subscription_paid, record, subscription)
+    elif record.payment_type == "club_plan":
+        plan = _grant_club_plan(record)
+        if plan is not None:
+            return partial(_notify_club_plan_paid, record, plan)
+    return None
+
+
 def finalize_successful_payment(
     payment_record: PaymentRecord, request: HttpRequest | None = None
 ) -> None:
@@ -1352,136 +1484,51 @@ def finalize_successful_payment(
         return
     if payment_record.status != "succeeded":
         return
+    with transaction.atomic():
+        notify = _grant_paid_service(payment_record)
+    _finish_paid_service(payment_record, notify)
 
-    payment_type = payment_record.payment_type
-    item_id = payment_record.item_id
-    user = payment_record.user
+
+def _finish_paid_service(
+    record: PaymentRecord, notify: Callable[[], None] | None
+) -> None:
+    """Отправить уведомления и сохранить карту после фиксации выдачи."""
+    if notify is not None:
+        notify()
+    if not (record.metadata or {}).get(REFUND_REQUIRED_KEY):
+        _save_autopay_method(record)
+
+
+def _confirm_paid_record(payment_record: PaymentRecord) -> None:
+    """Перевести платёж в оплаченные и выдать услугу ровно один раз.
+
+    Вебхук и возврат на сайт приходят одновременно. Блокировка строки пропускает
+    к выдаче только первый запрос, а при сбое платёж остаётся ожидающим, и
+    повторный вебхук завершает выдачу.
+
+    Args:
+        payment_record (PaymentRecord): Платёж, успех которого подтвердил шлюз.
+    """
+    if payment_record.payment_type == "tournament":
+        PaymentRecord.objects.filter(pk=payment_record.pk).update(status="succeeded")
+        payment_record.status = "succeeded"
+        finalize_successful_payment(payment_record)
+        return
+    with transaction.atomic():
+        record = PaymentRecord.objects.select_for_update().get(pk=payment_record.pk)
+        if record.status == "succeeded":
+            return
+        record.status = "succeeded"
+        record.save(update_fields=["status"])
+        notify = _grant_paid_service(record)
+    _finish_paid_service(record, notify)
+
+
+def _save_autopay_method(payment_record: PaymentRecord) -> None:
+    """Сохранить карту для автопродления, если покупатель его включил."""
     metadata = payment_record.metadata or {}
-
-    amount_str = str(payment_record.amount)
-
-    if payment_type == "donation":
-        try:
-            from apps.core.email_service import send_donation_thanks_email
-
-            send_donation_thanks_email(user, amount_str)
-        except Exception:
-            pass
-        try:
-            from apps.core.telegram_notify import notify_donation
-
-            notify_donation(
-                amount=amount_str,
-                name_or_email=metadata.get("name_or_email", ""),
-                comment=metadata.get("comment", ""),
-            )
-        except Exception as e:
-            logger.warning("Telegram notify_donation failed: %s", e)
-
-    elif payment_type == "subscription" and item_id:
-        try:
-            tier_id = int(item_id)
-        except (TypeError, ValueError):
-            tier_id = None
-        if tier_id is not None:
-            tier = SubscriptionTier.objects.filter(pk=tier_id).first()
-            if tier:
-                from apps.subscriptions.models import UserSubscription
-                from apps.subscriptions.views import _mark_user_paid_subscription
-
-                sub, created = UserSubscription.objects.get_or_create(
-                    user=user,
-                    defaults={"tier": tier, "end_date": timezone.now()},
-                )
-                sub.tier = tier
-                sub.is_active = True
-                sub.cancelled_at = None
-                now = timezone.now()
-                if created:
-                    sub.start_date = now
-                    sub.end_date = tier.apply_duration(now)
-                else:
-                    base = sub.end_date if sub.end_date and sub.end_date > now else now
-                    sub.end_date = tier.apply_duration(base)
-                from apps.subscriptions.utils import normalize_city_for_pricing
-
-                city = getattr(user, "player", None) and getattr(
-                    user.player, "city", None
-                )
-                sub.purchase_city = normalize_city_for_pricing(city or "")
-                sub.save()
-                if not tier.is_unlimited and tier.fancoin_per_purchase > 0:
-                    sub.add_fancoin(tier.fancoin_per_purchase)
-                _mark_user_paid_subscription(user)
-                try:
-                    from apps.core.telegram_notify import notify_subscription_purchase
-
-                    notify_subscription_purchase(user, tier, amount_paid=amount_str)
-                except Exception as e:
-                    logger.warning(
-                        "Telegram notify_subscription_purchase failed: %s", e
-                    )
-                try:
-                    from apps.subscriptions.utils import (
-                        send_subscription_purchase_email,
-                    )
-
-                    send_subscription_purchase_email(
-                        user=user, subscription=sub, amount_paid=amount_str
-                    )
-                except Exception:
-                    pass
-
-    elif payment_type == "club_plan" and item_id:
-        try:
-            plan_id = int(item_id)
-        except (TypeError, ValueError):
-            plan_id = None
-        if plan_id is not None:
-            from apps.clubs.models import ClubPlayerPlan
-
-            plan = (
-                ClubPlayerPlan.objects.select_related("club").filter(pk=plan_id).first()
-            )
-            if plan:
-                from apps.clubs.plan_services import purchase_member_plan
-
-                auto_renew_enabled = metadata.get("enable_autopay") == "1"
-                from apps.clubs.models import ClubMember, ClubMemberStatus
-
-                member = (
-                    ClubMember.objects.select_related("club")
-                    .filter(
-                        club=plan.club,
-                        user=user,
-                        status=ClubMemberStatus.ACTIVE,
-                    )
-                    .first()
-                )
-                if member:
-                    try:
-                        purchase_member_plan(
-                            member,
-                            plan,
-                            assigned_by=user,
-                            change_reason="Оплата клубного тарифа",
-                            auto_renew=auto_renew_enabled,
-                        )
-                    except Exception:
-                        logger.exception("purchase_member_plan failed")
-                try:
-                    from apps.core.email_service import send_club_plan_receipt_email
-
-                    send_club_plan_receipt_email(
-                        user,
-                        club_name=plan.club.name,
-                        plan_name=plan.name,
-                        amount=amount_str,
-                        auto_renew=auto_renew_enabled,
-                    )
-                except Exception:
-                    pass
-
+    payment_type = payment_record.payment_type
+    user = payment_record.user
     if metadata.get("enable_autopay") == "1" and payment_record.yookassa_payment_id:
         try:
             from apps.payments.yookassa_client import (
@@ -1552,7 +1599,7 @@ def yookassa_webhook(request: HttpRequest) -> HttpResponse:
 
     payment_obj = data.get("object", {})
     payment_id = payment_obj.get("id")
-    if not payment_id:
+    if not payment_id or not isinstance(payment_id, str):
         return HttpResponse(status=200)
 
     try:
@@ -1592,9 +1639,7 @@ def yookassa_webhook(request: HttpRequest) -> HttpResponse:
         status = get_payment_status(payment_id)
 
     if status == "succeeded":
-        pr.status = "succeeded"
-        pr.save(update_fields=["status"])
-        finalize_successful_payment(pr)
+        _confirm_paid_record(pr)
 
     return HttpResponse(status=200)
 
@@ -1612,6 +1657,7 @@ def payment_return(request: HttpRequest) -> HttpResponse:
     payment_type = pending.get("payment_type")
     item_id = pending.get("item_id")
     next_url = pending.get("next", "").strip()
+    needs_refund = False
 
     if payment_id:
         try:
@@ -1644,16 +1690,24 @@ def payment_return(request: HttpRequest) -> HttpResponse:
                     status = get_payment_status(payment_id)
 
                 if status == "succeeded":
-                    pr.status = "succeeded"
-                    pr.save(update_fields=["status"])
-                    finalize_successful_payment(pr, request)
+                    _confirm_paid_record(pr)
             elif pr.status == "succeeded" and pr.payment_type == "tournament":
                 finalize_successful_payment(pr, request)
+            pr.refresh_from_db()
+            needs_refund = bool((pr.metadata or {}).get(REFUND_REQUIRED_KEY))
         except PaymentRecord.DoesNotExist:
             pass
 
     del request.session["yookassa_pending"]
     request.session.modified = True
+
+    if needs_refund:
+        messages.warning(
+            request,
+            "Акция «первая подписка за 1 ₽» уже использована, поэтому второй "
+            "платёж не продлил подписку. Напишите в поддержку, чтобы вернуть 1 ₽.",
+        )
+        return redirect("pricing")
 
     if payment_type == "donation" and not request.user.is_authenticated:
         messages.success(request, "Спасибо за поддержку проекта!")

@@ -44,7 +44,14 @@ from .forms import (
     PlayerProfileForm,
     UserRegistrationForm,
 )
-from .models import EmailVerificationToken, Notification, NtrpTestResult, Player, User
+from .models import (
+    EmailVerificationToken,
+    Notification,
+    NtrpTestResult,
+    Player,
+    SocialIdentity,
+    User,
+)
 from .notification_inbox import build_inbox_context
 from .rating_utils import get_starting_points
 from .sport_rating import (
@@ -123,7 +130,16 @@ class PasswordResetConfirmNotifyView(auth_views.PasswordResetConfirmView):
         Returns:
             HttpResponse: Ответ базового обработчика.
         """
-        response = super().form_valid(form)
+        with transaction.atomic():
+            response = super().form_valid(form)
+            # Привязку мог добавить тот, от кого владелец восстанавливает доступ.
+            removed, _ = SocialIdentity.objects.filter(user=form.user).delete()
+        if removed:
+            messages.info(
+                self.request,
+                "Для безопасности мы отключили вход через соцсети. "
+                "Подключите их заново в редактировании профиля.",
+            )
         try:
             user = form.user
             from apps.core.email_service import send_password_changed_email
@@ -1339,9 +1355,10 @@ def profile_edit(request):
     next_url = get_safe_next_url(request)
 
     if request.method == "POST":
+        user = User.objects.select_for_update().get(pk=request.user.pk)
         player = Player.objects.select_for_update().get(pk=player.pk)
         form = PlayerProfileForm(
-            request.POST, request.FILES, instance=player, user=request.user
+            request.POST, request.FILES, instance=player, user=user
         )
         if form.is_valid():
             form.save()
@@ -1425,17 +1442,22 @@ def verify_email_confirm(request, token: str):
     if verification is None:
         messages.error(request, "Ссылка подтверждения недействительна.")
         return redirect("login")
-    if verification.used_at is not None:
-        messages.info(request, "Этот токен уже был использован.")
-        return redirect("login")
     if verification.expires_at <= timezone.now():
         messages.error(request, "Срок действия ссылки истёк.")
         return redirect("login")
-    verification.used_at = timezone.now()
-    verification.save(update_fields=["used_at"])
-    user = verification.user
-    user.email_verified = True
-    user.save(update_fields=["email_verified"])
+    with transaction.atomic():
+        # Смена адреса гасит ссылки под той же блокировкой, поэтому старая
+        # ссылка не подтвердит новый адрес.
+        user = User.objects.select_for_update().get(pk=verification.user_id)
+        is_consumed = EmailVerificationToken.objects.filter(
+            pk=verification.pk, used_at__isnull=True
+        ).update(used_at=timezone.now())
+        if is_consumed:
+            user.email_verified = True
+            user.save(update_fields=["email_verified"])
+    if not is_consumed:
+        messages.info(request, "Этот токен уже был использован.")
+        return redirect("login")
     messages.success(request, "Email успешно подтверждён.")
     player = getattr(user, "player", None)
     try_auto_verify(player)

@@ -28,6 +28,7 @@ from .consent import (
     publish_disclosure_change,
 )
 from .domain import MAX_DATABASE_ID, ChatError
+from .governance import release_roles
 from .models import (
     ChatArchive,
     ChatInvitationCampaign,
@@ -717,6 +718,9 @@ class ChatMembershipAdmin(_RoomChildAdmin):
                 target=obj.user,
                 action="moderator_added" if obj.is_moderator else "moderator_removed",
             )
+        if isinstance(obj, ChatMembership) and not obj.is_active:
+            room = ChatRoom.objects.select_for_update().get(pk=room_id)
+            release_roles(room=room, member=obj, actor=cast(User, request.user))
         if isinstance(obj, ChatMembership) and review_changed:
             if obj.consented_at:
                 LegalAcceptanceLog.objects.create(
@@ -740,6 +744,21 @@ class ChatMembershipAdmin(_RoomChildAdmin):
                 )
             publish_disclosure_change(room_id=room_id, user_id=obj.user_id)
         transaction.on_commit(lambda: publish_room_change(room_id))
+
+    def delete_model(self, request: HttpRequest, obj: Model) -> None:
+        """Снимает роли до удаления, чтобы они не вернулись при новом вступлении.
+
+        Args:
+            request: Подтверждённый запрос сотрудника.
+            obj: Удаляемое участие.
+        """
+        if isinstance(obj, ChatMembership):
+            with transaction.atomic():
+                room = ChatRoom.objects.select_for_update().get(pk=obj.room_id)
+                release_roles(room=room, member=obj, actor=cast(User, request.user))
+                super().delete_model(request, obj)
+            return
+        super().delete_model(request, obj)
 
     def delete_view(
         self,

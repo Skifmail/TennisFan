@@ -6,6 +6,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
+from html import escape
 from typing import TYPE_CHECKING, Literal, cast
 
 from django.db import transaction
@@ -402,7 +403,7 @@ def _send_fancoin_settled_notification(
         intro = "Вступительный взнос покрыт с баланса подписки."
     text = (
         f"✅ <b>Участие в турнире подтверждено</b>\n\n"
-        f"Турнир: «{tournament.name}»\n"
+        f"Турнир: «{escape(tournament.name)}»\n"
         f"{intro}\n"
         f"Списано: {TOURNAMENT_REGISTRATION_COST} FT\n"
         f"Остаток FT: {balance}\n\n"
@@ -833,7 +834,7 @@ def _send_postpayment_opened_notification(
     )
     text = (
         f"🎾 <b>Нужно оплатить участие в турнире</b>\n\n"
-        f"Турнир: «{tournament.name}»\n"
+        f"Турнир: «{escape(tournament.name)}»\n"
         f"Сумма: {amount_str} ₽\n"
         f"Оплатить до: {due_local}\n\n"
         f"Ссылка на оплату: {payment_url}{onsite_tg_line}"
@@ -899,7 +900,7 @@ def resend_postpayment_payment_link(
     )
     text = (
         f"🔔 <b>Напоминание: оплатите участие</b>\n\n"
-        f"Турнир: «{tournament.name}»\n"
+        f"Турнир: «{escape(tournament.name)}»\n"
         f"Сумма: {amount_str} ₽\n"
         f"Оплатить до: {due_local}\n\n"
         f"Ссылка на оплату: {payment_url}{onsite_tg_line}"
@@ -1431,7 +1432,7 @@ def cancel_postpayment_window(
         reason_suffix = f" ({reason})" if reason else ""
         msg = (
             f"⏸ <b>Окно оплаты приостановлено</b>\n\n"
-            f"Сбор оплаты взноса по турниру «{tournament.name}» временно остановлен{reason_suffix}. "
+            f"Сбор оплаты взноса по турниру «{escape(tournament.name)}» временно остановлен{escape(reason_suffix)}. "
             "Оплачивать старую ссылку сейчас не нужно — вы остаётесь в списке участников."
         )
         plain_msg = (
@@ -1505,7 +1506,7 @@ def send_1h_reminders() -> int:
         )
         text = (
             f"⏰ <b>Напоминание об оплате</b>\n\n"
-            f"До конца срока оплаты турнира «{invoice.tournament.name}» остался 1 час.\n"
+            f"До конца срока оплаты турнира «{escape(invoice.tournament.name)}» остался 1 час.\n"
             f"Ссылка: {payment_url}{onsite_tg_line}"
         )
         send_to_user_by_user(
@@ -1564,7 +1565,7 @@ def notify_postpayment_switched_to_onsite(
     amount_str = f"{amount:.0f}" if amount == int(amount) else str(amount)
     text = (
         f"🎾 <b>Выбрана оплата на корте</b>\n\n"
-        f"Турнир: «{tournament.name}»\n"
+        f"Турнир: «{escape(tournament.name)}»\n"
         f"Сумма к оплате на корте: {amount_str} ₽\n\n"
         "Онлайн-счёт постоплаты отменён. Организатор подтвердит получение взноса на месте."
     )

@@ -315,6 +315,32 @@ def _club_plan_period_end(plan: ClubPlayerPlan, base=None):
     return (base or timezone.now()) + timedelta(days=_get_plan_duration_days(plan))
 
 
+def is_plan_payment_fulfilled(member: ClubMember, payment_id: str) -> bool:
+    """Проверить под блокировкой участника, выдан ли тариф по этому платежу.
+
+    Вебхук, возврат на сайт и автосписание сообщают об одном платеже. Вызывать
+    внутри транзакции, в которой затем сохраняются запись об оплате и тариф.
+
+    Args:
+        member (ClubMember): Плательщик.
+        payment_id (str): Идентификатор платежа ЮKassa.
+
+    Returns:
+        bool: ``True``, если платёж уже учтён.
+    """
+    from apps.payments.models import PaymentRecord
+
+    ClubMember.objects.select_for_update().get(pk=member.pk)
+    return bool(
+        PaymentRecord.objects.filter(
+            user_id=member.user_id,
+            yookassa_payment_id=payment_id,
+            payment_type=PaymentRecord.PaymentType.CLUB_PLAN,
+            status="succeeded",
+        ).exists()
+    )
+
+
 def purchase_member_plan(
     member: ClubMember,
     plan: ClubPlayerPlan,

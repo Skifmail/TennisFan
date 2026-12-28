@@ -53,6 +53,15 @@
                     {% if form.terms.errors %}<ul id="{{ form.terms.auto_id }}_error" class="social-consent__field-errors" role="alert">{% for error in form.terms.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
                 </div>
             </fieldset>
+            {% if needs_password %}
+            <div class="social-consent__password">
+                <label for="id_current_password">Текущий пароль от TennisFan</label>
+                <input type="password" name="current_password" id="id_current_password" class="form-control" autocomplete="current-password" required{% if owner_error %} aria-invalid="true" aria-describedby="current_password_error"{% endif %}>
+                {% if owner_error %}<p id="current_password_error" class="social-consent__password-error" role="alert">{{ owner_error }}</p>{% endif %}
+            </div>
+            {% elif owner_error %}
+            <div class="social-consent__error-summary" role="alert">{{ owner_error }}</div>
+            {% endif %}
             <p class="social-consent__note">Этот шаг не оформляет подписку, оплату или согласие на рекламу. Внешний сервис отдельно предложит подтвердить доступ к данным.</p>
             <div class="social-consent__actions">
                 <button type="submit" class="btn btn-primary">Продолжить через {{ provider_label }}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></button>

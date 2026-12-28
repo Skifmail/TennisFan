@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+from html import escape
 from typing import cast
 
 from django.core.management.base import BaseCommand
@@ -43,7 +44,8 @@ def _notify_overdue_participants(match: Match) -> None:
     )
     telegram_text = (
         "⏰ <b>Дедлайн спарринга прошёл</b>\n\n"
-        f"{match.get_player1_display()} — {match.get_player2_display()}\n\n"
+        f"{escape(match.get_player1_display())} — "
+        f"{escape(match.get_player2_display())}\n\n"
         "Внесите результат сегодня. Через 2 дня матч будет отменён, "
         "рейтинг не изменится."
     )

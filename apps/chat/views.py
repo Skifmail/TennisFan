@@ -290,7 +290,7 @@ def room(request: HttpRequest, room_id: int) -> HttpResponse:
             ).count(),
             "chat_config": {
                 "roomId": room_id,
-                "userId": request.user.pk,
+                "userId": member.public_id,
                 "actionUrl": f"/chats/api/rooms/{room_id}/action/",
                 "historyUrl": f"/chats/api/rooms/{room_id}/history/",
                 "syncUrl": f"/chats/api/rooms/{room_id}/sync/",
@@ -360,7 +360,6 @@ def _participant_cards(
                 emoji = emojis.get(member.user_id, FALLBACK_EMOJI)
         cards.append(
             {
-                "id": member.user_id,
                 "label": label,
                 "avatar_url": avatar_url,
                 "avatar_thumb_url": avatar_thumb_url,
@@ -569,6 +568,7 @@ def data_conditions(request: HttpRequest, room_id: int) -> HttpResponse:
     members = (
         ChatMembership.objects.filter(room=selected, consented_at__isnull=False)
         .only(
+            "room_id",
             "user_id",
             "disclosure_name",
             "disclosure_avatar",
@@ -576,7 +576,7 @@ def data_conditions(request: HttpRequest, room_id: int) -> HttpResponse:
             "consented_at",
             "consent_withdrawn_at",
         )
-        .order_by("user_id")
+        .order_by("consented_at", "pk")
     )
     return render(
         request,
@@ -755,7 +755,9 @@ def action(request: HttpRequest, room_id: int) -> JsonResponse:
         services.moderate_member(
             user=user,
             room_id=room_id,
-            target_id=_id(data.get("user_id")),
+            target_id=services.resolve_participant(
+                room_id=room_id, public_id=_id(data.get("user_id"))
+            ),
             banned=_boolean(data, "banned"),
         )
     else:
@@ -801,7 +803,9 @@ def management(request: HttpRequest, room_id: int) -> HttpResponse:
         change_role(
             user=user,
             room_id=room_id,
-            target_id=_id(request.POST.get("target_id")),
+            target_id=services.resolve_participant(
+                room_id=room_id, public_id=_id(request.POST.get("target_id"))
+            ),
             operation=request.POST.get("operation", ""),
             enabled=request.POST.get("enabled") == "1",
         )
@@ -828,12 +832,13 @@ def management(request: HttpRequest, room_id: int) -> HttpResponse:
             continue
         participants.append(
             {
-                "id": member.user_id,
+                "id": member.public_id,
                 "label": (
-                    member.user.get_full_name()
+                    member.user.get_full_name().strip()
                     if member.disclosure_name
-                    else f"Участник #{member.user_id}"
-                ),
+                    else ""
+                )
+                or member.public_label,
                 "moderator": member.is_moderator,
                 "administrator": selected.administrator_id == member.user_id,
             }

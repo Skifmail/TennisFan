@@ -14,24 +14,23 @@ from django.views.decorators.http import require_http_methods
 from apps.users.models import User
 
 from . import invitations, services
-from .domain import MAX_DATABASE_ID, ChatError
+from .domain import ChatError
+from .governance import is_platform_manager
 from .models import ChatInvitation, ChatInvitationCampaign, ChatMembership
 
 
 class InvitationRequestForm(forms.Form):
-    """Проверяет выбранную аудиторию и безопасный числовой номер игрока.
+    """Проверяет выбранную аудиторию и наличие выбранного игрока.
 
     Attributes:
         audience: Одна из трёх поддерживаемых аудиторий.
-        target_id: Номер адресата персонального приглашения.
+        target: Подписанный выбор адресата из результатов поиска.
     """
 
     audience = forms.ChoiceField(
         choices=[("person", "Игрок"), ("city", "Город"), ("platform", "Платформа")]
     )
-    target_id = forms.IntegerField(
-        required=False, min_value=1, max_value=MAX_DATABASE_ID
-    )
+    target = forms.CharField(required=False, max_length=invitations.TOKEN_MAX_LENGTH)
 
 
 @login_required
@@ -58,6 +57,7 @@ def manage_invitations(request: HttpRequest, room_id: int) -> HttpResponse:
         "memberships": list(services.my_memberships(user=user)),
         "query": request.GET.get("q", ""),
         "candidates": [],
+        "can_invite_platform": is_platform_manager(user),
         "campaigns": ChatInvitationCampaign.objects.filter(room_id=room_id)
         .select_related("sender")
         .order_by("-created_at")[: invitations.SEARCH_LIMIT],
@@ -78,11 +78,20 @@ def manage_invitations(request: HttpRequest, room_id: int) -> HttpResponse:
             if operation != "preview" or not form.is_valid():
                 context["invitation_error"] = "Выберите способ приглашения и игрока."
             else:
+                audience = form.cleaned_data["audience"]
                 context["preview"] = invitations.preview_invitation(
                     user=user,
                     room_id=room_id,
-                    audience=form.cleaned_data["audience"],
-                    target_id=form.cleaned_data["target_id"],
+                    audience=audience,
+                    target_id=(
+                        invitations.resolve_candidate(
+                            user=user,
+                            room_id=room_id,
+                            token=form.cleaned_data["target"],
+                        )
+                        if audience == "person"
+                        else None
+                    ),
                 )
         else:
             context["candidates"] = invitations.search_invitees(

@@ -8,6 +8,7 @@ from django.urls import reverse
 from pytest_mock import MockerFixture
 
 from apps.chat import services
+from apps.chat.anonymous import participant_id
 from apps.chat.consent import (
     accept_chat_consent,
     build_consent_form,
@@ -170,14 +171,25 @@ def test_roles_when_administrator_assigns_and_transfers_should_audit_and_preserv
     assert target.email not in response.content.decode()
     assert (
         client.post(
-            url, {"operation": "moderator", "target_id": target.pk, "enabled": "1"}
+            url,
+            {
+                "operation": "moderator",
+                "target_id": participant_id(room_id=member.room_id, user_id=target.pk),
+                "enabled": "1",
+            },
         ).status_code
         == 302
     )
     target_member.refresh_from_db()
     assert target_member.is_moderator
     assert (
-        client.post(url, {"operation": "transfer", "target_id": target.pk}).status_code
+        client.post(
+            url,
+            {
+                "operation": "transfer",
+                "target_id": participant_id(room_id=member.room_id, user_id=target.pk),
+            },
+        ).status_code
         == 302
     )
     member.room.refresh_from_db()
@@ -208,7 +220,13 @@ def test_roles_when_not_administrator_should_deny_management(
     url = reverse("chat:management", args=[member.room_id])
     assert client.get(url).status_code == 403
     assert (
-        client.post(url, {"operation": "transfer", "target_id": user.pk}).status_code
+        client.post(
+            url,
+            {
+                "operation": "transfer",
+                "target_id": participant_id(room_id=member.room_id, user_id=user.pk),
+            },
+        ).status_code
         == 403
     )
 
@@ -291,9 +309,14 @@ def test_transfer_when_target_invalid_should_reject(
     client.force_login(owner)
     response = client.post(
         reverse("chat:management", args=[member.room_id]),
-        {"operation": "transfer", "target_id": target.pk},
+        {
+            "operation": "transfer",
+            "target_id": participant_id(room_id=member.room_id, user_id=target.pk),
+        },
     )
-    assert response.status_code == 403
+    assert response.status_code == (
+        404 if invalid in {"outsider", "other_city"} else 403
+    )
     member.room.refresh_from_db()
     assert member.room.administrator_id == owner.pk
 
@@ -307,7 +330,10 @@ def test_management_when_csrf_missing_should_reject() -> None:
     assert (
         client.post(
             reverse("chat:management", args=[member.room_id]),
-            {"operation": "transfer", "target_id": owner.pk},
+            {
+                "operation": "transfer",
+                "target_id": participant_id(room_id=member.room_id, user_id=owner.pk),
+            },
         ).status_code
         == 403
     )
@@ -352,7 +378,10 @@ def test_platform_when_owner_inactive_should_find_orphan_and_assign_replacement(
     assert member.room in response.context["cl"].queryset
     response = client.post(
         reverse("chat:management", args=[member.room_id]),
-        {"operation": "transfer", "target_id": target.pk},
+        {
+            "operation": "transfer",
+            "target_id": participant_id(room_id=member.room_id, user_id=target.pk),
+        },
     )
     assert response.status_code == 302
     member.room.refresh_from_db()
@@ -402,7 +431,9 @@ def test_badge_when_administrator_transferred_should_update_history_roles() -> N
     assert not services.serialize_message(message)["author_is_administrator"]
     assert not services.serialize_message(message)["author_is_moderator"]
     payload = services.sync_events(user=replacement, room_id=member.room_id, after_id=0)
-    assert payload["administrator_id"] == replacement.pk
+    assert payload["administrator_id"] == participant_id(
+        room_id=member.room_id, user_id=replacement.pk
+    )
     assert payload["can_moderate"]
 
 

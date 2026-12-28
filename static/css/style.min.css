@@ -15222,6 +15222,30 @@ a.match-details-value__lead:hover {
     outline-offset: 4px;
 }
 
+.social-consent__password {
+    display: grid;
+    gap: 8px;
+    margin-top: 18px;
+}
+
+.social-consent__password label {
+    color: #b8c6bb;
+    font-size: 13px;
+}
+
+.social-consent__password input {
+    min-height: 48px;
+    width: 100%;
+    font-size: 16px;
+}
+
+.social-consent__password-error {
+    margin: 0;
+    color: #ffb4a7;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
 .social-consent__alternative {
     margin: 20px 0 0;
     padding-top: 20px;

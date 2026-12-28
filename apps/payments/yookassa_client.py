@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 from typing import Any
@@ -20,6 +21,7 @@ API_URL = "https://api.yookassa.ru/v3/payments"
 # Повторы при обрыве TLS/соединения (часто транзиентно). Idempotence-Key не меняем между попытками.
 _YOOKASSA_POST_ATTEMPTS = 4
 _YOOKASSA_POST_RETRY_BACKOFF_SEC = 0.6
+_PAYMENT_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 def _post_yookassa_payment(
@@ -194,6 +196,43 @@ def create_payment(
     return payment_id, confirmation_url
 
 
+def _fetch_payment(
+    payment_id: str, credentials: tuple[str, str]
+) -> dict[str, Any] | None:
+    """Запросить платёж и убедиться, что шлюз ответил именно о нём.
+
+    ID приходит в том числе из публичного вебхука. Без проверки вариант
+    ``<id>#1`` вернул бы тот же платёж, но считался бы новым.
+
+    Args:
+        payment_id (str): Идентификатор платежа.
+        credentials (tuple[str, str]): ID магазина и секретный ключ.
+
+    Returns:
+        dict[str, Any] | None: Объект платежа или ``None`` при ошибке.
+    """
+    if not isinstance(payment_id, str) or not _PAYMENT_ID_PATTERN.fullmatch(payment_id):
+        logger.warning("YooKassa: отклонён некорректный ID платежа")
+        return None
+    try:
+        response = requests.get(f"{API_URL}/{payment_id}", auth=credentials, timeout=10)
+        if response.status_code != 200:
+            logger.warning(
+                "YooKassa get payment failed: status=%s body=%s",
+                response.status_code,
+                response.text[:500],
+            )
+            return None
+        data = response.json()
+    except Exception as exc:
+        logger.warning("YooKassa get payment exception: %s", exc)
+        return None
+    if not isinstance(data, dict) or data.get("id") != payment_id:
+        logger.warning("YooKassa: ответ не относится к платежу %s", payment_id)
+        return None
+    return data
+
+
 def get_payment_status(payment_id: str) -> str | None:
     """Получить статус платежа по идентификатору.
 
@@ -206,24 +245,11 @@ def get_payment_status(payment_id: str) -> str | None:
         ``\"canceled\"``) или ``None`` при ошибке обращения к API.
     """
     try:
-        shop_id, secret_key = _create_auth()
+        credentials = _create_auth()
     except ValueError:
         return None
-
-    url = f"{API_URL}/{payment_id}"
-    try:
-        response = requests.get(
-            url,
-            auth=(shop_id, secret_key),
-            timeout=10,
-        )
-        if response.status_code != 200:
-            return None
-        status = response.json().get("status")
-        return status if isinstance(status, str) else None
-    except Exception as exc:
-        logger.warning("YooKassa get payment failed: %s", exc)
-        return None
+    status = (_fetch_payment(payment_id, credentials) or {}).get("status")
+    return status if isinstance(status, str) else None
 
 
 def get_payment_details(payment_id: str) -> dict[str, Any] | None:
@@ -240,29 +266,10 @@ def get_payment_details(payment_id: str) -> dict[str, Any] | None:
         ЮKassa) или ``None`` при ошибке запроса.
     """
     try:
-        shop_id, secret_key = _create_auth()
+        credentials = _create_auth()
     except ValueError:
         return None
-
-    url = f"{API_URL}/{payment_id}"
-    try:
-        response = requests.get(
-            url,
-            auth=(shop_id, secret_key),
-            timeout=10,
-        )
-        if response.status_code != 200:
-            logger.warning(
-                "YooKassa get_payment_details failed: status=%s body=%s",
-                response.status_code,
-                response.text[:500],
-            )
-            return None
-        data: dict[str, Any] = response.json()
-        return data
-    except Exception as exc:
-        logger.warning("YooKassa get_payment_details exception: %s", exc)
-        return None
+    return _fetch_payment(payment_id, credentials)
 
 
 def create_recurring_payment(
@@ -438,32 +445,10 @@ def get_payment_details_with_credentials(
 ) -> dict[str, Any] | None:
     """Получить полный объект платежа с использованием ключей конкретного клуба."""
     try:
-        sid, skey = _create_auth(shop_id=shop_id, secret_key=secret_key)
+        credentials = _create_auth(shop_id=shop_id, secret_key=secret_key)
     except ValueError:
         return None
-
-    url = f"{API_URL}/{payment_id}"
-    try:
-        response = requests.get(
-            url,
-            auth=(sid, skey),
-            timeout=10,
-        )
-        if response.status_code != 200:
-            logger.warning(
-                "YooKassa get payment details with club credentials failed: status=%s body=%s",
-                response.status_code,
-                response.text[:500],
-            )
-            return None
-        data: dict[str, Any] = response.json()
-        return data
-    except Exception as exc:
-        logger.warning(
-            "YooKassa get payment details with club credentials exception: %s",
-            exc,
-        )
-        return None
+    return _fetch_payment(payment_id, credentials)
 
 
 def create_recurring_payment_with_credentials(
@@ -580,20 +565,8 @@ def get_payment_status_with_credentials(
         str | None: Статус платежа или ``None`` при ошибке.
     """
     try:
-        sid, skey = _create_auth(shop_id=shop_id, secret_key=secret_key)
+        credentials = _create_auth(shop_id=shop_id, secret_key=secret_key)
     except ValueError:
         return None
-    url = f"{API_URL}/{payment_id}"
-    try:
-        response = requests.get(
-            url,
-            auth=(sid, skey),
-            timeout=10,
-        )
-        if response.status_code != 200:
-            return None
-        status = response.json().get("status")
-        return status if isinstance(status, str) else None
-    except Exception as exc:
-        logger.warning("YooKassa get payment with club credentials failed: %s", exc)
-        return None
+    status = (_fetch_payment(payment_id, credentials) or {}).get("status")
+    return status if isinstance(status, str) else None

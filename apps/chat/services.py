@@ -18,6 +18,7 @@ from apps.core.models import City
 from apps.notifications.services import create_notification
 from apps.users.models import User
 
+from .anonymous import participant_id, participant_label
 from .archive import ensure_message_snapshot, record_message_change
 from .consent import ensure_chat_consent
 from .domain import (
@@ -33,7 +34,7 @@ from .domain import (
     ChatValidationError,
     normalize_message,
 )
-from .governance import can_manage
+from .governance import can_manage, release_roles
 from .models import ChatEvent, ChatMembership, ChatMessage, ChatReport, ChatRoom
 from .realtime import publish_room_change
 
@@ -140,12 +141,6 @@ def _message(room_id: int, message_id: int) -> ChatMessage:
     return message
 
 
-def _name(user: User | None) -> str:
-    if user is None:
-        return "Удалённый аккаунт"
-    return f"{user.first_name} {user.last_name}".strip() or f"Игрок #{user.pk}"
-
-
 def _moderator_ids(room_id: int) -> frozenset[int]:
     return frozenset(
         ChatMembership.objects.filter(
@@ -202,11 +197,16 @@ def serialize_message(
     moderators = (
         _moderator_ids(message.room_id) if moderator_ids is None else moderator_ids
     )
+    author_public_id = (
+        participant_id(room_id=message.room_id, user_id=message.author_id)
+        if message.author_id is not None
+        else None
+    )
     return {
         "id": message.pk,
         "revision": message.revision,
-        "author_id": message.author_id,
-        "author": _disclosed_name(message.author, author_member),
+        "author_id": author_public_id,
+        "author": _disclosed_name(message.room_id, message.author, author_member),
         "author_is_moderator": permitted and message.author_id in moderators,
         "author_is_administrator": bool(
             permitted
@@ -220,7 +220,7 @@ def serialize_message(
         # Ссылка на полный профиль раскрывает больше данных, чем выбрано для чата.
         "profile_url": "",
         "conditions_url": reverse("chat:data_conditions", args=[message.room_id])
-        + f"#participant-{message.author_id}",
+        + f"#participant-{author_public_id}",
         "text": "" if message.deleted_at or not permitted else message.text,
         "client_id": str(message.client_id),
         "created_at": message.created_at.isoformat(),
@@ -229,7 +229,7 @@ def serialize_message(
         "reply_to": (
             {
                 "id": reply.pk,
-                "author": _disclosed_name(reply.author, reply_member),
+                "author": _disclosed_name(message.room_id, reply.author, reply_member),
                 "text": (
                     "Сообщение недоступно"
                     if reply.deleted_at or not reply_permitted
@@ -251,14 +251,17 @@ def _may_publish(member: ChatMembership | None) -> bool:
     )
 
 
-def _disclosed_name(user: User | None, member: ChatMembership | None) -> str:
+def _disclosed_name(
+    room_id: int, user: User | None, member: ChatMembership | None
+) -> str:
     if user is None:
         return "Удалённый аккаунт"
-    return (
-        _name(user)
+    full_name = (
+        user.get_full_name().strip()
         if _may_publish(member) and member and member.disclosure_name
-        else f"Участник #{user.pk}"
+        else ""
     )
+    return full_name or participant_label(room_id=room_id, user_id=user.pk)
 
 
 def _message_disclosures(
@@ -343,6 +346,8 @@ def join_room(*, user: User, room_id: int) -> ChatRoom:
         },
     )
     if not created and not member.is_active:
+        # Роли, оставшиеся от выходов до появления этой проверки, не возвращаются.
+        release_roles(room=room, member=member, actor=user)
         member.is_active = True
         member.save(update_fields=["is_active"])
     logger.info(
@@ -371,10 +376,15 @@ def leave_room(*, user: User, room_id: int) -> None:
             raise ChatAccessError(
                 "Сначала передайте управление другому участнику. Отзыв согласий доступен без передачи."
             )
-        changed = ChatMembership.objects.filter(
-            room_id=room_id, user=user, is_active=True
-        ).update(is_active=False)
-        if changed:
+        member = (
+            ChatMembership.objects.select_for_update()
+            .filter(room_id=room_id, user=user, is_active=True)
+            .first()
+        )
+        if member:
+            release_roles(room=room, member=member, actor=user)
+            member.is_active = False
+            member.save(update_fields=["is_active"])
             transaction.on_commit(lambda: publish_room_change(room_id))
 
 
@@ -556,10 +566,13 @@ def sync_events(*, user: User, room_id: int, after_id: int) -> dict[str, Any]:
         "can_moderate": _moderator(user, member),
         "can_manage": can_manage(user=user, room=member.room),
         "can_invite": can_invite(user=user, room_id=room_id),
-        "moderator_ids": sorted(moderator_ids),
+        "moderator_ids": sorted(
+            participant_id(room_id=room_id, user_id=pk) for pk in moderator_ids
+        ),
         "administrator_id": (
-            member.room.administrator_id
-            if member.room.administrator_id in moderator_ids
+            participant_id(room_id=room_id, user_id=member.room.administrator_id)
+            if member.room.administrator_id is not None
+            and member.room.administrator_id in moderator_ids
             else None
         ),
         "banned_until": (
@@ -695,6 +708,28 @@ def report_message(*, user: User, room_id: int, message_id: int, reason: str) ->
     ChatReport.objects.get_or_create(
         message=message, reporter=user, defaults={"reason": reason}
     )
+
+
+def resolve_participant(*, room_id: int, public_id: int) -> int:
+    """Находит аккаунт по обозначению участника выбранной комнаты.
+
+    Args:
+        room_id: Комната, в которой показано обозначение.
+        public_id: Число, полученное браузером вместо номера аккаунта.
+
+    Returns:
+        Номер аккаунта для серверных проверок.
+
+    Raises:
+        ChatNotFoundError: В комнате нет такого участника.
+    """
+    user_ids = ChatMembership.objects.filter(room_id=room_id).values_list(
+        "user_id", flat=True
+    )
+    for user_id in user_ids:
+        if participant_id(room_id=room_id, user_id=user_id) == public_id:
+            return user_id
+    raise ChatNotFoundError("Участник не найден.")
 
 
 @transaction.atomic

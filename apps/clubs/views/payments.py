@@ -7,6 +7,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -56,6 +57,7 @@ from ..payment_utils import decrypt_secret, encrypt_secret
 from ..plan_services import (
     get_member_active_plan,
     get_member_plan_limits,
+    is_plan_payment_fulfilled,
     purchase_member_plan,
 )
 from ..services import (
@@ -522,34 +524,34 @@ def _get_club_cashbox_rows(club: Club) -> list[dict[str, Any]]:
             }
         )
 
-    for transaction in balance_topups:
+    for topup in balance_topups:
         rows.append(
             {
-                "paid_at": transaction.completed_at or transaction.created_at,
-                "member_name": transaction.member.user.get_full_name()
-                or transaction.member.user.email,
+                "paid_at": topup.completed_at or topup.created_at,
+                "member_name": topup.member.user.get_full_name()
+                or topup.member.user.email,
                 "title": "Пополнение баланса клуба",
-                "subtitle": transaction.description or "Ручное пополнение",
-                "amount": transaction.amount,
+                "subtitle": topup.description or "Ручное пополнение",
+                "amount": topup.amount,
                 "currency": "RUB",
                 "method": "Ручная операция",
                 "payment_channel": "manual",
                 "operation_kind": "balance_adjustment",
-                "reference": transaction.reference or "Не указана",
+                "reference": topup.reference or "Не указана",
                 "status": "Зачислено",
                 "cashbox_split": None,
                 "details": {
-                    "Плательщик": transaction.member.user.get_full_name()
-                    or transaction.member.user.email,
+                    "Плательщик": topup.member.user.get_full_name()
+                    or topup.member.user.email,
                     "Тип": "Пополнение баланса",
                     "Основание": "Ручная корректировка",
-                    "Детали": transaction.description or "Ручное пополнение",
-                    "Сумма": f"{transaction.amount} RUB",
-                    "Дата": (
-                        transaction.completed_at or transaction.created_at
-                    ).strftime("%d.%m.%Y %H:%M"),
+                    "Детали": topup.description or "Ручное пополнение",
+                    "Сумма": f"{topup.amount} RUB",
+                    "Дата": (topup.completed_at or topup.created_at).strftime(
+                        "%d.%m.%Y %H:%M"
+                    ),
                     "Способ": "Ручная операция",
-                    "Ссылка": transaction.reference or "Не указана",
+                    "Ссылка": topup.reference or "Не указана",
                 },
             }
         )
@@ -1536,17 +1538,13 @@ def my_fees_return(request: HttpRequest) -> HttpResponse:
         return redirect("clubs:my_plan")
 
     confirm_reserved_balance(balance_transaction)
-    if not ClubFeePayment.objects.filter(payment_ref=payment_id).exists():
-        ClubFeePayment.objects.create(
-            club=pending.club,
-            member=pending.member,
-            fee=pending.fee,
-            amount=pending.amount,
-            period_label=pending.period_label,
-            paid_at=timezone.now(),
-            method=FeePaymentMethod.ONLINE,
-            payment_ref=payment_id,
-        )
+    if _record_online_fee_payment(
+        payment_id,
+        member=pending.member,
+        fee=pending.fee,
+        amount=pending.amount,
+        period_label=pending.period_label,
+    ):
         try:
             send_fee_paid_notification(
                 pending.club,
@@ -1690,6 +1688,43 @@ def my_fee_disable_autopay(request: HttpRequest) -> HttpResponse:
     return redirect("clubs:my_plan")
 
 
+@transaction.atomic
+def _record_online_fee_payment(
+    payment_id: str,
+    *,
+    member: ClubMember,
+    fee: ClubMembershipFee,
+    amount: Decimal,
+    period_label: str,
+) -> bool:
+    """Учесть онлайн-взнос один раз, даже если вебхук и возврат пришли вместе.
+
+    Args:
+        payment_id (str): Идентификатор платежа ЮKassa.
+        member (ClubMember): Плательщик.
+        fee (ClubMembershipFee): Настройки взноса клуба.
+        amount (Decimal): Оплаченная сумма.
+        period_label (str): Оплаченный период.
+
+    Returns:
+        bool: ``True``, если взнос записан этим вызовом.
+    """
+    ClubMember.objects.select_for_update().get(pk=member.pk)
+    if ClubFeePayment.objects.filter(payment_ref=payment_id).exists():
+        return False
+    ClubFeePayment.objects.create(
+        club_id=member.club_id,
+        member=member,
+        fee=fee,
+        amount=amount,
+        period_label=period_label,
+        paid_at=timezone.now(),
+        method=FeePaymentMethod.ONLINE,
+        payment_ref=payment_id,
+    )
+    return True
+
+
 def _process_club_fee_webhook(
     payment_id: str,
     payment_obj: dict[str, Any],
@@ -1729,19 +1764,14 @@ def _process_club_fee_webhook(
     except Exception:
         amount = fee.amount
 
-    fee_payment_created = False
-    if not ClubFeePayment.objects.filter(payment_ref=payment_id).exists():
-        ClubFeePayment.objects.create(
-            club=club,
-            member=member,
-            fee=fee,
-            amount=amount,
-            period_label=str(period_label),
-            paid_at=timezone.now(),
-            method=FeePaymentMethod.ONLINE,
-            payment_ref=payment_id,
-        )
-        fee_payment_created = True
+    fee_payment_created = _record_online_fee_payment(
+        payment_id,
+        member=member,
+        fee=fee,
+        amount=amount,
+        period_label=str(period_label),
+    )
+    if fee_payment_created:
         logger.info("Webhook: создан ClubFeePayment для payment_id=%s", payment_id)
 
     existing_record = PaymentRecord.objects.filter(
@@ -1906,49 +1936,56 @@ def _process_club_plan_webhook(
                 },
             )
 
-    PaymentRecord.objects.update_or_create(
-        user=user,
-        yookassa_payment_id=payment_id,
-        defaults={
-            "payment_type": PaymentRecord.PaymentType.CLUB_PLAN,
-            "item_id": str(plan.id),
-            "item_label": f"{club.name}: {plan.name}",
-            "amount": plan.monthly_fee,
-            "status": "succeeded",
-            "is_recurring": is_recurring,
-            "autopay_enabled": autopay_enabled,
-            "metadata": {
-                **(existing_payment_record.metadata if existing_payment_record else {}),
-                "club_id": club.id,
-                "club_slug": club.slug,
+    with transaction.atomic():
+        if is_plan_payment_fulfilled(member, payment_id):
+            return
+        PaymentRecord.objects.update_or_create(
+            user=user,
+            yookassa_payment_id=payment_id,
+            defaults={
+                "payment_type": PaymentRecord.PaymentType.CLUB_PLAN,
+                "item_id": str(plan.id),
+                "item_label": f"{club.name}: {plan.name}",
+                "amount": plan.monthly_fee,
+                "status": "succeeded",
+                "is_recurring": is_recurring,
+                "autopay_enabled": autopay_enabled,
+                "metadata": {
+                    **(
+                        existing_payment_record.metadata
+                        if existing_payment_record
+                        else {}
+                    ),
+                    "club_id": club.id,
+                    "club_slug": club.slug,
+                },
             },
-        },
-    )
+        )
 
-    LegalAcceptanceLog.objects.get_or_create(
-        user=user,
-        document_slug="offer",
-        document_version=get_legal_document_version("offer"),
-        source="payment",
-        metadata={
-            "payment_type": "club_plan",
-            "item_id": str(plan.id),
-            "payment_id": payment_id,
-            "club_id": club.id,
-        },
-        defaults={
-            "ip_address": None,
-            "user_agent": "yookassa-webhook",
-        },
-    )
+        LegalAcceptanceLog.objects.get_or_create(
+            user=user,
+            document_slug="offer",
+            document_version=get_legal_document_version("offer"),
+            source="payment",
+            metadata={
+                "payment_type": "club_plan",
+                "item_id": str(plan.id),
+                "payment_id": payment_id,
+                "club_id": club.id,
+            },
+            defaults={
+                "ip_address": None,
+                "user_agent": "yookassa-webhook",
+            },
+        )
 
-    purchase_member_plan(
-        member,
-        plan,
-        assigned_by=user,
-        change_reason="Оплата клубного тарифа участником (webhook)",
-        auto_renew=autopay_enabled,
-    )
+        purchase_member_plan(
+            member,
+            plan,
+            assigned_by=user,
+            change_reason="Оплата клубного тарифа участником (webhook)",
+            auto_renew=autopay_enabled,
+        )
     logger.info("Webhook: активирован клубный тариф для payment_id=%s", payment_id)
 
 

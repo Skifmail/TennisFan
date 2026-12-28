@@ -25,6 +25,7 @@ from apps.users.context_processors import invalidate_unread_notifications_cache
 from apps.users.models import User
 
 from .domain import MAX_DATABASE_ID, ChatAccessError, ChatError, ChatValidationError
+from .governance import is_platform_manager
 from .invitation_email import send_invitation_email
 from .models import (
     ChatInvitation,
@@ -36,6 +37,7 @@ from .models import (
 from .services import require_active_user, require_member
 
 PREVIEW_SALT: Final = "chat.invitation.preview.v1"
+CANDIDATE_SALT: Final = "chat.invitation.candidate.v1"
 EMAIL_SALT: Final = "chat.invitation.email-off.v1"
 PREVIEW_MAX_AGE: Final = 900
 SEARCH_LIMIT: Final = 20
@@ -65,14 +67,14 @@ class InvitationPreview:
 
 @dataclass(frozen=True)
 class InvitationCandidate:
-    """Передаёт в поиск только номер и имя игрока.
+    """Передаёт в поиск только имя игрока и подписанный выбор.
 
     Attributes:
-        id: Номер аккаунта.
+        token: Подписанный выбор, который нельзя подобрать перебором номеров.
         label: Имя и фамилия без контактного fallback.
     """
 
-    id: int
+    token: str
     label: str
 
 
@@ -83,7 +85,7 @@ def _require_inviter(user: User, room_id: int) -> ChatMembership:
     if not (
         member.room.administrator_id == user.pk
         or member.is_moderator
-        or (user.is_staff and user.has_perm("chat.change_chatroom"))
+        or is_platform_manager(user)
     ):
         raise ChatAccessError("Приглашать могут администратор и модераторы этого чата.")
     return member
@@ -104,6 +106,14 @@ def can_invite(*, user: User, room_id: int) -> bool:
     except ChatError:
         return False
     return True
+
+
+def _require_audience(user: User, audience: str) -> None:
+    # Администратором становится любой игрок, открывший чат свободного города.
+    if audience == "platform" and not is_platform_manager(user):
+        raise ChatAccessError(
+            "Приглашать всех пользователей платформы могут только её сотрудники."
+        )
 
 
 def _eligible(room_id: int) -> QuerySet[User]:
@@ -160,10 +170,39 @@ def search_invitees(
         rows = rows.filter(condition)
     return [
         InvitationCandidate(
-            id=row.pk, label=row.get_full_name().strip() or f"Игрок #{row.pk}"
+            token=signing.dumps(
+                {"actor": user.pk, "room": room_id, "target": row.pk},
+                salt=CANDIDATE_SALT,
+            ),
+            label=row.get_full_name().strip() or f"Игрок #{row.pk}",
         )
         for row in rows.order_by("first_name", "last_name", "pk")[:SEARCH_LIMIT]
     ]
+
+
+def resolve_candidate(*, user: User, room_id: int, token: str) -> int:
+    """Возвращает игрока, выбранного из результатов собственного поиска.
+
+    Args:
+        user: Автор поиска.
+        room_id: Комната, в которой выполнялся поиск.
+        token: Подписанный выбор из результата.
+
+    Returns:
+        Номер аккаунта для предпросмотра.
+
+    Raises:
+        ChatValidationError: Выбор подделан, устарел или сделан другим человеком.
+    """
+    try:
+        if len(token) > TOKEN_MAX_LENGTH:
+            raise signing.BadSignature
+        payload = signing.loads(token, salt=CANDIDATE_SALT, max_age=PREVIEW_MAX_AGE)
+        if payload["actor"] != user.pk or payload["room"] != room_id:
+            raise signing.BadSignature
+        return int(payload["target"])
+    except (signing.BadSignature, KeyError, TypeError, ValueError) as exc:
+        raise ChatValidationError("Найдите игрока заново и выберите его.") from exc
 
 
 def preview_invitation(
@@ -189,6 +228,7 @@ def preview_invitation(
         and (target_id is None or not 0 < target_id <= MAX_DATABASE_ID)
     ):
         raise ChatValidationError("Выберите игрока или способ приглашения.")
+    _require_audience(user, audience)
     if audience == "city" and not member.room.city_id:
         raise ChatValidationError(
             "У отдельного чата нет города для такого приглашения."
@@ -264,6 +304,7 @@ def queue_invitation(*, user: User, room_id: int, token: str) -> ChatInvitationC
         raise ChatValidationError(
             "Подтверждение относится к другому пользователю или чату."
         )
+    _require_audience(user, payload["audience"])
     existing = ChatInvitationCampaign.objects.filter(pk=nonce).first()
     if existing:
         return existing
@@ -292,6 +333,10 @@ def queue_invitation(*, user: User, room_id: int, token: str) -> ChatInvitationC
 
 def _campaign_allowed(campaign: ChatInvitationCampaign) -> bool:
     if campaign.sender is None:
+        return False
+    try:
+        _require_audience(campaign.sender, campaign.audience)
+    except ChatAccessError:
         return False
     return can_invite(user=campaign.sender, room_id=campaign.room_id)
 

@@ -61,9 +61,14 @@ def test_invitation_when_moderator_sends_should_require_confirmation_and_recipie
                     exact=True,
                 )
             ).to_be_visible()
+            expect(
+                sender.get_by_role(
+                    "button", name="Пригласить всех пользователей платформы"
+                )
+            ).to_have_count(0)
             sender.get_by_role(
                 "button",
-                name="Пригласить всех пользователей платформы вне этого чата",
+                name="Отправить приглашение всем игрокам из города Тест приглашений",
                 exact=True,
             ).click()
             expect(
@@ -73,9 +78,9 @@ def test_invitation_when_moderator_sends_should_require_confirmation_and_recipie
             sender.locator("#invitation-search").fill("Михаил")
             sender.get_by_role("button", name="Найти", exact=True).click()
             target_id = sessions["invitation_target_id"]
-            sender.locator(
-                f'form:has(input[name="target_id"][value="{target_id}"])'
-            ).get_by_role("button", name="Пригласить", exact=True).click()
+            sender.locator(".chat-invitation-results li").filter(
+                has_text="Михаил"
+            ).first.get_by_role("button", name="Пригласить", exact=True).click()
             sender.screenshot(
                 path=str(artifacts / "invitation-confirm-mobile.png"), full_page=True
             )
@@ -127,9 +132,9 @@ def test_invitation_when_moderator_sends_should_require_confirmation_and_recipie
             ).click()
             expect(recipient).to_have_url(room_url)
             sender.goto(room_url + "management/")
-            sender.locator(
-                f'form:has(input[name="target_id"][value="{target_id}"]):has(input[name="operation"][value="moderator"])'
-            ).get_by_role("button", name="Назначить модератором", exact=True).click()
+            sender.locator(".chat-management-card").get_by_role(
+                "button", name="Назначить модератором", exact=True
+            ).click()
             recipient.reload()
             recipient.get_by_role("button", name="Настройки чата", exact=True).click()
             expect(

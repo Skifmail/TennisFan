@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import logging
+from html import escape
 from typing import TYPE_CHECKING
 
 from django.db import transaction
@@ -546,7 +547,7 @@ def _notify_withdrawn_user(
     )
     try:
         send_to_user_by_user(
-            user, message, skip_email=True, event_key="tournament.withdrawn"
+            user, escape(message), skip_email=True, event_key="tournament.withdrawn"
         )
     except Exception as e:
         logger.warning("TG notify withdrawal failed for user %s: %s", user.pk, e)
@@ -614,7 +615,10 @@ def _notify_opponents(
             )
             try:
                 send_to_user_by_user(
-                    user, message, skip_email=True, event_key="match.opponent_withdrawn"
+                    user,
+                    escape(message),
+                    skip_email=True,
+                    event_key="match.opponent_withdrawn",
                 )
             except Exception as e:
                 logger.warning(

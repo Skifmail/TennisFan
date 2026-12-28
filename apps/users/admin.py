@@ -125,6 +125,37 @@ def _cascade_deleted_objects_for_users(
     return list(deleted), dict(model_count), set(perms_needed), list(protected)
 
 
+PRIVILEGE_FIELDS = ("is_staff", "is_superuser", "groups", "user_permissions")
+ACCOUNT_FIELDS = (
+    "email",
+    "first_name",
+    "last_name",
+    "phone",
+    "email_verified",
+    "is_active",
+)
+
+
+def _can_manage_account(editor: User | None, target: User) -> bool:
+    """Проверить, может ли сотрудник менять аккаунт.
+
+    Служебные аккаунты меняет только суперпользователь или сам владелец: иначе
+    через смену email или пароля можно захватить чужой доступ в админку.
+
+    Args:
+        editor: Сотрудник, выполняющий действие.
+        target: Изменяемый аккаунт.
+
+    Returns:
+        ``True``, если изменение разрешено.
+    """
+    if editor is None:
+        return False
+    if editor.is_superuser or editor.pk == target.pk:
+        return True
+    return not (target.is_staff or target.is_superuser)
+
+
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
     """Служебная конфигурация UserAdmin.
@@ -183,6 +214,33 @@ class UserAdmin(BaseUserAdmin):
         return super().change_view(
             request, object_id, form_url=form_url, extra_context=extra_context
         )
+
+    def has_change_permission(
+        self, request: HttpRequest, obj: User | None = None
+    ) -> bool:
+        """Запретить сотруднику менять чужие служебные аккаунты и их пароли."""
+        allowed = bool(super().has_change_permission(request, obj))
+        if obj is None:
+            return allowed
+        return allowed and _can_manage_account(cast(User, request.user), obj)
+
+    def has_delete_permission(
+        self, request: HttpRequest, obj: User | None = None
+    ) -> bool:
+        """Запретить сотруднику удалять чужие служебные аккаунты."""
+        allowed = bool(super().has_delete_permission(request, obj))
+        if obj is None:
+            return allowed
+        return allowed and _can_manage_account(cast(User, request.user), obj)
+
+    def get_readonly_fields(
+        self, request: HttpRequest, obj: User | None = None
+    ) -> tuple[str, ...]:
+        """Оставить назначение прав только суперпользователю."""
+        fields = tuple(super().get_readonly_fields(request, obj))
+        if cast(User, request.user).is_superuser:
+            return fields
+        return (*fields, *PRIVILEGE_FIELDS)
 
     def user_change_password(
         self, request: HttpRequest, id: str, form_url: str = ""
@@ -688,17 +746,19 @@ class PlayerAdminForm(RankingScoreFormMixin):
             self.fields.pop("password1", None)
             self.fields.pop("password2", None)
         else:
-            self.fields["existing_user"].queryset = User.objects.filter(
-                player__isnull=True
-            ).order_by("email")
+            available_users = User.objects.filter(player__isnull=True)
+            if not can_manage_privileges:
+                available_users = available_users.filter(
+                    is_staff=False, is_superuser=False
+                )
+            self.fields["existing_user"].queryset = available_users.order_by("email")
+
+        if is_editing and not _can_manage_account(editor, self.instance.user):
+            for account_field in ACCOUNT_FIELDS:
+                self.fields[account_field].disabled = True
 
         if not can_manage_privileges:
-            for priv_field in (
-                "is_staff",
-                "is_superuser",
-                "groups",
-                "user_permissions",
-            ):
+            for priv_field in PRIVILEGE_FIELDS:
                 if priv_field in self.fields:
                     self.fields[priv_field].disabled = True
 
@@ -1078,6 +1138,10 @@ class PlayerAdmin(admin.ModelAdmin):
     ) -> None:
         """Атомарно сохранить данные аккаунта ``User`` и анкеты ``Player``."""
         cd = form.cleaned_data
+        if "email" not in cd:
+            # Форма списка содержит только «Подтверждён»: данные аккаунта не трогаем.
+            super().save_model(request, obj, form, change)
+            return
         editor = cast(User, request.user)
 
         with transaction.atomic():
@@ -1532,7 +1596,17 @@ class PlayerAdmin(admin.ModelAdmin):
     # Массовые действия в списке «Игроки»
     # ------------------------------------------------------------------
 
-    @admin.action(description="Подтвердить выбранных игроков")
+    def _manageable_accounts(
+        self, request: HttpRequest, queryset: QuerySet[Player]
+    ) -> QuerySet[User]:
+        """Вернуть аккаунты выбранных игроков, доступные сотруднику для изменения."""
+        user_ids = list(queryset.values_list("user_id", flat=True))
+        accounts = User.objects.filter(pk__in=user_ids)
+        if cast(User, request.user).is_superuser:
+            return accounts
+        return accounts.filter(is_staff=False, is_superuser=False)
+
+    @admin.action(description="Подтвердить выбранных игроков", permissions=["change"])
     def action_verify_players(
         self, request: HttpRequest, queryset: QuerySet[Player]
     ) -> None:
@@ -1540,7 +1614,9 @@ class PlayerAdmin(admin.ModelAdmin):
         updated = queryset.update(is_verified=True)
         self.message_user(request, f"Подтверждено игроков: {updated}.")
 
-    @admin.action(description="Снять подтверждение у выбранных игроков")
+    @admin.action(
+        description="Снять подтверждение у выбранных игроков", permissions=["change"]
+    )
     def action_unverify_players(
         self, request: HttpRequest, queryset: QuerySet[Player]
     ) -> None:
@@ -1548,27 +1624,32 @@ class PlayerAdmin(admin.ModelAdmin):
         updated = queryset.update(is_verified=False)
         self.message_user(request, f"Снято подтверждение у игроков: {updated}.")
 
-    @admin.action(description="Разблокировать вход на сайт (активировать аккаунты)")
+    @admin.action(
+        description="Разблокировать вход на сайт (активировать аккаунты)",
+        permissions=["change"],
+    )
     def action_activate_accounts(
         self, request: HttpRequest, queryset: QuerySet[Player]
     ) -> None:
         """Массово активировать связанные аккаунты ``User``."""
-        user_ids = list(queryset.values_list("user_id", flat=True))
-        updated = User.objects.filter(pk__in=user_ids).update(is_active=True)
+        updated = self._manageable_accounts(request, queryset).update(is_active=True)
         self.message_user(request, f"Разблокировано аккаунтов: {updated}.")
 
-    @admin.action(description="Заблокировать вход на сайт (без удаления истории)")
+    @admin.action(
+        description="Заблокировать вход на сайт (без удаления истории)",
+        permissions=["change"],
+    )
     def action_block_accounts(
         self, request: HttpRequest, queryset: QuerySet[Player]
     ) -> None:
         """Массово деактивировать выбранные аккаунты, кроме текущего администратора."""
-        user_ids = list(
-            queryset.exclude(user_id=request.user.pk).values_list("user_id", flat=True)
-        )
-        updated = User.objects.filter(pk__in=user_ids).update(is_active=False)
+        accounts = self._manageable_accounts(request, queryset)
+        updated = accounts.exclude(pk=request.user.pk).update(is_active=False)
         self.message_user(request, f"Заблокировано аккаунтов: {updated}.")
 
-    @admin.action(description="Скрыть из блока рейтинга на главной")
+    @admin.action(
+        description="Скрыть из блока рейтинга на главной", permissions=["change"]
+    )
     def action_hide_on_home(
         self, request: HttpRequest, queryset: QuerySet[Player]
     ) -> None:
@@ -1576,7 +1657,9 @@ class PlayerAdmin(admin.ModelAdmin):
         updated = queryset.update(is_hidden_on_home=True)
         self.message_user(request, f"Скрыто с главной страницы: {updated}.")
 
-    @admin.action(description="Вернуть отображение в рейтинге на главной")
+    @admin.action(
+        description="Вернуть отображение в рейтинге на главной", permissions=["change"]
+    )
     def action_show_on_home(
         self, request: HttpRequest, queryset: QuerySet[Player]
     ) -> None:

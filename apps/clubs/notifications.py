@@ -276,7 +276,7 @@ def send_fee_reminder_notifications(
     if _should_send_telegram(config, ms):
         text = (
             f"💰 <b>Напоминание о взносе</b>\n\n"
-            f"Клуб: {club.name}\n"
+            f"Клуб: {escape(club.name)}\n"
             f"Сумма: {amount} ₽, период: {period_label}\n"
             f"Осталось {days_left} дн. до конца периода."
         )
@@ -341,7 +341,7 @@ def send_fee_overdue_notifications(
         warn = "\n⚠️ Доступ к турнирам ограничен." if restrict_access else ""
         text = (
             f"❗ <b>Просрочка взноса</b>\n\n"
-            f"Клуб: {club.name}\n"
+            f"Клуб: {escape(club.name)}\n"
             f"Период: {period_label}, сумма: {amount} ₽{warn}"
         )
         try:
@@ -397,7 +397,7 @@ def send_fee_paid_notification(
     if _should_send_telegram(config, ms):
         text = (
             f"✅ <b>Взнос оплачен</b>\n\n"
-            f"Клуб: {club.name}\n"
+            f"Клуб: {escape(club.name)}\n"
             f"Период: {period_label}, сумма: {amount} ₽"
         )
         try:
@@ -464,8 +464,8 @@ def send_subscription_expiring_notifications(
         if _should_send_telegram(config, ms):
             text = (
                 f"⏰ <b>Подписка клуба истекает</b>\n\n"
-                f"Клуб: {club.name}\n"
-                f"Тариф: {plan_name}\n"
+                f"Клуб: {escape(club.name)}\n"
+                f"Тариф: {escape(plan_name)}\n"
                 f"Истекает: {ends_at} (через {days_left} дн.)"
             )
             try:
@@ -531,8 +531,8 @@ def send_new_member_notification(
         if _should_send_telegram(config, ms):
             text = (
                 f"👤 <b>Новый участник клуба</b>\n\n"
-                f"Клуб: {club.name}\n"
-                f"Участник: {member_name}"
+                f"Клуб: {escape(club.name)}\n"
+                f"Участник: {escape(member_name)}"
             )
             try:
                 _send_club_telegram(admin_member.user, text)
@@ -594,8 +594,8 @@ def send_join_request_notification(
         if _should_send_telegram(config, ms):
             text = (
                 f"📩 <b>Новая заявка в клуб</b>\n\n"
-                f"Клуб: {club.name}\n"
-                f"Игрок: {applicant_name}"
+                f"Клуб: {escape(club.name)}\n"
+                f"Игрок: {escape(applicant_name)}"
             )
             if invites_url:
                 text += f"\n{invites_url}"
@@ -661,11 +661,11 @@ def send_debtors_summary(
                 )
 
         if _should_send_telegram(config, ms):
-            names = ", ".join(d["name"] for d in debtors[:5])
+            names = escape(", ".join(d["name"] for d in debtors[:5]))
             extra = f" и ещё {len(debtors) - 5}" if len(debtors) > 5 else ""
             text = (
                 f"📊 <b>Сводка должников</b>\n\n"
-                f"Клуб: {club.name}\n"
+                f"Клуб: {escape(club.name)}\n"
                 f"Период: {period_label}\n"
                 f"Не оплатили: {len(debtors)} чел.\n"
                 f"{names}{extra}"
@@ -736,8 +736,8 @@ def send_tournament_reminder(
     if _should_send_telegram(config, ms):
         text = (
             f"🏆 <b>Напоминание о турнире</b>\n\n"
-            f"«{tournament_name}» начинается {start_info}\n"
-            f"📍 {city}"
+            f"«{escape(tournament_name)}» начинается {escape(start_info)}\n"
+            f"📍 {escape(city)}"
         )
         try:
             _send_club_telegram(member.user, text)

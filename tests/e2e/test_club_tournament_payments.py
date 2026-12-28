@@ -20,6 +20,7 @@ from apps.payments.models import PaymentRecord
 from apps.subscriptions.models import SubscriptionTier, UserSubscription
 from apps.tournaments.models import (
     Tournament,
+    TournamentAllowedCategory,
     TournamentFormat,
     TournamentGender,
     TournamentStatus,
@@ -43,11 +44,13 @@ class ClubTournamentPaymentFlowTestCase(TestCase):
             password="testpass123",
             first_name="Анна",
             last_name="Шатайло",
+            email_verified=True,
         )
         self.player = Player.objects.create(
             user=self.user,
             skill_level="amateur",
             birth_date=date(1992, 1, 1),
+            tennis_entry_level_set=True,
         )
         self.club = Club.objects.create(
             name="Спартак",
@@ -85,6 +88,9 @@ class ClubTournamentPaymentFlowTestCase(TestCase):
             gender=TournamentGender.OPEN,
             is_one_day=True,
             entry_fee=800,
+        )
+        TournamentAllowedCategory.objects.create(
+            tournament=self.tournament, category="amateur"
         )
         tier = SubscriptionTier.objects.create(
             name="diamond",

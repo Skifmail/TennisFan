@@ -103,6 +103,7 @@ from .localities import (
 )
 from .models import (
     City,
+    EmailDeliveryBanner,
     PlatformActivityEvent,
     SupportMessage,
     SupportThread,
@@ -2427,6 +2428,7 @@ def home(request):
         lambda: list(club_filter_choices_for_tournament_lists()),
         timeout=120,
     )
+    email_delivery_banner = EmailDeliveryBanner.load()
 
     context = {
         "filtered_tournaments": tournaments_page.object_list,
@@ -2473,6 +2475,8 @@ def home(request):
         "home_activity_latest_id": home_activity_latest_id,
         "home_activity_seen_cookie": HOME_ACTIVITY_SEEN_COOKIE,
         "technical_works_banner_enabled": TechnicalWorksBanner.load().is_enabled,
+        "email_delivery_banner_enabled": email_delivery_banner.is_enabled,
+        "email_delivery_banner_text": email_delivery_banner.message,
     }
 
     xhr_partials = {

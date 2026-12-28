@@ -14,6 +14,7 @@ from .legal_admin import LegalAcceptanceLogAdmin as LegalAcceptanceLogAdmin
 from .models import (
     City,
     ClubsOutboundEmail,
+    EmailDeliveryBanner,
     FooterSocialLink,
     GeoArea,
     NewTournamentOutboundEmail,
@@ -604,3 +605,51 @@ class TechnicalWorksBannerAdmin(admin.ModelAdmin):
         return redirect(
             reverse("admin:core_technicalworksbanner_change", args=[obj.pk])
         )
+
+
+@admin.register(EmailDeliveryBanner)
+class EmailDeliveryBannerAdmin(admin.ModelAdmin):
+    """Переключатель баннера о проблемах с доставкой писем."""
+
+    list_display = ("__str__", "is_enabled")
+    fields = ("is_enabled", "message")
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        """Запретить создание второй записи настроек.
+
+        Args:
+            request: Запрос админки.
+
+        Returns:
+            bool: True, если записи ещё нет.
+        """
+        return not EmailDeliveryBanner.objects.exists()
+
+    def has_delete_permission(
+        self, request: HttpRequest, obj: EmailDeliveryBanner | None = None
+    ) -> bool:
+        """Запретить удаление единственных настроек.
+
+        Args:
+            request: Запрос админки.
+            obj: Объект настроек (не используется).
+
+        Returns:
+            bool: Всегда False.
+        """
+        return False
+
+    def changelist_view(
+        self, request: HttpRequest, extra_context: dict[str, object] | None = None
+    ) -> HttpResponse:
+        """Сразу открыть редактирование единственной записи.
+
+        Args:
+            request: Запрос админки.
+            extra_context: Дополнительный контекст админки.
+
+        Returns:
+            HttpResponse: Редирект на форму настроек баннера.
+        """
+        obj = EmailDeliveryBanner.load()
+        return redirect(reverse("admin:core_emaildeliverybanner_change", args=[obj.pk]))

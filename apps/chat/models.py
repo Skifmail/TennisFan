@@ -6,6 +6,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
+from .anonymous import participant_id, participant_label
 from .domain import MAX_CHAT_TITLE_LENGTH, MAX_MESSAGE_LENGTH, MAX_REPORT_LENGTH
 
 
@@ -209,6 +210,16 @@ class ChatMembership(models.Model):
         default=False,
         help_text="Не заменяет согласие игрока. Отметьте только после проверки возможности выполнить все его условия.",
     )
+
+    @property
+    def public_id(self) -> int:
+        """Возвращает обозначение для браузера вместо номера аккаунта."""
+        return participant_id(room_id=self.room_id, user_id=self.user_id)
+
+    @property
+    def public_label(self) -> str:
+        """Возвращает подпись участника, скрывшего имя, в этой комнате."""
+        return participant_label(room_id=self.room_id, user_id=self.user_id)
 
     @property
     def display_name(self) -> str:

@@ -33,7 +33,9 @@ def test_invitation_when_workers_overlap_should_create_and_send_once(
     send = mocker.patch(
         "apps.chat.invitations.send_invitation_email", return_value=True
     )
-    owner = make_user(email="invite-race-owner@test.local")
+    owner = make_user(
+        email="invite-race-owner@test.local", is_staff=True, is_superuser=True
+    )
     room = join_city_with_consent(
         user=owner, city_id=City.objects.create(name="Город приглашений").pk
     )

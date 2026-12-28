@@ -7,6 +7,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from apps.chat import services
+from apps.chat.anonymous import participant_id
 from apps.chat.models import ChatMembership, ChatMessage
 from apps.core.models import City
 from tests.support.chat_legal import join_city_with_consent
@@ -107,7 +108,9 @@ def test_badge_when_role_changes_without_messages_should_refresh_existing_histor
         )
         sync = services.sync_events(user=user, room_id=room.pk, after_id=cursor)
         assert sync["events"] == []
-        assert sync.get("moderator_ids") == ([user.pk] if moderator else [])
+        assert sync.get("moderator_ids") == (
+            [participant_id(room_id=room.pk, user_id=user.pk)] if moderator else []
+        )
         history = services.history(user=user, room_id=room.pk)["messages"][0]
         assert history["id"] == message.pk
         assert history.get("author_is_moderator") is moderator

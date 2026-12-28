@@ -24,13 +24,21 @@ from tests.support.factories import make_user
 pytestmark = pytest.mark.django_db
 
 
-def _community() -> tuple[User, ChatRoom]:
+def _community(*, staff: bool = False) -> tuple[User, ChatRoom]:
     """Создаёт сообщество на основе точной записи города из справочника.
+
+    Args:
+        staff: Владелец сообщества также управляет платформой.
 
     Returns:
         Владелец и комната, не изменяющие существующие координаты города.
     """
-    owner = make_user(email="invite-owner@test.local", first_name="Администратор")
+    owner = make_user(
+        email="invite-owner@test.local",
+        first_name="Администратор",
+        is_staff=staff,
+        is_superuser=staff,
+    )
     city, _ = City.objects.get_or_create(
         name="Казань", region="", settlement_type=SettlementType.CITY
     )
@@ -125,7 +133,7 @@ def test_invitation_when_bulk_should_select_only_eligible_players(
         mocker: Изоляция SMTP.
     """
     mocker.patch("apps.chat.invitations.send_invitation_email", return_value=True)
-    owner, room = _community()
+    owner, room = _community(staff=True)
     local = make_user(email="invite-local@test.local")
     Player.objects.create(user=local, city="г. Казань")
     other = make_user(email="invite-other@test.local")
@@ -158,7 +166,7 @@ def test_invitation_when_duplicate_confirmation_or_overlapping_batches_should_no
         mocker: Изоляция почты.
     """
     mocker.patch("apps.chat.invitations.send_invitation_email", return_value=True)
-    owner, room = _community()
+    owner, room = _community(staff=True)
     target = make_user(email="invite-duplicate@test.local")
     preview = invitations.preview_invitation(
         user=owner, room_id=room.pk, audience="platform"
@@ -187,13 +195,11 @@ def test_invitation_when_moderator_should_have_access_but_regular_member_should_
     member = make_user(email="invite-member@test.local")
     join_city_with_consent(user=member, city_id=room.city_id)
     with pytest.raises(ChatAccessError):
-        invitations.preview_invitation(
-            user=member, room_id=room.pk, audience="platform"
-        )
+        invitations.preview_invitation(user=member, room_id=room.pk, audience="city")
     ChatMembership.objects.filter(user=member, room=room).update(is_moderator=True)
     assert (
         invitations.preview_invitation(
-            user=member, room_id=room.pk, audience="platform"
+            user=member, room_id=room.pk, audience="city"
         ).count
         == 0
     )
@@ -261,7 +267,7 @@ def test_invitation_when_preview_tampered_or_used_by_other_account_should_reject
     None
 ):
     """Подписанное подтверждение привязано к комнате, автору и сроку."""
-    owner, room = _community()
+    owner, room = _community(staff=True)
     other = make_user(email="invite-forger@test.local")
     join_city_with_consent(user=other, city_id=room.city_id)
     ChatMembership.objects.filter(user=other).update(is_moderator=True)
@@ -390,7 +396,7 @@ def test_invitation_when_confirmation_posted_should_queue_only_after_preview(
     Args:
         client: Клиент администратора.
     """
-    owner, room = _community()
+    owner, room = _community(staff=True)
     make_user(email="invite-confirm@test.local")
     client.force_login(owner)
     url = reverse("chat:invitations", args=[room.pk])
@@ -586,7 +592,7 @@ def test_invitation_when_staff_opens_journal_should_show_paginated_delivery_stat
 
 def test_invitation_when_wrong_room_or_empty_scope_should_not_queue() -> None:
     """Подтверждение привязано к комнате и не запускает пустые рассылки."""
-    owner, room = _community()
+    owner, room = _community(staff=True)
     empty = invitations.preview_invitation(
         user=owner, room_id=room.pk, audience="platform"
     )

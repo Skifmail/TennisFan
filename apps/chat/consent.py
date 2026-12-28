@@ -513,9 +513,9 @@ def withdraw_chat_consent(
         raise ChatConsentRequiredError("Участие не найдено.")
     if member.consent_withdrawn_at:
         return
-    from .governance import release_administrator
+    from .governance import release_roles
 
-    release_administrator(room=room, user=user)
+    release_roles(room=room, member=member, actor=user)
     withdrawn_documents = ["chat-personal-data", "chat-rules"]
     if LegalAcceptanceLog.objects.filter(
         user=user,

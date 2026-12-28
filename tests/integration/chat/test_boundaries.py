@@ -7,6 +7,7 @@ from django.test import Client
 from django.urls import reverse
 
 from apps.chat import services
+from apps.chat.anonymous import participant_id
 from apps.chat.domain import ChatAccessError, ChatNotFoundError
 from apps.chat.models import ChatRoom
 from apps.core.models import City
@@ -109,12 +110,13 @@ def test_ban_when_staff_should_enforce_and_allow_explicit_unban(client: Client) 
         user=staff, city_id=City.objects.get_or_create(name="Брянск")[0].pk
     )
     join_city_with_consent(user=target, city_id=room.city_id)
+    public_id = participant_id(room_id=room.pk, user_id=target.pk)
     client.force_login(staff)
     url = reverse("chat:action", args=[room.pk])
     assert (
         client.post(
             url,
-            {"action": "ban", "user_id": target.pk, "banned": True},
+            {"action": "ban", "user_id": public_id, "banned": True},
             content_type="application/json",
         ).status_code
         == 200
@@ -126,7 +128,7 @@ def test_ban_when_staff_should_enforce_and_allow_explicit_unban(client: Client) 
     assert (
         client.post(
             url,
-            {"action": "ban", "user_id": target.pk, "banned": False},
+            {"action": "ban", "user_id": public_id, "banned": False},
             content_type="application/json",
         ).status_code
         == 200

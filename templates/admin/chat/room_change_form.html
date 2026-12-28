@@ -17,7 +17,7 @@
   <div class="chat-admin-scroll"><table class="chat-admin-table">
     <thead><tr><th scope="col">Пользователь</th><th scope="col">Участвует</th><th scope="col">Роль</th><th scope="col">Запрет писать до</th><th scope="col">Уведомления</th><th scope="col">Действия</th></tr></thead>
     <tbody>{% for member in chat_members_page %}<tr>
-      <td>{{ member.user.get_full_name|default:member.user.email }}<small class="chat-admin-email">{{ member.user.email }}</small></td>
+      <td>{{ member.user.get_full_name|default:member.user.email }}<small class="chat-admin-email">{{ member.user.email }}</small><small class="chat-admin-email">В чате: {{ member.public_label }}</small></td>
       <td>{{ member.is_active|yesno:'Да,Нет' }}</td><td>{% if member.user_id == original.administrator_id %}Администратор{% elif member.is_moderator %}Модератор{% else %}Участник{% endif %}</td>
       <td class="chat-admin-nowrap">{{ member.banned_until|date:'d.m.Y H:i'|default:'—' }}</td><td>{{ member.notifications_enabled|yesno:'Да,Нет' }}</td>
       <td class="chat-admin-actions"><a href="{% url 'admin:chat_chatmembership_change' member.pk %}?room_id={{ original.pk }}">{% if chat_can_change_member %}Редактировать{% else %}Просмотр{% endif %}</a>{% if chat_can_delete_member %}<a class="chat-admin-delete" href="{% url 'admin:chat_chatmembership_delete' member.pk %}?room_id={{ original.pk }}">Удалить</a>{% endif %}</td>

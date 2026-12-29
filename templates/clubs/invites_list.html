@@ -570,7 +570,7 @@
         </div>
     </section>
 </div>
-<script>
+<script nonce="{{ csp_nonce }}">
 document.querySelectorAll('.copy-invite-btn').forEach(function(btn) {
     btn.addEventListener('click', function() {
         var defaultLabel = this.getAttribute('data-default-label') || 'Скопировать';

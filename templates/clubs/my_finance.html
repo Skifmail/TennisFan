@@ -322,7 +322,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
     document.querySelectorAll('.subscription-info__bar-fill').forEach(function (el) {
         const pct = parseInt(el.dataset.widthPct || '0', 10);

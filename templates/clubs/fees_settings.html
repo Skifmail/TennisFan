@@ -185,7 +185,7 @@
         </div>
     </div>
 </div>
-<script>
+<script nonce="{{ csp_nonce }}">
 document.addEventListener('DOMContentLoaded', function () {
     const form = document.querySelector('.club-payments-page__form-shell');
     const toggle = document.getElementById('{{ form.is_active.id_for_label }}');

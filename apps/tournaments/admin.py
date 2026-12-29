@@ -1796,10 +1796,11 @@ class TournamentAdmin(TournamentGeoAdminMixin, admin.ModelAdmin):
             )
             return HttpResponseRedirect(change_url)
         # Открываем dialer и возвращаем в карточку турнира с обновлённой отметкой.
+        nonce = str(getattr(request, "csp_nonce", ""))
         return HttpResponse(
             "<!DOCTYPE html><html><head><meta charset='utf-8'>"
             f"<meta http-equiv='refresh' content='0;url={change_url}'>"
-            f"<script>window.location.href={tel_href!r};</script>"
+            f"<script nonce='{nonce}'>window.location.href={tel_href!r};</script>"
             "</head><body>"
             f"<p>Открываем звонок… <a href={change_url!r}>Вернуться</a></p>"
             "</body></html>",

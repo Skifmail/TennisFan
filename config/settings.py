@@ -195,6 +195,7 @@ MIDDLEWARE = [
     # Один origin OneSignal: www-адреса уводятся на канонический домен.
     # До SecurityMiddleware, чтобы www-хост не зависел от ALLOWED_HOSTS.
     "apps.core.middleware.CanonicalHostMiddleware",
+    "apps.core.middleware.ContentSecurityPolicyMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     # После WhiteNoise: статика уже сжата, HTML динамических страниц — нет.
@@ -254,6 +255,7 @@ TEMPLATES = [
                 "apps.core.context_processors.site_meta",
                 "apps.core.context_processors.metrika_goals",
                 "apps.core.context_processors.site_branding",
+                "apps.core.context_processors.csp_nonce",
                 "apps.core.context_processors.support_captcha",
                 "apps.core.web_push.web_push_context",
                 "apps.core.context_processors.platform_activity_unseen",

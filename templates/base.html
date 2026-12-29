@@ -6,7 +6,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <script>
+    <script nonce="{{ csp_nonce }}">
         /* Подменяет недоступную копию изображения следующим адресом из data-fallback:
            WebP → JPEG → оригинал. Слушатель ставится до разбора <img>, иначе ошибка
            403 приходит раньше, чем успевает загрузиться отложенный скрипт. */
@@ -72,7 +72,7 @@
 
     {% if yandex_metrika_id %}
     <!-- Yandex.Metrika counter: загружается только после согласия на cookie -->
-    <script type="text/javascript">
+    <script nonce="{{ csp_nonce }}" type="text/javascript">
         (function () {
             "use strict";
 

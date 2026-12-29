@@ -627,7 +627,7 @@
     min-width: 2.5rem;
 }
 </style>
-<script>
+<script nonce="{{ csp_nonce }}">
 document.addEventListener('DOMContentLoaded', function () {
     var gallery = document.querySelector('[data-court-gallery]');
     if (!gallery) {
@@ -779,7 +779,7 @@ document.addEventListener('DOMContentLoaded', function () {
     applyPhoto(currentIndex, false);
 });
 </script>
-<script>
+<script nonce="{{ csp_nonce }}">
 document.addEventListener('DOMContentLoaded', function () {
     var starsContainer = document.querySelector('.court-rate-stars');
     if (!starsContainer) {
@@ -844,7 +844,7 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 {% if schedule.has_schedule %}
-<script>
+<script nonce="{{ csp_nonce }}">
 document.addEventListener('DOMContentLoaded', function () {
     var root = document.querySelector('[data-court-schedule]');
     if (!root) {
@@ -891,7 +891,7 @@ document.addEventListener('DOMContentLoaded', function () {
 {% endif %}
 {% if court_has_coords and yandex_maps_api_key %}
 <script src="https://api-maps.yandex.ru/2.1?apikey={{ yandex_maps_api_key }}&lang=ru_RU" type="text/javascript"></script>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function() {
     var el = document.getElementById('court-yandex-map');
     if (!el) return;

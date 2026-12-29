@@ -31,6 +31,11 @@ def telegram_community_url(request):
     return {"telegram_community_url": url.strip() or None}
 
 
+def csp_nonce(request):
+    """Передаёт в шаблоны nonce политики Content-Security-Policy запроса."""
+    return {"csp_nonce": getattr(request, "csp_nonce", "")}
+
+
 def support_captcha(request):
     """Передаёт в шаблоны публичный ключ Yandex SmartCaptcha, если она включена."""
     from .support_antispam import support_captcha_site_key

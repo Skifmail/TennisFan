@@ -17,6 +17,11 @@ class TypePricesWidget(forms.Widget):
 
     MAX_EXTRA_TYPES = 10
 
+    class Media:
+        """Подключает скрипт добавления дополнительных типов тренировок."""
+
+        js = ("js/admin_training_type_prices.js",)
+
     def __init__(self, attrs=None):
         super().__init__(attrs)
         self.choices = TrainingType.choices
@@ -99,39 +104,6 @@ class TypePricesWidget(forms.Widget):
             'style="margin-top: 8px;" '
             f'data-type-prices-add="{name}">+ Добавить тип</button>'
             "</div>"
-            "<script>"
-            "(function(){"
-            f'var container=document.getElementById("{container_id}");'
-            "if(!container){return;}"
-            "var btn=container.querySelector('button[data-type-prices-add]');"
-            "if(!btn){return;}"
-            "var tbody=container.querySelector('tbody');"
-            "if(!tbody){return;}"
-            "var baseName=btn.getAttribute('data-type-prices-add');"
-            "var maxExtra=parseInt(container.getAttribute('data-max-extra')||'10',10);"
-            "btn.addEventListener('click',function(){"
-            "var idx=parseInt(container.getAttribute('data-next-extra-index')||'0',10);"
-            "if(idx>=maxExtra){return;}"
-            "var safeIdx='extra_'+idx;"
-            "var row=document.createElement('tr');"
-            "row.innerHTML="
-            "'<td style=\"padding:4px 8px;\">'"
-            "+'<input type=\"checkbox\" name=\"'+baseName+'_extra_enabled_'+safeIdx+'\" '"
-            "+'id=\"id_'+baseName+'_extra_enabled_'+safeIdx+'\"></td>'"
-            "+'<td style=\"padding:4px 8px;\">'"
-            "+'<input type=\"text\" name=\"'+baseName+'_extra_label_'+safeIdx+'\" '"
-            "+'id=\"id_'+baseName+'_extra_label_'+safeIdx+'\" value=\"\" '"
-            '+\'placeholder="Свой тип тренировки" style="width: 220px;"></td>\''
-            "+'<td style=\"padding:4px 8px;\">'"
-            "+'<input type=\"number\" name=\"'+baseName+'_extra_price_'+safeIdx+'\" '"
-            "+'id=\"id_'+baseName+'_extra_price_'+safeIdx+'\" value=\"\" '"
-            '+\'step="1" min="0" style="width: 120px;"></td>\''
-            "+'</tr>';"
-            "tbody.appendChild(row);"
-            "container.setAttribute('data-next-extra-index',String(idx+1));"
-            "});"
-            "})();"
-            "</script>"
         )
         return mark_safe(html)
 

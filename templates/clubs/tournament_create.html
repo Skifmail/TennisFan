@@ -365,7 +365,7 @@
 <script src="{% static 'js/club_tournament_sport.js' %}" defer></script>
 <script src="{% static 'js/club_tournament_court_search.js' %}" defer></script>
 <script src="{% static 'js/tournament_duration_fields.js' %}" defer></script>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
     function syncFillModeDates() {
         var checkbox = document.getElementById("{{ form.start_after_fill.id_for_label }}");

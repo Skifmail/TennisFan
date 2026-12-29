@@ -240,7 +240,7 @@
 }
 </style>
 
-<script>
+<script nonce="{{ csp_nonce }}">
 function openLightbox(imageUrl, caption) {
     document.getElementById('lightbox-img').src = imageUrl;
     document.getElementById('lightbox-caption').textContent = caption || '';

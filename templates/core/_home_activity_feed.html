@@ -35,7 +35,7 @@
     </div>
 </section>
 {% include 'core/_scroll_to_focus.html' with focus_value='home-activity' target_id='home-activity' %}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
     var root = document.querySelector("[data-home-activity]");
     var section = document.getElementById("home-activity");

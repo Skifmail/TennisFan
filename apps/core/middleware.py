@@ -6,6 +6,7 @@ RuntimeWarning: Accessing the database during app initialization is discouraged.
 """
 
 import logging
+import secrets
 import sys
 import time
 from collections.abc import Callable
@@ -14,6 +15,8 @@ from typing import Final
 from django.conf import settings
 from django.db import connection
 from django.http import HttpRequest, HttpResponse
+
+from apps.core.csp import build_csp_policy
 
 HEALTH_PATHS: Final = ("/health/live/", "/health/ready/", "/health/notifications/")
 
@@ -180,6 +183,42 @@ class CanonicalHostMiddleware:
                     headers={"Location": f"https://{target}{request.get_full_path()}"},
                 )
         return self.get_response(request)
+
+
+class ContentSecurityPolicyMiddleware:
+    """Добавляет Content-Security-Policy с одноразовым nonce для скриптов.
+
+    Nonce сохраняется в ``request.csp_nonce`` и передаётся в шаблоны
+    контекст-процессором, чтобы встроенные ``<script>`` были разрешены.
+    Если ответ уже содержит CSP (специальные страницы), заголовок не меняется.
+
+    Attributes:
+        get_response: Следующий обработчик запроса.
+    """
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        """Сохраняет следующий обработчик запроса.
+
+        Args:
+            get_response: Следующий обработчик запроса.
+        """
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        """Создаёт nonce, вызывает view и выставляет заголовок CSP.
+
+        Args:
+            request: Текущий HTTP-запрос.
+
+        Returns:
+            Ответ приложения с заголовком Content-Security-Policy.
+        """
+        nonce = secrets.token_urlsafe(16)
+        request.csp_nonce = nonce
+        response = self.get_response(request)
+        if not response.has_header("Content-Security-Policy"):
+            response["Content-Security-Policy"] = build_csp_policy(nonce)
+        return response
 
 
 class AdminNoCacheMiddleware:

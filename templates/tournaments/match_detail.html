@@ -529,7 +529,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
     const sel = document.getElementById('match-result-select');
     const hint = document.getElementById('match-result-hint');

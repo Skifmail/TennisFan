@@ -114,7 +114,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function() {
     const modal = document.getElementById('shop-purchase-modal');
     const buyBtn = document.getElementById('shop-buy-btn');

@@ -215,7 +215,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function() {
     // Вкладки первого уровня: Правила тенниса / Правила турниров
     const tabBtns = document.querySelectorAll('.rules-tabs__btn');

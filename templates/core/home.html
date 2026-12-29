@@ -632,7 +632,7 @@
 <script id="live-results-data" type="application/json">{{ recent_matches_json|safe }}</script>
 <script id="live-upcoming-data" type="application/json">{{ upcoming_matches_json|safe }}</script>
 <script id="live-fallback-data" type="application/json">{{ live_results_fallback_cards_json|safe }}</script>
-<script>
+<script nonce="{{ csp_nonce }}">
 document.addEventListener('DOMContentLoaded', function() {
     var listEl = document.getElementById('live-results-list');
     if (!listEl) return;

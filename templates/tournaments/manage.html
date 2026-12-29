@@ -929,7 +929,7 @@
 {% block extra_js %}
 <script src="{% static 'js/help-dialog.js' %}" defer></script>
 <script defer src="{% static 'js/export-download.js' %}"></script>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function() {
     var summary = document.getElementById('lifecycle-errors');
     if (!summary) return;
@@ -943,7 +943,7 @@
     });
 })();
 </script>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function() {
     var menus = Array.prototype.slice.call(document.querySelectorAll('[data-export-menu]'));
     if (!menus.length) return;
@@ -977,7 +977,7 @@
     });
 })();
 </script>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function() {
     var debounceMs = 250;
     var timers = {};
@@ -1053,7 +1053,7 @@
     });
 })();
 </script>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function() {
     var filters = Array.prototype.slice.call(document.querySelectorAll('[data-payment-filter]'));
     if (!filters.length) return;
@@ -1098,7 +1098,7 @@
         </div>
     </div>
 </div>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function() {
     var reopenModal = document.getElementById('deadline-reopen-confirm-modal');
     var reopenText = document.getElementById('deadline-reopen-confirm-text');
@@ -1195,7 +1195,7 @@
         </div>
     </div>
 </div>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function() {
     var modal = document.getElementById('walkover-confirm-modal');
     var textEl = document.getElementById('walkover-confirm-text');

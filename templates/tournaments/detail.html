@@ -990,7 +990,7 @@
 {% block extra_js %}
 {{ block.super }}
 {% include "clubs/_cancel_tournament_modal.html" %}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
     var modal = document.getElementById('tournament-photo-delete-modal');
     if (!modal) return;

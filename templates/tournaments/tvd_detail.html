@@ -833,7 +833,7 @@
             {% endif %}
     </div>
 
-    <script>
+    <script nonce="{{ csp_nonce }}">
         (function() {
             var tabs = document.querySelectorAll('.tvd-tab');
             var panels = document.querySelectorAll('.tvd-tab-content');

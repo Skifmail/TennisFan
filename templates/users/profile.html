@@ -941,7 +941,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce }}">
 window.TennisonProfile = window.TennisonProfile || {};
 window.TennisonProfile.applySubscriptionBars = function() {
     document.querySelectorAll('.subscription-info__bar-fill').forEach(function(el) {
@@ -971,7 +971,7 @@ setTimeout(window.TennisonProfile.alignCharts, 500);
 {{ profile_progress_data|json_script:"profile-progress-data" }}
 {{ season_points_data|json_script:"season-points-data" }}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script>
+<script nonce="{{ csp_nonce }}">
 window.TennisonProfile = window.TennisonProfile || {};
 window.TennisonProfile.destroyCharts = function() {
     if (typeof Chart === 'undefined') {

@@ -534,7 +534,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
     var wrap = document.querySelector("[data-activity-scroll]");
     if (!wrap) return;

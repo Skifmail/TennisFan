@@ -59,7 +59,7 @@ def profile_completion(request: HttpRequest) -> dict[str, object]:
     ):
         return {}
     try:
-        player = Player.objects.get(user=user)
+        player = user.player
     except Player.DoesNotExist:
         return {}
     values = (

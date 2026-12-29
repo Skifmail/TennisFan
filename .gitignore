@@ -3,7 +3,7 @@
 .env.local
 .env.*.local
 *.env
-.passwords
+*.passwords
 
 # Python
 __pycache__/
@@ -16,14 +16,27 @@ venv/
 docs_venv/
 env/
 ENV/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
 
-# IDE
+# IDE and local AI tooling
 .idea/
 .vscode/
 *.swp
 *.swo
 .DS_Store
 node_modules/
+.cursor/
+.codex/
+.agents/
+.claude/
+.planning/
+graphify-out/
+.playwright-mcp/
 
 # Logs
 logs/
@@ -44,11 +57,10 @@ media/
 # Docker
 .docker/
 
-# AI/Planning local artifacts
-.cursor/
-.planning/
-graphify-out/
+# Local temporary artifacts
+tmp/
+
+# Project agent instructions
 AGENTS.md
-htmlcov/
 
 private_media/

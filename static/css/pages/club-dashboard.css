@@ -6,17 +6,6 @@
  */
 
 /* --------------------------------------------------------------------------
-   Локальная цветовая схема и шрифты панели клуба
-   -------------------------------------------------------------------------- */
-:root {
-    --club-color-deep: #1a3a2a;
-    --club-color-gold: #c9a84c;
-    --club-color-muted: #e5e7eb;
-    --club-font-heading: 'Unbounded', system-ui, sans-serif;
-    --club-font-body: 'Manrope', system-ui, -apple-system, blinkmacsystemfont, 'Segoe UI', sans-serif;
-}
-
-/* --------------------------------------------------------------------------
    Общая обертка страницы и шапка
    -------------------------------------------------------------------------- */
 .club-dashboard-page-header,
@@ -104,234 +93,6 @@
         font-size: 1.1rem;
         text-transform: uppercase;
         letter-spacing: 0.12em;
-    }
-}
-
-/* --------------------------------------------------------------------------
-   Навигация по разделам дашборда (верхняя для desktop)
-   -------------------------------------------------------------------------- */
-.club-dashboard-nav {
-    margin-bottom: 0;
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--spacing-sm);
-}
-
-.club-dashboard-toolbar-shell {
-    padding: 14px 0 0;
-}
-
-.club-dashboard-toolbar-shell .container {
-    max-width: 1400px;
-}
-
-.club-dashboard-toolbar-shell .club-dashboard-nav {
-    padding: 12px 14px;
-    border: 1px solid rgba(201, 168, 76, 0.28);
-    border-radius: 22px;
-    background:
-        radial-gradient(circle at top left, rgba(201, 168, 76, 0.1), transparent 32%),
-        linear-gradient(180deg, rgba(5, 39, 28, 0.94), rgba(3, 29, 21, 0.98));
-    box-shadow: 0 18px 36px rgba(0, 0, 0, 0.22);
-}
-
-.club-dashboard-nav .btn {
-    border-radius: 999px;
-}
-
-.club-dashboard-subnav {
-    margin-top: 10px;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    padding: 10px 14px 0;
-}
-
-.club-dashboard-subnav .btn {
-    border-radius: 999px;
-}
-
-@media (max-width: 768px) {
-    .club-dashboard-toolbar-shell {
-        padding-top: 0;
-    }
-
-    .club-dashboard-nav {
-        display: none;
-    }
-
-    .club-dashboard-subnav {
-        display: none;
-    }
-}
-
-/* --------------------------------------------------------------------------
-   Нижняя навигация (mobile bottom nav)
-   -------------------------------------------------------------------------- */
-.club-bottom-nav {
-    display: none;
-}
-
-.club-bottom-sheet {
-    display: none;
-}
-
-@media (max-width: 768px) {
-    .club-bottom-nav {
-        position: fixed;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        z-index: 1100;
-        display: flex;
-        align-items: stretch;
-        justify-content: space-around;
-        padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-        background: radial-gradient(circle at 10% 0, rgba(201, 168, 76, 0.16), transparent 55%),
-            radial-gradient(circle at 90% 0, rgba(22, 163, 74, 0.22), transparent 60%),
-            var(--club-color-deep);
-        border-top: 1px solid rgba(201, 168, 76, 0.45);
-        box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.7);
-        font-family: var(--club-font-body);
-    }
-
-    .club-bottom-nav__item {
-        flex: 1 1 0;
-        max-width: 88px;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 2px;
-        text-decoration: none;
-        color: rgba(243, 244, 246, 0.8);
-        font-size: 0.7rem;
-        padding: 4px 2px;
-        border-radius: 999px;
-        transition: color 200ms ease, background 200ms ease, transform 200ms ease;
-    }
-
-    .club-bottom-nav__item-icon {
-        width: 20px;
-        height: 20px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-    }
-
-    .club-bottom-nav__item-icon svg {
-        width: 18px;
-        height: 18px;
-        stroke-width: 1.7;
-    }
-
-    .club-bottom-nav__item-label {
-        line-height: 1.1;
-        text-align: center;
-    }
-
-    .club-bottom-nav__item--active {
-        color: var(--club-color-gold);
-        background: rgba(201, 168, 76, 0.15);
-        transform: translateY(-1px);
-        box-shadow: 0 0 0 1px rgba(201, 168, 76, 0.35);
-    }
-
-    .club-bottom-nav__item--active svg {
-        color: var(--club-color-gold);
-    }
-
-    .club-bottom-nav__item:not(.club-bottom-nav__item--active) svg {
-        color: rgba(243, 244, 246, 0.75);
-    }
-
-    .club-bottom-nav__item--more {
-        position: relative;
-    }
-
-    .club-bottom-sheet {
-        position: fixed;
-        inset: 0;
-        z-index: 1099;
-        display: none;
-    }
-
-    .club-bottom-sheet.is-open {
-        display: block;
-    }
-
-    .club-bottom-sheet__backdrop {
-        position: absolute;
-        inset: 0;
-        background: rgba(0, 0, 0, 0.55);
-    }
-
-    .club-bottom-sheet__panel {
-        position: absolute;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
-        border-radius: 18px 18px 0 0;
-        background: rgba(4, 31, 22, 0.95);
-        backdrop-filter: blur(18px);
-        box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.85);
-        transform: translateY(0);
-    }
-
-    .club-bottom-sheet__handle {
-        width: 40px;
-        height: 4px;
-        border-radius: 999px;
-        margin: 0 auto 10px;
-        background: rgba(148, 163, 184, 0.9);
-    }
-
-    .club-bottom-sheet__list {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-    }
-
-    .club-bottom-sheet__group {
-        margin-bottom: 6px;
-        padding-bottom: 6px;
-        border-bottom: 1px solid rgba(201, 168, 76, 0.14);
-    }
-
-    .club-bottom-sheet__group-title {
-        padding: 8px 10px 6px;
-        color: rgba(201, 168, 76, 0.78);
-        font-size: 0.78rem;
-        font-weight: 700;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-    }
-
-    .club-bottom-sheet__link {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding: 10px 10px;
-        border-radius: 12px;
-        text-decoration: none;
-        color: rgba(243, 244, 246, 0.9);
-        font-family: var(--club-font-body);
-        transition: background 160ms ease, transform 160ms ease;
-    }
-
-    .club-bottom-sheet__link-icon {
-        width: 20px;
-        height: 20px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: rgba(243, 244, 246, 0.7);
-    }
-
-    .club-bottom-sheet__link:hover {
-        background: rgba(15, 118, 110, 0.35);
-        transform: translateY(-1px);
     }
 }
 
@@ -4166,41 +3927,6 @@
 /* --------------------------------------------------------------------------
    Личный кабинет игрока клуба
    -------------------------------------------------------------------------- */
-.club-player-nav {
-    display: flex;
-    flex-wrap: nowrap;
-    gap: var(--spacing-sm);
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: thin;
-    -webkit-overflow-scrolling: touch;
-    margin-bottom: 0;
-}
-
-.club-player-nav .btn {
-    border-radius: 999px;
-    flex: 0 0 auto;
-    white-space: nowrap;
-}
-
-.club-player-toolbar-shell {
-    padding: 14px 0 0;
-}
-
-.club-player-toolbar-shell .container {
-    max-width: 1180px;
-}
-
-.club-player-toolbar-shell .club-player-nav {
-    padding: 12px 14px;
-    border: 1px solid rgba(201, 168, 76, 0.28);
-    border-radius: 22px;
-    background:
-        radial-gradient(circle at top left, rgba(201, 168, 76, 0.1), transparent 32%),
-        linear-gradient(180deg, rgba(5, 39, 28, 0.94), rgba(3, 29, 21, 0.98));
-    box-shadow: 0 18px 36px rgba(0, 0, 0, 0.22);
-}
-
 .club-player-dashboard {
     max-width: 960px;
     margin-inline: auto;
@@ -5604,24 +5330,6 @@
 }
 
 @media (max-width: 768px) {
-    .club-player-toolbar-shell {
-        display: none;
-    }
-
-    .club-player-toolbar-shell .container {
-        padding-inline: 12px;
-    }
-
-    .club-player-toolbar-shell .club-player-nav {
-        padding: 10px 12px;
-        gap: 10px;
-        border-radius: 18px;
-    }
-
-    body.body--club-panel {
-        padding-bottom: calc(52px + env(safe-area-inset-bottom));
-    }
-
     .club-dashboard-shell,
     .club-player-dashboard {
         padding-top: 12px;
@@ -5630,15 +5338,6 @@
     .club-dashboard-kpi-grid,
     .club-player-dashboard__summary-grid {
         margin-top: 12px;
-    }
-
-    body.body--club-panel .feedback-widget {
-        bottom: calc(88px + env(safe-area-inset-bottom));
-    }
-
-    body.body--club-panel .feedback-chat-widget {
-        bottom: calc(144px + env(safe-area-inset-bottom));
-        max-height: min(500px, calc(100vh - 180px - env(safe-area-inset-bottom)));
     }
 
     .club-members-page-header {
@@ -5930,19 +5629,6 @@
 }
 
 @media (max-width: 420px) {
-    body.body--club-panel .feedback-widget {
-        right: var(--spacing-md);
-        bottom: calc(84px + env(safe-area-inset-bottom));
-    }
-
-    body.body--club-panel .feedback-chat-widget {
-        right: var(--spacing-sm);
-        left: var(--spacing-sm);
-        width: auto;
-        bottom: calc(136px + env(safe-area-inset-bottom));
-        max-height: min(70vh, calc(100vh - 170px - env(safe-area-inset-bottom)));
-    }
-
     .club-members-mobile-card {
         gap: 10px;
     }
@@ -8010,87 +7696,6 @@ select.club-payments-form__control option {
     text-decoration: underline;
 }
 
-.club-dashboard-activity__badge {
-    display: inline-flex;
-    align-items: center;
-    justify-self: start;
-    width: max-content;
-    max-width: 100%;
-    padding: 3px 8px;
-    border-radius: 999px;
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-    border: 1px solid transparent;
-    white-space: nowrap;
-}
-
-.club-dashboard-activity__badge--payment {
-    color: #bbf7d0;
-    background: rgba(16, 185, 129, 0.16);
-    border-color: rgba(16, 185, 129, 0.4);
-}
-
-.club-dashboard-activity__badge--registration {
-    color: #bae6fd;
-    background: rgba(56, 189, 248, 0.14);
-    border-color: rgba(56, 189, 248, 0.36);
-}
-
-.club-dashboard-activity__badge--match {
-    color: #fde68a;
-    background: rgba(201, 168, 76, 0.16);
-    border-color: rgba(201, 168, 76, 0.42);
-}
-
-.club-dashboard-activity__badge--tournament {
-    color: #ddd6fe;
-    background: rgba(139, 92, 246, 0.16);
-    border-color: rgba(139, 92, 246, 0.4);
-}
-
-.club-dashboard-activity__badge--sparring {
-    color: #fbcfe8;
-    background: rgba(236, 72, 153, 0.14);
-    border-color: rgba(236, 72, 153, 0.36);
-}
-
-.club-dashboard-activity__badge--rejected {
-    color: #fecaca;
-    background: rgba(239, 68, 68, 0.14);
-    border-color: rgba(239, 68, 68, 0.4);
-}
-
-.club-dashboard-activity__badge--club {
-    color: #99f6e4;
-    background: rgba(20, 184, 166, 0.14);
-    border-color: rgba(20, 184, 166, 0.38);
-}
-
-.club-dashboard-activity__badge--training {
-    color: #fed7aa;
-    background: rgba(249, 115, 22, 0.14);
-    border-color: rgba(249, 115, 22, 0.38);
-}
-
-.club-dashboard-activity__badge--comment {
-    color: #c7d2fe;
-    background: rgba(99, 102, 241, 0.14);
-    border-color: rgba(99, 102, 241, 0.36);
-}
-
-.club-dashboard-activity__badge--fancoin {
-    color: #fde68a;
-    background: rgba(245, 158, 11, 0.16);
-    border-color: rgba(245, 158, 11, 0.4);
-}
-
-.club-dashboard-activity__badge--default {
-    color: rgba(226, 232, 240, 0.85);
-    background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(255, 255, 255, 0.14);
-}
-
 .club-dashboard-activity__role {
     display: inline-flex;
     align-items: center;
@@ -8235,15 +7840,6 @@ select.club-payments-form__control option {
         grid-template-columns: var(--mob-badge-col) minmax(0, 1fr);
         column-gap: 6px;
         align-items: center;
-    }
-
-    .club-dashboard-activity__badge {
-        font-size: 0.62rem;
-        padding: 2px 5px;
-        justify-self: start;
-        max-width: 100%;
-        overflow: hidden;
-        text-overflow: ellipsis;
     }
 
     .club-dashboard-activity__desc {

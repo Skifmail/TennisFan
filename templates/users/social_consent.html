@@ -1,5 +1,11 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}{% if connect %}Подключить{% elif register %}Регистрация через{% else %}Вход через{% endif %} {{ provider_label }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/social-consent.css' %}">
+{% endblock %}
+
 {% block content %}
 <section class="social-consent" aria-labelledby="social-consent-title">
     <div class="social-consent__card">

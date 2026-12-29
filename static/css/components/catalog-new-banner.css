@@ -1,0 +1,79 @@
+/*
+ * catalog-new-banner.css
+ *
+ * Описание: Баннер режима «только новые за 7 дней» в каталогах турниров и спаррингов.
+ * Компоненты: .catalog-new-banner, .catalog-new-banner__*
+ * Используется на: templates/tournaments/list.html, templates/sparring/list.html
+ */
+
+/* Баннер режима «только новые за 7 дней» (турниры и спарринги) */
+.catalog-new-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.85rem 1.25rem;
+    margin: 0 0 1.15rem;
+    padding: 0.95rem 1.2rem;
+    background: linear-gradient(
+        135deg,
+        rgb(199 255 0 / 14%) 0%,
+        rgb(15 58 41 / 92%) 58%,
+        rgb(7 32 23 / 96%) 100%
+    );
+    border: 1px solid rgb(199 255 0 / 48%);
+    border-radius: 16px;
+    box-shadow: inset 0 1px 0 rgb(199 255 0 / 18%), 0 12px 28px rgb(0 0 0 / 22%);
+}
+
+.catalog-new-banner__info {
+    display: flex;
+    flex: 1 1 16rem;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.85rem;
+    min-width: 0;
+}
+
+.catalog-new-banner__badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.24rem 0.62rem;
+    border-radius: 999px;
+    background: #c7ff00;
+    color: #041d13;
+    font-size: 0.6875rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    line-height: 1.1;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.catalog-new-banner__text {
+    margin: 0;
+    color: #ecf5ee;
+    font-size: 0.9375rem;
+    line-height: 1.45;
+}
+
+.catalog-new-banner__btn {
+    flex: 0 0 auto;
+    min-height: 42px;
+    padding-inline: 1.15rem;
+    white-space: nowrap;
+}
+
+.catalog-new-banner__empty-btn {
+    margin-top: 0.9rem;
+}
+
+@media (width <= 640px) {
+    .catalog-new-banner {
+        padding: 0.85rem 0.95rem;
+    }
+
+    .catalog-new-banner__btn {
+        width: 100%;
+    }
+}

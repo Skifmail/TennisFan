@@ -5,6 +5,12 @@
 
 {% block title %}{{ tournament.name }}{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/tournament-pages-extra.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/rules.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/bracket.css' %}">
+{% endblock %}
+
 {% block meta_description %}
 {{ tournament.city }} • {% include 'includes/tournament_dates.html' with pending_label="старт после набора" %}. {{ tournament.description|striptags|truncatechars:150 }}
 {% endblock %}

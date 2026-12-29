@@ -4,6 +4,11 @@
 
 {% block title %}{% if is_club_profile %}{{ player }} - Личный кабинет клуба{% else %}{{ player }} - Профиль{% endif %}{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/profile.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/subscription-autopay.css' %}">
+{% endblock %}
+
 {% block content %}
 {% if is_club_profile %}
 {% include "clubs/_club_player_nav.html" with current="dashboard" %}

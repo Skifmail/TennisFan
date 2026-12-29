@@ -1,7 +1,12 @@
 {% extends "base.html" %}
+{% load static %}
 {% load media_tags %}
 
 {% block title %}Диалоги поддержки{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/club-dashboard.css' %}">
+{% endblock %}
 
 {% block content %}
 <style>

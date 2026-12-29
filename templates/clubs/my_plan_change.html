@@ -1,7 +1,12 @@
 {% extends "base.html" %}
+{% load static %}
 {% load humanize %}
 
 {% block title %}Смена тарифа — {{ club.name }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/pricing.css' %}">
+{% endblock %}
 
 {% block content %}
 {% include "clubs/_club_player_nav.html" with current="plan" %}

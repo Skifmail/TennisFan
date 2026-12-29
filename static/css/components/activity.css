@@ -1,0 +1,247 @@
+/*
+ * activity.css
+ *
+ * Описание: Общие бейджи ленты активности, фирменный бейдж платформы и управление объявлениями.
+ * Компоненты: .tf-brand-badge*, .club-dashboard-activity__badge*, .club-dashboard-announce*, .activity-announce-manage*
+ * Используется на: главная, панель управления платформой, клубный дашборд
+ */
+
+.tf-brand-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.18rem 0.7rem 0.18rem 0.45rem;
+    border-radius: 999px;
+    border: 1px solid rgb(196 165 116 / 70%);
+    background: rgb(8 24 20 / 92%);
+    line-height: 1.2;
+}
+
+.tf-brand-badge__dot {
+    width: 0.42rem;
+    height: 0.42rem;
+    border-radius: 50%;
+    background: #c4a574;
+    flex-shrink: 0;
+}
+
+.tf-brand-badge__name {
+    color: #e8e4dc;
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+}
+
+.tf-brand-badge__fan {
+    color: #c4a574;
+}
+
+.club-dashboard-activity__badge {
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    width: max-content;
+    max-width: 100%;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    border: 1px solid transparent;
+    white-space: nowrap;
+}
+
+.club-dashboard-activity__badge--payment {
+    color: #bbf7d0;
+    background: rgba(16, 185, 129, 0.16);
+    border-color: rgba(16, 185, 129, 0.4);
+}
+
+.club-dashboard-activity__badge--registration {
+    color: #bae6fd;
+    background: rgba(56, 189, 248, 0.14);
+    border-color: rgba(56, 189, 248, 0.36);
+}
+
+.club-dashboard-activity__badge--match {
+    color: #fde68a;
+    background: rgba(201, 168, 76, 0.16);
+    border-color: rgba(201, 168, 76, 0.42);
+}
+
+.club-dashboard-activity__badge--tournament {
+    color: #ddd6fe;
+    background: rgba(139, 92, 246, 0.16);
+    border-color: rgba(139, 92, 246, 0.4);
+}
+
+.club-dashboard-activity__badge--sparring {
+    color: #fbcfe8;
+    background: rgba(236, 72, 153, 0.14);
+    border-color: rgba(236, 72, 153, 0.36);
+}
+
+.club-dashboard-activity__badge--rejected {
+    color: #fecaca;
+    background: rgba(239, 68, 68, 0.14);
+    border-color: rgba(239, 68, 68, 0.4);
+}
+
+.club-dashboard-activity__badge--club {
+    color: #99f6e4;
+    background: rgba(20, 184, 166, 0.14);
+    border-color: rgba(20, 184, 166, 0.38);
+}
+
+.club-dashboard-activity__badge--training {
+    color: #fed7aa;
+    background: rgba(249, 115, 22, 0.14);
+    border-color: rgba(249, 115, 22, 0.38);
+}
+
+.club-dashboard-activity__badge--comment {
+    color: #c7d2fe;
+    background: rgba(99, 102, 241, 0.14);
+    border-color: rgba(99, 102, 241, 0.36);
+}
+
+.club-dashboard-activity__badge--fancoin {
+    color: #fde68a;
+    background: rgba(245, 158, 11, 0.16);
+    border-color: rgba(245, 158, 11, 0.4);
+}
+
+.club-dashboard-activity__badge--default {
+    color: rgba(226, 232, 240, 0.85);
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.14);
+}
+
+.club-dashboard-activity__badge--announcement {
+    color: #f6e7b8;
+    background: rgba(201, 168, 76, 0.16);
+    border-color: rgba(201, 168, 76, 0.4);
+}
+
+.club-dashboard-activity__badge--photo {
+    color: #a5f3fc;
+    background: rgba(6, 182, 212, 0.14);
+    border-color: rgba(6, 182, 212, 0.38);
+}
+
+.club-dashboard-announce {
+    display: grid;
+    gap: 8px;
+    margin: 0 0 16px;
+    padding: 14px;
+    border: 1px solid rgba(201, 168, 76, 0.28);
+    border-radius: 14px;
+    background: rgba(8, 24, 20, 0.72);
+}
+
+.club-dashboard-announce__label {
+    display: block;
+    margin: 0;
+    color: rgba(232, 228, 220, 0.82);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.club-dashboard-announce__controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: stretch;
+}
+
+.club-dashboard-announce textarea {
+    width: 100%;
+    min-height: 4.75rem;
+    height: 100%;
+    resize: vertical;
+}
+
+.club-dashboard-announce__submit {
+    align-self: stretch;
+    height: auto;
+    min-height: 4.75rem;
+    min-width: 13rem;
+    padding: 0.75rem 1.25rem;
+    line-height: 1.25;
+}
+
+@media (max-width: 768px) {
+    .club-dashboard-announce__controls {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .club-dashboard-announce__submit {
+        width: 100%;
+        min-height: 2.75rem;
+    }
+
+    .club-dashboard-activity__badge {
+        font-size: 0.62rem;
+        padding: 2px 5px;
+        justify-self: start;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+}
+
+.home-activity-announce {
+    margin: 0 0 1rem;
+}
+
+.activity-announce-manage {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 0.8rem;
+    align-items: center;
+    margin-top: 0.4rem;
+}
+
+.activity-announce-manage__edit {
+    min-width: 0;
+}
+
+.activity-announce-manage details[open] {
+    flex: 1 1 100%;
+}
+
+.activity-announce-manage summary {
+    cursor: pointer;
+    list-style: none;
+    color: #c4a574;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.activity-announce-manage summary::-webkit-details-marker {
+    display: none;
+}
+
+.activity-announce-manage__form {
+    display: grid;
+    gap: 0.45rem;
+    margin-top: 0.45rem;
+}
+
+.activity-announce-manage__form textarea {
+    width: 100%;
+    min-height: 4.5rem;
+    resize: vertical;
+}
+
+.activity-announce-manage__delete .btn {
+    padding: 0.15rem 0.45rem;
+    color: #fca5a5;
+}
+
+#home-activity,
+#platform-activity {
+    scroll-margin-top: calc(4.75rem + env(safe-area-inset-top, 0px));
+}

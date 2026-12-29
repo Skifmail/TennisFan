@@ -1,7 +1,12 @@
 {% extends 'base.html' %}
+{% load static %}
 {% load media_tags %}
 
 {% block title %}Фотогалерея{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/gallery.css' %}">
+{% endblock %}
 
 {% block content %}
 <div class="page-header">

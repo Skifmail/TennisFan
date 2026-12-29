@@ -1,7 +1,13 @@
 {% extends 'base.html' %}
+{% load static %}
 {% load skill_tags club_tags %}
 
 {% block title %}Матч: {{ match.get_player1_display }} vs {{ match.get_player2_display }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/matches.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/tournament-pages-extra.css' %}">
+{% endblock %}
 
 {% block content %}
 <div class="container match-detail-page">

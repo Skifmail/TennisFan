@@ -1,6 +1,12 @@
 {% extends "base.html" %}
+{% load static %}
 {% load media_tags %}
 {% block title %}Редактировать {{ club.name }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/club-dashboard.css' %}">
+{% endblock %}
+
 {% block content %}
 {% include "clubs/_club_dashboard_nav.html" with current="settings" %}
 <div class="page-header club-dashboard-page-header">

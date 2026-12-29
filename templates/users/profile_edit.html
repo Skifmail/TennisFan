@@ -1,6 +1,12 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block title %}Редактирование профиля{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/profile-edit.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/calculator.css' %}">
+{% endblock %}
+
 {% block content %}
 <div class="profile-editor">
     <header class="profile-editor__header">
@@ -116,4 +122,7 @@
     {% endfor %}
 </div>
 {% endblock %}
-{% block extra_js %}<script defer src="{% static 'js/profile_edit.js' %}"></script>{% endblock %}
+{% block extra_js %}
+{% include "includes/phone_country_scripts.html" %}
+<script defer src="{% static 'js/profile_edit.js' %}"></script>
+{% endblock %}

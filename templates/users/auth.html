@@ -7,6 +7,11 @@
 {% include "includes/email_delivery_banner.html" %}
 {% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/auth.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/calculator.css' %}">
+{% endblock %}
+
 {% block content %}
 <div class="auth-wrapper">
     <div class="auth-page">
@@ -747,4 +752,8 @@
         }
     });
 </script>
+{% endblock %}
+
+{% block extra_js %}
+{% include "includes/phone_country_scripts.html" %}
 {% endblock %}

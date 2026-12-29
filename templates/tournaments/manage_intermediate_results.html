@@ -1,5 +1,11 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Промежуточные результаты: {{ tournament.name }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/tournament-manage.css' %}">
+{% endblock %}
+
 {% block content %}
 <div class="container manage-page" style="padding-top: var(--spacing-2xl);">
     <div class="manage-page-header mb-4 d-flex flex-wrap gap-2 align-items-center">

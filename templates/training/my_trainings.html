@@ -4,6 +4,10 @@
 
 {% block title %}Мои тренировки{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/training.css' %}">
+{% endblock %}
+
 {% block content %}
 <div class="container my-trainings">
     <header class="my-trainings__hero">

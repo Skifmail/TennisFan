@@ -2,6 +2,11 @@
 {% load static %}
 
 {% block title %}Заявка на тренировку №{{ enrollment.pk }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/training.css' %}">
+{% endblock %}
+
 {% block extra_head %}<meta name="robots" content="noindex, nofollow, noarchive">{% endblock %}
 
 {% block content %}

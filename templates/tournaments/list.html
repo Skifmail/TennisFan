@@ -3,6 +3,11 @@
 
 {% block title %}{% if is_archive %}Архив турниров{% elif is_new_only %}Новые турниры{% else %}{{ landing_heading|default:"Турниры" }}{% endif %}{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/tournaments-catalog.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/sparring-map.css' %}">
+{% endblock %}
+
 {% block meta_description %}{% if is_archive %}Архив завершённых любительских турниров по теннису и паделу на TennisFan.{% else %}{{ landing_meta_description|default:"Любительские турниры по теннису и паделу по всему миру." }}{% endif %}{% endblock %}
 
 {% block meta_og %}

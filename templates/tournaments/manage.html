@@ -3,7 +3,14 @@
 
 {% block title %}Управление: {{ tournament.name }}{% endblock %}
 
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/pages/tournament-guide.css' %}">{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/tournament-manage.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/tournament-pages-extra.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/rules.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/sparring-help.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/bracket.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/tournament-guide.css' %}">
+{% endblock %}
 
 {% block content %}
 {% if is_club_panel and club %}

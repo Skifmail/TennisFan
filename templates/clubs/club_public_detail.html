@@ -3,6 +3,10 @@
 {% load media_tags %}
 {% block title %}{{ club.name }}{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/club-public-detail.css' %}">
+{% endblock %}
+
 {% block content %}
 <section class="club-public__hero{% if club.hero_image %} club-public__hero--image{% endif %}"
     {% if club.hero_image %}style="--club-hero-bg-image: url('{{ club.hero_image|media_variant:'gallery' }}');"{% endif %}>

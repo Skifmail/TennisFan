@@ -19,6 +19,11 @@
 {% include "includes/email_delivery_banner.html" %}
 {% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/tournaments-catalog.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/home.css' %}">
+{% endblock %}
+
 {% block content %}
 <style>
     #home-tournaments-block .home-tournaments-mobile-list {
@@ -383,11 +388,9 @@
                             <span class="hero-subscription__icon">✓</span>
                             Особый статус в профиле
                         </li>
-                        </li>
                         <li class="hero-subscription__item">
                             <span class="hero-subscription__icon">✓</span>
                             Приоритетная поддержка администратора
-                        </li>
                         </li>
                         <li class="hero-subscription__item">
                             <span class="hero-subscription__icon">✓</span>
@@ -403,7 +406,7 @@
                             <div class="footer-club-cta__text">
                                 <span class="footer-club-cta__subtitle">Подключите клуб к платформе и проводите свои турниры.</span>
                             </div>
-                            <img src="{% static 'images/abstract_club.png' %}" alt="" class="hero-club-cta__image">
+                            <img src="{% static 'images/abstract_club.png' %}" alt="" class="hero-club-cta__image" loading="lazy" decoding="async">
                             <div class="footer-club-cta__actions">
                                 <a href="{% url 'clubs:register_step1' %}" class="footer-club-cta__button">
                                     Зарегистрировать клуб
@@ -514,7 +517,7 @@
         <div class="home-actions-grid" aria-label="Основные действия на платформе">
             <article class="home-action-card">
                 <div class="home-action-card__image-wrap">
-                    <img src="{% static 'images/find_tournament.png' %}" alt="" class="home-action-card__image">
+                    <img src="{% static 'images/find_tournament.png' %}" alt="" class="home-action-card__image" loading="lazy" decoding="async">
                 </div>
                 <h3 class="home-action-card__title">Записаться на турнир</h3>
                 <p class="home-action-card__text">Подбери турнир по населённому пункту, уровню и формату за пару кликов.</p>
@@ -523,7 +526,7 @@
 
             <article class="home-action-card">
                 <div class="home-action-card__image-wrap">
-                    <img src="{% static 'images/find_an_oppomemt.png' %}" alt="" class="home-action-card__image">
+                    <img src="{% static 'images/find_an_oppomemt.png' %}" alt="" class="home-action-card__image" loading="lazy" decoding="async">
                 </div>
                 <h3 class="home-action-card__title">Найти соперника</h3>
                 <p class="home-action-card__text">Организуй личную встречу и играй с соперниками подходящего уровня.</p>
@@ -532,7 +535,7 @@
 
             <article class="home-action-card">
                 <div class="home-action-card__image-wrap">
-                    <img src="{% static 'images/join_in_club.png' %}" alt="" class="home-action-card__image">
+                    <img src="{% static 'images/join_in_club.png' %}" alt="" class="home-action-card__image" loading="lazy" decoding="async">
                 </div>
                 <h3 class="home-action-card__title">Вступить в клуб</h3>
                 <p class="home-action-card__text">Открой клубные турниры, сообщество игроков и новые игровые связи.</p>
@@ -541,7 +544,7 @@
 
             <article class="home-action-card">
                 <div class="home-action-card__image-wrap">
-                    <img src="{% static 'images/training.png' %}" alt="" class="home-action-card__image">
+                    <img src="{% static 'images/training.png' %}" alt="" class="home-action-card__image" loading="lazy" decoding="async">
                 </div>
                 <h3 class="home-action-card__title">Тренировки</h3>
                 <p class="home-action-card__text">Подбери индивидуальные и групповые занятия с тренерами в своём населённом пункте.</p>
@@ -550,7 +553,7 @@
 
             <article class="home-action-card">
                 <div class="home-action-card__image-wrap">
-                    <img src="{% static 'images/boost_rating.png' %}" alt="" class="home-action-card__image">
+                    <img src="{% static 'images/boost_rating.png' %}" alt="" class="home-action-card__image" loading="lazy" decoding="async">
                 </div>
                 <h3 class="home-action-card__title">Прокачать рейтинг</h3>
                 <p class="home-action-card__text">Следи за очками сезона и ростом позиции в общем рейтинге игроков.</p>
@@ -564,7 +567,7 @@
                            class="js-lightbox home-action-card__trophy-link"
                            data-lightbox-src="{% static 'images/trophy-place-2.png' %}"
                            data-lightbox-group="home-awards">
-                            <img src="{% static 'images/trophy-place-2.png' %}" alt="Кубок за 2 место" class="home-action-card__image" loading="lazy">
+                            <img src="{% static 'images/trophy-place-2.png' %}" alt="Кубок за 2 место" class="home-action-card__image" loading="lazy" decoding="async">
                         </a>
                         <figcaption>2 место</figcaption>
                     </figure>
@@ -573,7 +576,7 @@
                            class="js-lightbox home-action-card__trophy-link"
                            data-lightbox-src="{% static 'images/trophy-place-1.png' %}"
                            data-lightbox-group="home-awards">
-                            <img src="{% static 'images/trophy-place-1.png' %}" alt="Кубок за 1 место" class="home-action-card__image" loading="lazy">
+                            <img src="{% static 'images/trophy-place-1.png' %}" alt="Кубок за 1 место" class="home-action-card__image" loading="lazy" decoding="async">
                         </a>
                         <figcaption>1 место</figcaption>
                     </figure>
@@ -582,7 +585,7 @@
                            class="js-lightbox home-action-card__trophy-link"
                            data-lightbox-src="{% static 'images/trophy-place-3.png' %}"
                            data-lightbox-group="home-awards">
-                            <img src="{% static 'images/trophy-place-3.png' %}" alt="Кубок за 3 место" class="home-action-card__image" loading="lazy">
+                            <img src="{% static 'images/trophy-place-3.png' %}" alt="Кубок за 3 место" class="home-action-card__image" loading="lazy" decoding="async">
                         </a>
                         <figcaption>3 место</figcaption>
                     </figure>
@@ -672,7 +675,7 @@ document.addEventListener('DOMContentLoaded', function() {
         playedTabEl.textContent = matchesPlayed.length > 0 ? 'Сыгранные матчи' : 'Новости';
     }
     function avatarHtml(url) {
-        var placeholder = (listEl.closest('.live-results') && listEl.closest('.live-results').getAttribute('data-avatar-placeholder')) || '/static/images/avatar_placeholder.jpg';
+        var placeholder = (listEl.closest('.live-results') && listEl.closest('.live-results').getAttribute('data-avatar-placeholder')) || '/static/images/avatar_placeholder.png';
         var src = url || placeholder;
         return '<img src="' + src + '" alt="" class="live-results__avatar">';
     }

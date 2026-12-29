@@ -6,6 +6,10 @@
 
 {% block title %}Турнирная таблица: {{ tournament.name }}{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/tournament-pages-extra.css' %}">
+{% endblock %}
+
 {% block content %}
 <div class="container tables-detail">
     <div class="mb-4">

@@ -3,6 +3,11 @@
 
 {% block title %}Пары турнира: {{ tournament.name }}{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/tournament-pairs.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/bracket.css' %}">
+{% endblock %}
+
 {% block content %}
 <div class="container pairs-page" style="padding-top: var(--spacing-2xl);">
     <nav class="manage-crumbs mb-3" aria-label="Навигация">

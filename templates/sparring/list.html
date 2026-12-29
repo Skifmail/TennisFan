@@ -3,6 +3,13 @@
 
 {% block title %}{% if is_new_only %}Новые спарринги{% else %}Спарринг{% endif %}{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/applications.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/sparring.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/sparring-help.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/sparring-map.css' %}">
+{% endblock %}
+
 {% block content %}
 <div class="container">
     <div class="page-header sparring-page-header">

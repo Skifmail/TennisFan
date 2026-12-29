@@ -583,21 +583,19 @@ class TournamentPhotoTileDisplayTestCase(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "--tournament-photo-bg: url(")
+        self.assertContains(response, "css/pages/tournament-pages-extra.css")
 
         img_rule_re = re.compile(
             r"\.tournament-photos__item\s+img\s*\{(?P<body>[^}]*)\}",
             re.DOTALL,
         )
         base_dir = Path(settings.BASE_DIR)
-        for rel_path in (
-            "static/css/pages/tournament-pages-extra.css",
-            "static/css/style.min.css",
-        ):
-            css = (base_dir / rel_path).read_text(encoding="utf-8")
-            match = img_rule_re.search(css)
-            self.assertIsNotNone(match, msg=rel_path)
-            assert match is not None
-            body = match.group("body")
-            self.assertIn("object-fit: contain;", body, msg=rel_path)
-            self.assertNotIn("object-fit: cover;", body, msg=rel_path)
-            self.assertIn(".tournament-photos__item::before", css, msg=rel_path)
+        rel_path = "static/css/pages/tournament-pages-extra.css"
+        css = (base_dir / rel_path).read_text(encoding="utf-8")
+        match = img_rule_re.search(css)
+        self.assertIsNotNone(match, msg=rel_path)
+        assert match is not None
+        body = match.group("body")
+        self.assertIn("object-fit: contain;", body, msg=rel_path)
+        self.assertNotIn("object-fit: cover;", body, msg=rel_path)
+        self.assertIn(".tournament-photos__item::before", css, msg=rel_path)

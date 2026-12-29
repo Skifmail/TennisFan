@@ -7,6 +7,9 @@
 {% block title %}{{ tournament.name }}{% endblock %}
 
 {% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/tournament-pages-extra.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/rules.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/bracket.css' %}">
 <link rel="stylesheet" href="{% static 'css/pages/tournament-public.css' %}?v=20261225-5">
 {% endblock %}
 

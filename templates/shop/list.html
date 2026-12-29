@@ -4,6 +4,11 @@
 
 {% block title %}Магазин{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/shop.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/legal.css' %}">
+{% endblock %}
+
 {% block content %}
 <div class="page-header shop-page-header">
     <h1 class="page-title">Магазин</h1>

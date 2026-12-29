@@ -1,5 +1,11 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Рейтинг клуба — {{ club.name }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/club-dashboard.css' %}">
+{% endblock %}
+
 {% block content %}
 {% include "clubs/_club_player_nav.html" with current="rating" %}
 <div class="page-header club-dashboard-page-header">

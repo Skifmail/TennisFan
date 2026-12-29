@@ -1,5 +1,11 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Мои турниры — {{ club.name }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/club-dashboard.css' %}">
+{% endblock %}
+
 {% block content %}
 {% include "clubs/_club_player_nav.html" with current="tournaments" %}
 <section class="club-payments-page club-my-tournaments-page">

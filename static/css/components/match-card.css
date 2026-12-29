@@ -280,6 +280,18 @@
     font-weight: 800;
 }
 
+@media (width <= 640px) {
+    .match-meta {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: var(--spacing-xs);
+    }
+
+    .match-players .player-name {
+        font-size: var(--font-size-sm);
+    }
+}
+
 @media (width <= 480px) {
     .player-points {
         font-size: var(--font-size-xl);

@@ -1,7 +1,12 @@
 {% extends 'base.html' %}
+{% load static %}
 {% load media_tags %}
 
 {% block title %}Вступить в клуб{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/club-discover.css' %}">
+{% endblock %}
 
 {% block content %}
 <section class="page-header club-discover-header">

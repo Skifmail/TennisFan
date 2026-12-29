@@ -1,7 +1,12 @@
 {% extends 'base.html' %}
+{% load static %}
 {% load media_tags %}
 
 {% block title %}О нас{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/legal.css' %}">
+{% endblock %}
 
 {% block content %}
 <div class="container" style="padding-top: var(--spacing-2xl); max-width: 800px;">

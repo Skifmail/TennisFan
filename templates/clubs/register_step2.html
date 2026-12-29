@@ -1,5 +1,12 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Регистрация клуба — выбор тарифа{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/pricing.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/auth.css' %}">
+{% endblock %}
+
 {% block content %}
 <div class="page-header">
     <h1 class="page-title">Выбор тарифа</h1>

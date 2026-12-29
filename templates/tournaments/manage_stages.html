@@ -1,6 +1,10 @@
 {% extends 'base.html' %}
 {% load static %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/pages/tournament-stage-builder.css' %}">{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/tournament-pairs.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/bracket.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/tournament-stage-builder.css' %}">
+{% endblock %}
 {% block title %}Этапы турнира: {{ tournament.name }}{% endblock %}
 {% block content %}
 <div class="container pairs-page stage-page" style="padding-top: var(--spacing-2xl);">

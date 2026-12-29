@@ -3,6 +3,11 @@
 
 {% block title %}Контакты{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/contacts.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/legal.css' %}">
+{% endblock %}
+
 {% block content %}
 <div class="container contacts-page" style="padding-top: var(--spacing-2xl); max-width: 800px;">
     <h1 class="page-title" style="text-align: center; text-transform: uppercase; letter-spacing: 0.05em;">КОНТАКТЫ</h1>

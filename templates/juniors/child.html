@@ -1,6 +1,7 @@
 {% extends 'juniors/base.html' %}
-{% load legal_tags %}
+{% load static legal_tags %}
 {% block title %}Профиль ребёнка{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/pages/legal.css' %}">{{ block.super }}{% endblock %}
 {% block junior_content %}
 <header class="jl-heading jl-profile-heading">
     <div class="jl-profile-identity">

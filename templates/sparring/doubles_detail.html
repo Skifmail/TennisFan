@@ -1,8 +1,14 @@
 {% extends 'base.html' %}
+{% load static %}
 {% load skill_tags %}
 
 {% block title %}
     {% if is_team_sparring %}Командный спарринг · Заявка #{{ doubles_request.pk }}{% else %}Парный матч 2×2 · Заявка #{{ doubles_request.pk }}{% endif %}
+{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/applications.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/sparring.css' %}">
 {% endblock %}
 
 {% block content %}

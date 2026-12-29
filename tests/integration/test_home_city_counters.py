@@ -243,14 +243,16 @@ class HeroMetricBadgeStyleTests(SimpleTestCase):
     """Бейдж новых событий на главной оформлен в цвет теннисного мяча."""
 
     def test_hero_metric_badge_uses_tennis_ball_palette(self) -> None:
-        """В home.css и собранном style.min.css кружок бейджа цвета теннисного мяча."""
-        for rel_path in ("static/css/pages/home.css", "static/css/style.min.css"):
-            with self.subTest(path=rel_path):
-                css = (Path(settings.BASE_DIR) / rel_path).read_text(encoding="utf-8")
-                match = re.search(r"\.hero-metric__badge\s*\{(?P<body>[^}]*)\}", css)
-                self.assertIsNotNone(match)
-                assert match is not None
-                body = match.group("body")
-                self.assertIn("background: #c7ff00;", body)
-                self.assertIn("color: #041d13;", body)
-                self.assertNotIn("#e5383b", body)
+        """В home.css кружок бейджа цвета теннисного мяча, а home.html подключает home.css."""
+        base_dir = Path(settings.BASE_DIR)
+        css = (base_dir / "static/css/pages/home.css").read_text(encoding="utf-8")
+        match = re.search(r"\.hero-metric__badge\s*\{(?P<body>[^}]*)\}", css)
+        self.assertIsNotNone(match)
+        assert match is not None
+        body = match.group("body")
+        self.assertIn("background: #c7ff00;", body)
+        self.assertIn("color: #041d13;", body)
+        self.assertNotIn("#e5383b", body)
+
+        home_tpl = (base_dir / "templates/core/home.html").read_text(encoding="utf-8")
+        self.assertIn("css/pages/home.css", home_tpl)

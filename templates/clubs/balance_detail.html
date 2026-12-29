@@ -1,5 +1,11 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Баланс участника — {{ member.user.get_full_name|default:member.user.email }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/club-dashboard.css' %}">
+{% endblock %}
+
 {% block content %}
 {% include "clubs/_club_dashboard_nav.html" with current="balances" %}
 <div class="page-header club-members-page-header">

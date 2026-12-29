@@ -7,6 +7,57 @@ from pathlib import Path
 
 IMPORT_RE = re.compile(r"@import\s+url\(['\"](?P<path>[^'\"]+)['\"]\);\s*")
 URL_RE = re.compile(r"url\((?P<quote>['\"]?)(?P<path>[^)\"']+)(?P=quote)\)")
+PROTECTED_TOKEN_RE = re.compile(
+    r"(\"(?:\\.|[^\"\\])*\"|\'(?:\\.|[^\'\\])*\'|url\([^)]*\))"
+)
+
+
+def _minify_css(css: str) -> str:
+    """Безопасно минифицирует CSS без изменения строк, `url(...)` и `calc(...)`.
+
+    Удаляет блочные комментарии вне кавычек и схлопывает лишние пробелы вокруг
+    `{`, `}`, `;` и `,`, сохраняя пробелы перед `:` (для селекторов потомков с
+    псевдоклассами) и вокруг операторов `+`/`-` внутри `calc(...)`.
+
+    Args:
+        css: Исходный CSS-текст бандла.
+
+    Returns:
+        str: Минифицированный CSS.
+    """
+    out: list[str] = []
+    i = 0
+    n = len(css)
+    while i < n:
+        ch = css[i]
+        if ch in ('"', "'"):
+            quote = ch
+            j = i + 1
+            while j < n:
+                if css[j] == "\\":
+                    j += 2
+                    continue
+                if css[j] == quote:
+                    j += 1
+                    break
+                j += 1
+            out.append(css[i:j])
+            i = j
+        elif ch == "/" and i + 1 < n and css[i + 1] == "*":
+            end = css.find("*/", i + 2)
+            i = n if end == -1 else end + 2
+        else:
+            out.append(ch)
+            i += 1
+
+    stripped = "".join(out)
+    tokens = PROTECTED_TOKEN_RE.split(stripped)
+    for idx in range(0, len(tokens), 2):
+        chunk = re.sub(r"\s+", " ", tokens[idx])
+        chunk = re.sub(r"\s*([{};,])\s*", r"\1", chunk)
+        chunk = re.sub(r";\}", "}", chunk)
+        tokens[idx] = chunk
+    return "".join(tokens).strip()
 
 
 def _rewrite_css_urls(content: str, imported_css_path: Path, output_path: Path) -> str:
@@ -70,11 +121,10 @@ def build_css_bundle(source_path: Path, output_path: Path) -> None:
             imported_css_path=imported_css_path,
             output_path=output_path,
         )
-        parts.append(f"/* BEGIN {imported_css_path.name} */")
         parts.append(imported_content)
-        parts.append(f"/* END {imported_css_path.name} */")
     parts.append("\n".join(tail).rstrip())
-    output_path.write_text("\n\n".join(parts).strip() + "\n", encoding="utf-8")
+    bundled = "\n\n".join(parts).strip()
+    output_path.write_text(_minify_css(bundled) + "\n", encoding="utf-8")
 
 
 def main() -> None:

@@ -4,6 +4,10 @@
 
 {% block title %}{{ coach.name }}{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/coach.css' %}">
+{% endblock %}
+
 {% block content %}
 <div class="container" style="padding-top: var(--spacing-2xl);">
     <div class="mb-4">

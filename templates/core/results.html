@@ -1,6 +1,11 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}Результаты матчей{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/results.css' %}">
+{% endblock %}
 
 {% block content %}
 <div class="page-header results-page">

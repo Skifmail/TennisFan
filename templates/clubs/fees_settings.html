@@ -1,5 +1,11 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Настройка взносов — {{ club.name }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/club-dashboard.css' %}">
+{% endblock %}
+
 {% block content %}
 {% include "clubs/_club_dashboard_nav.html" with current="fees" %}
 <section class="club-payments-page">

@@ -1,0 +1,96 @@
+/*
+ * trophies.css
+ *
+ * Описание: Базовые стили кубков игрока и всплывающих подсказок к ним.
+ * Компоненты: .profile-trophy, .profile-trophy__img
+ * Используется на: профиль игрока, рейтинг, главная (includes/player_trophies_row.html)
+ */
+
+.profile-trophy {
+    position: relative;
+    display: inline-flex;
+    line-height: 0;
+    text-decoration: none;
+    transition: transform 0.15s ease;
+}
+
+.profile-trophy:hover,
+.profile-trophy:focus-visible {
+    z-index: 5;
+    transform: translateY(-2px) scale(1.06);
+}
+
+.profile-trophy__img {
+    width: 36px;
+    height: 54px;
+    object-fit: contain;
+    filter: drop-shadow(0 2px 6px rgb(0 0 0 / 45%));
+}
+
+/* Всплывающая подсказка «N место в турнире «...»» */
+.profile-trophy::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    transform: translateX(-50%) translateY(4px);
+    width: max-content;
+    max-width: min(240px, calc(100vw - 2rem));
+    box-sizing: border-box;
+    padding: 6px 10px;
+    background: #03110d;
+    color: #f4e8cf;
+    border: 1px solid rgb(166 130 74 / 45%);
+    border-radius: 8px;
+    font-size: 0.78rem;
+    line-height: 1.35;
+    white-space: normal;
+    text-align: center;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 20;
+    transition:
+        opacity 0.15s ease,
+        transform 0.15s ease;
+}
+
+.profile-trophy:hover::after,
+.profile-trophy:focus-visible::after {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+
+/* Первый кубок в ряду (не единственный): от левого края, чтобы не обрезалась слева */
+.profile-trophy:first-child:not(:only-child)::after {
+    left: 0;
+    transform: translateX(0) translateY(4px);
+}
+
+.profile-trophy:first-child:not(:only-child):hover::after,
+.profile-trophy:first-child:not(:only-child):focus-visible::after {
+    transform: translateX(0) translateY(0);
+}
+
+/* Последний кубок в ряду (не единственный): от правого края, чтобы не уезжала вправо */
+.profile-trophy:last-child:not(:only-child)::after {
+    left: auto;
+    right: 0;
+    transform: translateX(0) translateY(4px);
+}
+
+.profile-trophy:last-child:not(:only-child):hover::after,
+.profile-trophy:last-child:not(:only-child):focus-visible::after {
+    transform: translateX(0) translateY(0);
+}
+
+/* Единственный кубок слева от имени (десктоп): от левого края кубка */
+.profile-trophy:only-child::after {
+    left: 0;
+    right: auto;
+    transform: translateX(0) translateY(4px);
+}
+
+.profile-trophy:only-child:hover::after,
+.profile-trophy:only-child:focus-visible::after {
+    transform: translateX(0) translateY(0);
+}

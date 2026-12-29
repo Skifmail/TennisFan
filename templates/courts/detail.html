@@ -3,6 +3,10 @@
 
 {% block title %}{{ court.name }}{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/courts.css' %}">
+{% endblock %}
+
 {% block content %}
 <div class="container court-detail" style="padding-top: var(--spacing-2xl);">
     <div class="mb-4">

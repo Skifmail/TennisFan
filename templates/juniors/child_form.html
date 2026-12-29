@@ -1,6 +1,7 @@
 {% extends 'juniors/base.html' %}
-{% load legal_tags %}
+{% load static legal_tags %}
 {% block title %}Детский профиль{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/pages/legal.css' %}">{{ block.super }}{% endblock %}
 {% block junior_content %}
 <header class="jl-heading"><div><p class="jl-eyebrow">МОИ ДЕТИ</p><h1>{% if child %}Редактировать профиль{% else %}Добавить ребёнка{% endif %}</h1><p class="jl-muted">{% if child %}Измените город, ступень подготовки или фото ребёнка.{% else %}Заполните сведения о ребёнке. Документы загружать не нужно.{% endif %}</p></div></header>
 {% if not child %}<aside class="jl-note">Профиль будет доступен вам в семейном кабинете. Перед первым участием уполномоченный организатор проверит представительство и возраст ребёнка. До проверки можно подать предварительную заявку. Оплата и допуск к игре откроются после подтверждения.</aside>{% endif %}

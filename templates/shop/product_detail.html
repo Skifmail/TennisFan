@@ -4,6 +4,12 @@
 
 {% block title %}{{ product.name }}{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/shop.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/applications.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/legal.css' %}">
+{% endblock %}
+
 {% block content %}
 <div id="shop-data" data-show-modal="{% if show_modal %}true{% else %}false{% endif %}" aria-hidden="true" style="display:none"></div>
 <div class="shop-detail">
@@ -114,6 +120,7 @@
 {% endblock %}
 
 {% block extra_js %}
+{% include "includes/phone_country_scripts.html" %}
 <script nonce="{{ csp_nonce }}">
 (function() {
     const modal = document.getElementById('shop-purchase-modal');

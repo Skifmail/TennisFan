@@ -1,7 +1,13 @@
 {% extends "base.html" %}
+{% load static %}
 {% load humanize %}
 
 {% block title %}Финансы — {{ club.name }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/pages/subscription-autopay.css' %}">
+<link rel="stylesheet" href="{% static 'css/pages/club-dashboard.css' %}">
+{% endblock %}
 
 {% block content %}
 {% include "clubs/_club_player_nav.html" with current="finance" %}
